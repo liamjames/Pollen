@@ -320,7 +320,7 @@ At 480 MHz and 48 kHz there are about 10,000 cycles per stereo sample.
 | Spectrum scope (main loop: decimation, 2 FFTs at 20 frames/s, columns) | ~50-100 averaged |
 | **Total** | **~2,250-3,550 (~25-35% compute; allow up to ~45% for SDRAM stalls)** |
 
-**First count (M2, emulator):** the mastering chain alone comes to about 3,900-5,300 cycles per stereo sample at KALI SMASH's calibration of 1.6 cycles per instruction, 2,400-3,300 at 1.0, against the 1,550-2,500 estimated above for the same blocks. Per-block figures and where the time goes: `docs/notes/M2.md`. The DWT measurement in M3 replaces both.
+**Emulator count (M2, after the optimisation pass):** the mastering chain alone comes to about 2,500-3,300 cycles per stereo sample with the settings still and up to 4,000 with every parameter moving, at KALI SMASH's calibration of 1.6 cycles per instruction (41-51% and 65% of the CPU), against the 1,550-2,500 estimated above for the same blocks. Before the pass it was 3,900-5,300. Per-block figures and where the time goes: `docs/notes/M2.md`. The DWT measurement in M3 replaces both.
 
 **Memory:**
 

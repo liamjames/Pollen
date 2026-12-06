@@ -327,12 +327,13 @@ class Multiband
 
             // Character crossfade weight (raised cosine): fade_buf_ is the incoming one's.
             fading_ = fade_[b] < 1.0f;
+            if(fading_) // (unread otherwise)
             {
                 float f = fade_[b];
                 for(int i = 0; i < n; ++i)
                 {
                     f            = f + fade_step_ < 1.0f ? f + fade_step_ : 1.0f;
-                    fade_buf_[i] = fading_ ? 0.5f - 0.5f * std::cos(kPi * f) : 1.0f;
+                    fade_buf_[i] = 0.5f - 0.5f * std::cos(kPi * f);
                 }
                 fade_[b] = f;
             }
@@ -368,7 +369,7 @@ class Multiband
                 float dl = dc_[b][0], dr = dc_[b][1];
                 for(int i = 0; i < n; ++i)
                 {
-                    const float u  = 1.0f - fade_buf_[i];
+                    const float u  = fading_ ? 1.0f - fade_buf_[i] : 0.0f;
                     float       cl = 0.0f, cr = 0.0f;
                     if(any_fet)
                     {
@@ -397,32 +398,66 @@ class Multiband
                 dc_[b][1] = std::fabs(dr) < 1e-9f ? 0.0f : dr;
             }
 
-            float peak = 0.0f;
-            for(int i = 0; i < n; ++i)
-            {
-                const float ms = ms_buf_[i];
-                const float makeup = makeup_[b].Next(makeup_t_[b], k5_);
-                const float weight = weight_[b].Next(weight_t_[b], k5_);
-                const float gl = run_link ? gr_[0][i] : 0.0f;
-                const float gm = run_ms ? gr_[1][i] : 0.0f;
-                const float gs = run_ms ? gr_[2][i] : 0.0f;
-                // Gain reduction per path, crossfaded between modes in dB.
-                const float grm = gl + (gm - gl) * ms;
-                const float grs = gl + (gs - gl) * ms;
-                const float g_m = weight * FastDbToLin(makeup - grm);
-                const float g_s = grm == grs ? g_m : weight * FastDbToLin(makeup - grs);
-                const float m   = 0.5f * (a[i] + c[i]);
-                const float s   = 0.5f * (a[i] - c[i]);
-                l[i] += g_m * m + g_s * s;
-                r[i] += g_m * m - g_s * s;
-                peak = std::fmax(peak, std::fmax(grm, grs));
-            }
+            const bool still = makeup_[b].Settled(makeup_t_[b]) && weight_[b].Settled(weight_t_[b]);
+            const int  mode  = !run_ms ? kGainLink : !run_link ? kGainMs : kGainBlend;
+            float      peak;
+            if(still)
+                peak = mode == kGainLink ? Gain<kGainLink, true>(b, a, c, l, r, n)
+                       : mode == kGainMs ? Gain<kGainMs, true>(b, a, c, l, r, n)
+                                         : Gain<kGainBlend, true>(b, a, c, l, r, n);
+            else
+                peak = mode == kGainLink ? Gain<kGainLink, false>(b, a, c, l, r, n)
+                       : mode == kGainMs ? Gain<kGainMs, false>(b, a, c, l, r, n)
+                                         : Gain<kGainBlend, false>(b, a, c, l, r, n);
             makeup_[b].Settle(makeup_t_[b], 1e-5f);
             weight_[b].Settle(weight_t_[b], 1e-5f);
             gr_peak_[b] = std::fmax(gr_peak_[b], peak);
         }
         ms_ = ms_end;
         sc_ = sc_next;
+    }
+
+    // A band's gain, added into l and r; returns the most gain reduction. Specialised on
+    // the stereo mode (LINK, M/S, or between them) and on MAKEUP and the band's weight
+    // being at rest; every case does the general arithmetic, so the result is the same.
+    enum
+    {
+        kGainLink,
+        kGainMs,
+        kGainBlend
+    };
+    template <int kMode, bool kStill>
+    float Gain(int b, const float* a, const float* c, float* l, float* r, int n)
+    {
+        float peak = 0.0f;
+        for(int i = 0; i < n; ++i)
+        {
+            const float makeup = kStill ? makeup_[b].value : makeup_[b].Next(makeup_t_[b], k5_);
+            const float weight = kStill ? weight_[b].value : weight_[b].Next(weight_t_[b], k5_);
+            float       grm, grs;
+            if constexpr(kMode == kGainLink)
+                grm = grs = gr_[0][i]; // = gl + (0 - gl) 0
+            else if constexpr(kMode == kGainMs)
+            {
+                grm = gr_[1][i]; // = 0 + (gm - 0) 1
+                grs = gr_[2][i];
+            }
+            else
+            {
+                // gain reduction per path, crossfaded between modes in dB
+                const float ms = ms_buf_[i], gl = gr_[0][i], gm = gr_[1][i], gs = gr_[2][i];
+                grm            = gl + (gm - gl) * ms;
+                grs            = gl + (gs - gl) * ms;
+            }
+            const float g_m = weight * FastDbToLin(makeup - grm);
+            const float g_s = grm == grs ? g_m : weight * FastDbToLin(makeup - grs);
+            const float m   = 0.5f * (a[i] + c[i]);
+            const float s   = 0.5f * (a[i] - c[i]);
+            l[i] += g_m * m + g_s * s;
+            r[i] += g_m * m - g_s * s;
+            peak = std::fmax(peak, std::fmax(grm, grs));
+        }
+        return peak;
     }
 
     static float Settle(float v, float target, float eps) { return std::fabs(v - target) < eps ? target : v; }

@@ -6,6 +6,7 @@
 //   FastExp2: relative error < 4.2e-6 (3.6e-5 dB)
 // Accurate enough for gain computers and meters; not for filter design.
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 
@@ -33,14 +34,11 @@ inline float FastLog2(float x)
 // Clamped to [-126, 127].
 inline float FastExp2(float x)
 {
-    if(x < -126.0f)
-        x = -126.0f;
-    if(x > 127.0f)
-        x = 127.0f;
-    int i = static_cast<int>(x); // truncates towards zero
-    if(static_cast<float>(i) > x)
-        --i; // floor
-    const float f = x - static_cast<float>(i); // [0, 1)
+    // (VMAXNM, VMINNM and VRINTM on the M7: no branches)
+    x              = std::fmin(std::fmax(x, -126.0f), 127.0f);
+    const float fl = std::floor(x);
+    const int   i  = static_cast<int>(fl);
+    const float f  = x - fl; // [0, 1)
     const float p
         = 1.0f + f * (0.6930185556411743f + f * (0.24144551157951355f + f * (0.051950547844171524f + f * 0.013581248000264168f)));
     const uint32_t ebits = static_cast<uint32_t>(i + 127) << 23;
@@ -52,9 +50,7 @@ inline float FastExp2(float x)
 // |x| in dB, floored at -180 dB.
 inline float FastLinToDb(float x)
 {
-    if(x < 1e-9f)
-        x = 1e-9f;
-    return kDbPerLog2 * FastLog2(x);
+    return kDbPerLog2 * FastLog2(std::fmax(x, 1e-9f));
 }
 inline float FastDbToLin(float db) { return FastExp2(db * kLog2PerDb); }
 

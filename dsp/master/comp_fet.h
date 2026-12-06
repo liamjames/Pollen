@@ -104,14 +104,33 @@ class CompFet
 
     void Process(const float* level_db, float* gr_db, int n)
     {
+        if(offset_ == offset_t_ && threshold_ == threshold_t_ && slope_ == slope_t_ && knee_ == knee_t_)
+            Run<false>(level_db, gr_db, n);
+        else
+        {
+            Run<true>(level_db, gr_db, n);
+            comp::SnapTo(offset_, offset_t_, comp::kSnapDb);
+            comp::SnapTo(threshold_, threshold_t_, comp::kSnapDb);
+            comp::SnapTo(slope_, slope_t_, comp::kSnapSlope);
+            comp::SnapTo(knee_, knee_t_, comp::kSnapDb);
+        }
+    }
+
+  private:
+    template <bool kMove>
+    void Run(const float* level_db, float* gr_db, int n)
+    {
         float       o = offset_, t = threshold_, s = slope_, w = knee_, y = y_, h = h_;
         const float k = k_param_, ka = k_a_, kr = k_r_, kh = k_h_;
         for(int i = 0; i < n; ++i)
         {
-            o += (offset_t_ - o) * k;
-            t += (threshold_t_ - t) * k;
-            s += (slope_t_ - s) * k;
-            w += (knee_t_ - w) * k;
+            if constexpr(kMove)
+            {
+                o += (offset_t_ - o) * k;
+                t += (threshold_t_ - t) * k;
+                s += (slope_t_ - s) * k;
+                w += (knee_t_ - w) * k;
+            }
             const float g = comp::CurveGr(level_db[i] + o - t, s, w);
             if(g > y)
             {
@@ -137,7 +156,6 @@ class CompFet
         h_         = h;
     }
 
-  private:
     float sample_rate_ = kSampleRate;
     float k_param_ = 0.0f, k_h_ = 0.0f;
     float offset_ = 0.0f, offset_t_ = 0.0f;

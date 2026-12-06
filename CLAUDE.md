@@ -6,7 +6,7 @@ Eurorack firmware for the dsp.coffee Kali (Daisy Patch SM, STM32H750, 48 kHz). R
 
 - Working on M2 DSP offline, ahead of M0/M1 (no hardware in the loop yet). Progress and measured results: `docs/notes/M2.md`. Keep it updated as blocks land.
 - Done: `dsp/util` (math, fastmath, smooth, biquad designs, SVF realisation), `dsp/master/eq.h`, `crossover.h`, `comp_vca.h`, `comp_fet.h`, `comp_opto.h`, `multiband.h` (all three characters per band, crossfaded on a switch), `limiter.h`, `saturator.h` (with `dsp/util/oversampler.h` from KALI SMASH), `dsp/engine.h` (the chain, per-block and global bypass, `Latency()`).
-- M2 still to do: the listening sign-off. Renders and CPU figures are in `docs/notes/M2.md`; the emulator puts the chain at about twice SCOPE's estimate (63-85% at KALI SMASH's 1.6 cycles per instruction), not yet optimised.
+- M2 still to do: the listening sign-off. Renders and CPU figures are in `docs/notes/M2.md`; after the optimisation pass the emulator puts the chain at 41-51% with the settings still, 65% with every parameter moving (KALI SMASH's 1.6 cycles per instruction), inside M3's budget. Optimisations must keep renders bit-identical unless there's a reason (compare against a build of the previous commit).
 - M0: the existing hello-world pages passed on hardware (2026-12-06). The knobs need rack power; on USB power alone they read +5 V. Still to build on kali-blank: CLOCK IN and SCREEN pages, audio and CV calibration.
 - The board layer (`board/kali/kali.h`), firmware and UI come from `liamjames/kali-blank` in M1.
 

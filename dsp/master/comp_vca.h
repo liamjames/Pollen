@@ -57,6 +57,19 @@ namespace comp
         return s * u * u / (2.0f * w);
     }
 
+    // The detectors smooth their settings with 10 ms one-poles, per sample. A one-pole in
+    // float stops short of its target (by up to 0.5 ulp / k, about 240 ulp), so at the end
+    // of each block a setting this close jumps the rest of the way; once all have, the
+    // detector runs without stepping them. The gain then moves by at most ~0.005 dB,
+    // through the attack/release smoothing.
+    constexpr float kSnapDb    = 2e-3f; // offset, threshold, knee (dB)
+    constexpr float kSnapSlope = 1e-4f; // 1 - 1/ratio
+    inline void     SnapTo(float& v, float target, float eps)
+    {
+        if(std::fabs(target - v) < eps)
+            v = target;
+    }
+
     // One-pole step k = 1 - exp(-1/(tau fs)), via expm1 so long times keep their
     // precision in float (1 - k is within an ulp or two of 1 at 3 s).
     inline float TimeCoef(float ms, float sample_rate)
@@ -111,14 +124,33 @@ class CompVca
     // level_db[i] -> gr_db[i] (>= 0).
     void Process(const float* level_db, float* gr_db, int n)
     {
+        if(offset_ == offset_t_ && threshold_ == threshold_t_ && slope_ == slope_t_ && knee_ == knee_t_)
+            Run<false>(level_db, gr_db, n);
+        else
+        {
+            Run<true>(level_db, gr_db, n);
+            comp::SnapTo(offset_, offset_t_, comp::kSnapDb);
+            comp::SnapTo(threshold_, threshold_t_, comp::kSnapDb);
+            comp::SnapTo(slope_, slope_t_, comp::kSnapSlope);
+            comp::SnapTo(knee_, knee_t_, comp::kSnapDb);
+        }
+    }
+
+  private:
+    template <bool kMove>
+    void Run(const float* level_db, float* gr_db, int n)
+    {
         float       o = offset_, t = threshold_, s = slope_, w = knee_, y = y_;
         const float k = k_param_, ka = k_a_, kr = k_r_;
         for(int i = 0; i < n; ++i)
         {
-            o += (offset_t_ - o) * k;
-            t += (threshold_t_ - t) * k;
-            s += (slope_t_ - s) * k;
-            w += (knee_t_ - w) * k;
+            if constexpr(kMove)
+            {
+                o += (offset_t_ - o) * k;
+                t += (threshold_t_ - t) * k;
+                s += (slope_t_ - s) * k;
+                w += (knee_t_ - w) * k;
+            }
             const float g = comp::CurveGr(level_db[i] + o - t, s, w);
             y += (g - y) * (g > y ? ka : kr);
             gr_db[i]      = y;
@@ -130,7 +162,6 @@ class CompVca
         y_         = y;
     }
 
-  private:
     float sample_rate_ = kSampleRate;
     float k_param_     = 0.0f;
     float offset_ = 0.0f, offset_t_ = 0.0f;

@@ -108,15 +108,33 @@ class CompOpto
 
     void Process(const float* level_db, float* gr_db, int n)
     {
+        if(offset_ == offset_t_ && threshold_ == threshold_t_ && slope_ == slope_t_)
+            Run<false>(level_db, gr_db, n);
+        else
+        {
+            Run<true>(level_db, gr_db, n);
+            comp::SnapTo(offset_, offset_t_, comp::kSnapDb);
+            comp::SnapTo(threshold_, threshold_t_, comp::kSnapDb);
+            comp::SnapTo(slope_, slope_t_, comp::kSnapSlope);
+        }
+    }
+
+  private:
+    template <bool kMove>
+    void Run(const float* level_db, float* gr_db, int n)
+    {
         float       o = offset_, t = threshold_, s = slope_;
         float       cf = fast_, cs = slow_, m = mem_;
         const float k = k_param_, ka = k_attack_, kf = k_fast_;
         const float share = opto::kSlowShare;
         for(int i = 0; i < n; ++i)
         {
-            o += (offset_t_ - o) * k;
-            t += (threshold_t_ - t) * k;
-            s += (slope_t_ - s) * k;
+            if constexpr(kMove)
+            {
+                o += (offset_t_ - o) * k;
+                t += (threshold_t_ - t) * k;
+                s += (slope_t_ - s) * k;
+            }
             // light: c_t = 10^(s (level - threshold) / 20), floored where it no longer matters
             const float e  = s * (level_db[i] + o - t);
             float       ct = e > -80.0f ? FastDbToLin(e) : 0.0f;
@@ -144,7 +162,6 @@ class CompOpto
         y_         = n > 0 ? gr_db[n - 1] : y_;
     }
 
-  private:
     float sample_rate_ = 0.0f;
     float k_param_ = 0.0f, k_attack_ = 0.0f, k_fast_ = 0.0f, k_mem_rise_ = 0.0f, k_mem_fall_ = 0.0f;
     float r_slow_min_ = 0.0f, r_slow_max_ = 0.0f;

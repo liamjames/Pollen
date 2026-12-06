@@ -315,10 +315,12 @@ class Saturator
         float up[2][4 * kMaxBlock];
         os_.Up(wet[0], wet[1], up[0], up[1], n);
         const int m = 4 * n;
-        if(fade_pos_ >= fade_len_ && drive_.Settled(drive_t_))
-            CurvesStill(up, m);
+        if(fade_pos_ < fade_len_)
+            CurvesFading(up, m);
+        else if(drive_.Settled(drive_t_))
+            Curves<false>(up, m);
         else
-            CurvesMoving(up, m);
+            Curves<true>(up, m);
         drive_.Settle(drive_t_, 1e-6f);
         os_.Down(up[0], up[1], wet[0], wet[1], n);
 
@@ -386,8 +388,8 @@ class Saturator
         out_.Settle(out_t_, 1e-6f);
     }
 
-    // The 4x curves in general: DRIVE per sample, the TYPE crossfade.
-    void CurvesMoving(float (&up)[2][4 * kMaxBlock], int m)
+    // The 4x curves during a TYPE crossfade: both types, DRIVE per sample.
+    void CurvesFading(float (&up)[2][4 * kMaxBlock], int m)
     {
         for(int i = 0; i < m; ++i)
         {
@@ -412,11 +414,25 @@ class Saturator
         }
     }
 
-    // The 4x curves with DRIVE at rest and no TYPE crossfade: the same arithmetic as the
-    // general loop, with the type chosen once per block and K / g once.
-    void CurvesStill(float (&up)[2][4 * kMaxBlock], int m)
+    // The 4x curves with no TYPE crossfade: the same arithmetic as Curve(), with the type
+    // chosen once per block, and DRIVE's gain and K / g worked out once per 4x sample
+    // (kMove) or once per block.
+    template <bool kMove>
+    void Curves(float (&up)[2][4 * kMaxBlock], int m)
     {
-        const float K = sat::kHeadroom, g = drive_.value, kg = K / g;
+        constexpr float K = sat::kHeadroom;
+        float           gb[kMove ? 4 * kMaxBlock : 1], kgb[kMove ? 4 * kMaxBlock : 1];
+        if constexpr(kMove)
+            for(int i = 0; i < m; ++i)
+            {
+                gb[i]  = drive_.Next(drive_t_, k_drive_);
+                kgb[i] = K / gb[i];
+            }
+        else
+        {
+            gb[0]  = drive_.value;
+            kgb[0] = K / gb[0];
+        }
         switch(type_)
         {
             case SatType::kTape:
@@ -426,7 +442,8 @@ class Saturator
                     float  a = avg_[c];
                     for(int i = 0; i < m; ++i)
                     {
-                        const float y = kg * tape_[c].Step(g * u[i] / K);
+                        const int   j = kMove ? i : 0;
+                        const float y = kgb[j] * tape_[c].Step(gb[j] * u[i] / K);
                         u[i]          = 0.5f * (y + a);
                         a             = y;
                     }
@@ -438,11 +455,12 @@ class Saturator
                 {
                     float*      u = up[c];
                     float       a = avg_[c], lp = xf_lp_[c];
-                    const float gl = g * sat::kXfLoGain, gh = g * sat::kXfHiGain;
-                    const float kgl = K / gl, kgh = K / gh;
                     for(int i = 0; i < m; ++i)
                     {
-                        const float x = u[i];
+                        const int   j  = kMove ? i : 0;
+                        const float gl = gb[j] * sat::kXfLoGain, gh = gb[j] * sat::kXfHiGain;
+                        const float kgl = K / gl, kgh = K / gh;
+                        const float x   = u[i];
                         lp += (x - lp) * k_xf_lp_;
                         const float lo = lp, hi = x - lp;
                         const float y = kgl * (xf_lo_[c].Step(gl * lo / K + sat::kXfBias) - xf_sb_) * xf_is_
@@ -466,10 +484,11 @@ class Saturator
                         const float b = tube_b_[c], sb = tube_sb_[c], is = tube_is_[c];
                         for(int j = i; j < i + 4; ++j)
                         {
-                            const float v  = g * u[j] / K;
+                            const int   q  = kMove ? j : 0;
+                            const float v  = gb[q] * u[j] / K;
                             const float av = std::fabs(v);
                             e += (av - e) * (av > e ? k_tube_a_ : k_tube_r_);
-                            const float y = kg * (tube_[c].Step(v + b) - sb) * is;
+                            const float y = kgb[q] * (tube_[c].Step(v + b) - sb) * is;
                             u[j]          = 0.5f * (y + a);
                             a             = y;
                         }

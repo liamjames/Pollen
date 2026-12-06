@@ -415,3 +415,58 @@ TEST(comp_opto_tube_stage_adds_second_harmonic)
     CHECK(q2 < o2 - 6);
     CHECK(o2 > v2 + 15);
 }
+
+// After a setting moves, each detector's smoothed settings reach their targets exactly
+// (a float one-pole stops short; the snap closes the gap) and it matches one set there
+// from the start.
+TEST(detector_settings_settle_exactly_after_a_move)
+{
+    CompSettings from, to;
+    from.threshold_db = -20.0f;
+    from.ratio        = 2.0f;
+    from.knee_db      = 3.0f;
+    to.threshold_db   = -44.0f;
+    to.ratio          = 20.0f;
+    to.knee_db        = 12.0f;
+    double worst      = 0;
+    auto check        = [&](auto moved, auto fresh, const char* name) {
+        moved.Init();
+        moved.Set(from);
+        moved.SnapParams();
+        moved.Reset();
+        fresh.Init();
+        fresh.Set(to);
+        fresh.SetOffset(6.0f);
+        fresh.SnapParams();
+        fresh.Reset();
+        std::vector<float> lv(48), a(48), b(48);
+        moved.Set(to);
+        moved.SetOffset(6.0f);
+        for(int blk = 0; blk < 1000; ++blk) // 1 s: the move, then the snap
+        {
+            for(int i = 0; i < 48; ++i)
+                lv[size_t(i)] = -30.0f + 10.0f * std::sin(0.002f * float(blk * 48 + i));
+            moved.Process(lv.data(), a.data(), 48);
+            fresh.Process(lv.data(), b.data(), 48);
+        }
+        // the gain state differs by the history of the move; reset both to compare curves
+        moved.Reset(0.0f);
+        fresh.Reset(0.0f);
+        double d = 0;
+        for(int blk = 0; blk < 100; ++blk)
+        {
+            for(int i = 0; i < 48; ++i)
+                lv[size_t(i)] = -60.0f + 0.01f * float(blk * 48 + i);
+            moved.Process(lv.data(), a.data(), 48);
+            fresh.Process(lv.data(), b.data(), 48);
+            for(int i = 0; i < 48; ++i)
+                d = std::fmax(d, std::fabs(double(a[size_t(i)]) - b[size_t(i)]));
+        }
+        METRIC("%s: after a 1 s move, |gr - gr of a detector set there| = %.2e dB", name, d);
+        worst = std::fmax(worst, d);
+    };
+    check(CompVca{}, CompVca{}, "VCA");
+    check(CompFet{}, CompFet{}, "FET");
+    check(CompOpto{}, CompOpto{}, "OPTO");
+    CHECK(worst == 0.0);
+}
