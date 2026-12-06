@@ -40,6 +40,27 @@ struct BlockSmoother
     bool Settled() const { return value == target && mid == target; }
 };
 
+// Two cascaded one-poles stepped every sample, for gains that fade (makeup, solo,
+// mute): starts from rest, so a fade has no corner to click.
+struct Smooth2
+{
+    float value = 0.0f;
+    float mid   = 0.0f;
+
+    float Next(float target, float k)
+    {
+        mid += (target - mid) * k;
+        return value += (mid - value) * k;
+    }
+    // Snap to the target once within eps (call once per block).
+    void Settle(float target, float eps)
+    {
+        if(std::fabs(value - target) < eps && std::fabs(mid - target) < eps)
+            value = mid = target;
+    }
+    void Snap(float target) { value = mid = target; }
+};
+
 // One-pole smoother stepped every sample (gains, crossfades).
 struct OnePole
 {

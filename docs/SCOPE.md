@@ -136,10 +136,10 @@ The TYPE knob scans through these and can be moved by CV. A RANDOM setting picks
 | Setting | Range |
 |---|---|
 | CHARACTER | FET / OPTO / VCA |
-| THRESHOLD | |
-| RATIO | |
-| ATTACK and RELEASE | Fixed by the character on OPTO |
-| MAKEUP | |
+| THRESHOLD | -48 to 0 dBFS |
+| RATIO | 1:1 to 50:1 (50 reads as ∞); soft knee 6 dB (0-24 dB, not on a page) |
+| ATTACK and RELEASE | 0.1-100 ms and 10 ms-3 s; fixed by the character on OPTO |
+| MAKEUP | -12 to +24 dB |
 | SOLO / MUTE | For setting up the bands |
 
 **Global:**

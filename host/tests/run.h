@@ -3,6 +3,7 @@
 #include <vector>
 #include "dsp/master/crossover.h"
 #include "dsp/master/eq.h"
+#include "dsp/master/multiband.h"
 #include "dsp/util/biquad.h"
 
 namespace run
@@ -60,6 +61,21 @@ Bands Crossover(pollen::dsp::Crossover& xo, const std::vector<float>& x, F on_bl
 inline Bands Crossover(pollen::dsp::Crossover& xo, const std::vector<float>& x)
 {
     return Crossover(xo, x, [](int) {});
+}
+
+// Stereo through a Multiband, in place.
+template <typename F>
+void Multiband(pollen::dsp::Multiband& mb, std::vector<float>& l, std::vector<float>& r, F on_block)
+{
+    for(size_t i = 0; i < l.size(); i += kBlock)
+    {
+        on_block(int(i / kBlock));
+        mb.Process(&l[i], &r[i], int(std::min<size_t>(kBlock, l.size() - i)));
+    }
+}
+inline void Multiband(pollen::dsp::Multiband& mb, std::vector<float>& l, std::vector<float>& r)
+{
+    Multiband(mb, l, r, [](int) {});
 }
 
 // Click detector: the signal through an 8th-order Butterworth high-pass at 6 kHz.

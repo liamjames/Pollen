@@ -5,8 +5,8 @@ Eurorack firmware for the dsp.coffee Kali (Daisy Patch SM, STM32H750, 48 kHz). R
 ## Status
 
 - Working on M2 DSP offline, ahead of M0/M1 (no hardware in the loop yet). Progress and measured results: `docs/notes/M2.md`. Keep it updated as blocks land.
-- Done: `dsp/util` (math, smooth, biquad designs, SVF realisation), `dsp/master/eq.h`, `dsp/master/crossover.h`.
-- Next, in order: VCA compressor + multiband, limiter, saturator (4x, oversampler from KALI SMASH), FET, OPTO, engine + bypass.
+- Done: `dsp/util` (math, fastmath, smooth, biquad designs, SVF realisation), `dsp/master/eq.h`, `crossover.h`, `comp_vca.h`, `multiband.h` (FET/OPTO bands run as VCA until built).
+- Next, in order: limiter, saturator (4x, oversampler from KALI SMASH), FET, OPTO, engine + bypass.
 - The board layer (`board/kali/kali.h`), firmware and UI come from `liamjames/kali-blank` in M1.
 
 ## Commands

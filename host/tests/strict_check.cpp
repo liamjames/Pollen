@@ -16,3 +16,14 @@ void StrictCheck(float* const* ch, float* const* l, float* const* m, float* cons
     xo.SetTarget(100.0f, 3000.0f);
     xo.Process(ch, l, m, h, 2, n);
 }
+
+#include "dsp/master/multiband.h"
+
+void StrictCheckMultiband(float* l, float* r, int n)
+{
+    static pollen::dsp::Multiband mb;
+    mb.Init();
+    mb.SetTarget(pollen::dsp::MultibandSettings{});
+    mb.Process(l, r, n);
+    (void)mb.GainReductionDb(0);
+}
