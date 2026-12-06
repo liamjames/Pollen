@@ -31,7 +31,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 
 **Deliverables** (on kali-blank's `hello-world` branch):
 
-- Results of the existing hello-world pages (HARDWARE.md updated with them).
+- Results of the existing hello-world pages (HARDWARE.md updated with them). **Done 2026-12-06:** every page passed on hardware. The big knobs need rack power (on USB power alone they all read +5 V), and are calibrated from measured ends in `GetKnob()`.
 - **CLOCK IN page:** tempo and jitter measured from a clock on SYNC at PPQN 1, 4 and 24. Also shows missed or extra pulses, and how a SYNC press merges with a running clock.
 - **SCREEN page:** the frame time for a full redraw with libDaisy's driver and with a burst I2C transport; a mode that redraws constantly, to listen for screen buzz in the audio.
 - **Audio level measurement:** the input voltage that reads 0 dBFS and the output voltage at 0 dBFS, with a sine and a meter or scope.

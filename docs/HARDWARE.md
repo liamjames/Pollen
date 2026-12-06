@@ -29,7 +29,7 @@ The pin map was recovered by the KALI SMASH project ([thisisbribery/kaliv1](http
 | Group | Count | Code |
 |---|---|---|
 | Audio in / out | 2 + 2 | `in[0..1]`, `out[0..1]` in the audio callback |
-| Big knobs, each with a CV jack | 8 | `GetKnob(KNOB_1..KNOB_8)` |
+| Big knobs, each with a CV jack | 8 | `GetKnob(KNOB_1..KNOB_8)` 0..1, `GetKnobCv()` -1..+1 when patched |
 | Small knobs (no CV) | 2 | `GetMini(MINI_LEFT / MINI_RIGHT)` |
 | Buttons, each sharing a gate jack | 2 | `GetButton(BUTTON_SYNC / BUTTON_FREEZE)` |
 | Push encoders | 2 | `encoder[ENC_LEFT / ENC_RIGHT]`, `TakeEncoderTurns()`, `TakeEncoderClicks()` |
@@ -64,11 +64,15 @@ The pin map was recovered by the KALI SMASH project ([thisisbribery/kaliv1](http
 
 **How knob and CV combine (important).** Each knob is a passive attenuator on its CV jack, and the jack is normalled to +5 V.
 
-- With nothing patched, `GetKnob()` reads the knob position, **0..1**.
-- With a cable in, it reads **knob x CV / 5 V**, so the knob sets how much CV gets through. A bipolar CV reads negative (down to -1); it isn't rectified. **HW**
-- The knob and the CV can't add, because that's how the hardware is wired. A common fix is a per-knob BASE offset set from the encoders: `value = BASE + GetKnob(k)`.
+- With nothing patched, `GetKnob()` reads the knob position, **0..1**. **HW**
+- With a cable in, `GetKnobCv()` reads **knob x CV / 5 V** (-1..+1), so the knob sets how much CV gets through. A bipolar CV reads negative; it isn't rectified. `GetKnob()` clamps that to 0..1. **HW**
+- The knob and the CV can't add, because that's how the hardware is wired. A common fix is a per-knob BASE offset set from the encoders: `value = BASE + GetKnobCv(k)`.
 
-libDaisy reads these as bipolar CV inputs (`InitBipolarCv`): -5..+5 V maps to -1..+1, with its usual one-pole smoothing.
+libDaisy reads these as bipolar CV inputs (`InitBipolarCv`): -5..+5 V maps to -1..+1, with its usual one-pole smoothing. That is `GetKnobCv()`.
+
+**Calibration (measured, rack power).** Fully left reads -0.04 V (raw ~33000); fully right reads +4.93 to +4.98 V (raw 110 to 485, varying from knob to knob). `GetKnob()` maps `kKnobZeroVolts` (0.06 V) to 0 and `kKnobFullVolts` (4.88 V) to 1, so every knob reaches both ends, with about 2% of travel to spare at each. Hello World's RANGE page shows the raw ends for checking another unit.
+
+**Knobs and CV ins need rack power.** The CV input stages run from the rack's ±12 V. On USB power alone every knob reads raw 0 to 23 (+5 V) whatever its position; Hello World's KNOBS page flags this.
 
 ## Small knobs
 

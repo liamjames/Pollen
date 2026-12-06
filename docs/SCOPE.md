@@ -178,9 +178,9 @@ All of it runs inside **4x oversampling**.
 |---|---|
 | CEILING | -12 to 0 dBFS |
 | LIMIT (knob) | Drive into the limiter, 0-18 dB: loudness |
-| LOOKAHEAD | 1-5 ms |
-| RELEASE | Fixed, or AUTO (depends on the programme) |
-| TRUE PEAK | Off / on (2x or 4x oversampled detection) |
+| LOOKAHEAD | 1-5 ms (changing it fades the output out and back in, ~13 ms) |
+| RELEASE | 10-1000 ms, fixed, or AUTO (depends on the programme; RELEASE is then the fast part) |
+| TRUE PEAK | Off / 2x / 4x oversampled detection (4x holds the true peak within 0.1 dB of the ceiling for content up to 20 kHz) |
 
 - **How it works:** the gain comes from a sliding-window peak over the lookahead and is smoothed so it never overshoots. A final safety clip catches anything left.
 - **Ceiling in volts:** what dBFS means at the jack depends on the codec's output level, which Gate 0 measures.

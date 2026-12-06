@@ -27,3 +27,16 @@ void StrictCheckMultiband(float* l, float* r, int n)
     mb.Process(l, r, n);
     (void)mb.GainReductionDb(0);
 }
+
+#include "dsp/master/limiter.h"
+
+void StrictCheckLimiter(float* l, float* r, int n)
+{
+    static pollen::dsp::Limiter lim;
+    lim.Init();
+    lim.Set(pollen::dsp::LimiterSettings{});
+    lim.Process(l, r, n);
+    (void)lim.Latency();
+    (void)lim.TakeGainReductionDb();
+    (void)lim.TakeOverRatio();
+}
