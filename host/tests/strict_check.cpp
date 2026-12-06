@@ -1,0 +1,18 @@
+// Compiled (not run) with the firmware's warning set: -Wdouble-promotion,
+// -Wfloat-conversion, no exceptions, no RTTI. Instantiates every DSP block so
+// their headers are checked as the module will build them.
+#include "dsp/master/crossover.h"
+#include "dsp/master/eq.h"
+
+void StrictCheck(float* const* ch, float* const* l, float* const* m, float* const* h, int n)
+{
+    static pollen::dsp::Eq        eq;
+    static pollen::dsp::Crossover xo;
+    eq.Init();
+    eq.SetTarget(pollen::dsp::EqSettings{});
+    eq.Process(ch, 2, n);
+    (void)eq.Response(1000.0f);
+    xo.Init();
+    xo.SetTarget(100.0f, 3000.0f);
+    xo.Process(ch, l, m, h, 2, n);
+}

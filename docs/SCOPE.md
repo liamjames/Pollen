@@ -1,0 +1,416 @@
+# Scope: Pollen, glitch and mastering firmware for Kali
+
+Draft scope, 2026-12-06. See also [ARCHITECTURE.md](ARCHITECTURE.md), [UX.md](UX.md) and [ROADMAP.md](ROADMAP.md). Not started: this depends on the `hello-world` test firmware passing on a real module (see [Gate 0](#gate-0-what-the-hello-world-tests-must-show)).
+
+## The idea
+
+Pollen is a stereo end-of-chain module in two halves:
+
+1. **Glitch and beat repeat**, locked to a patched clock: stutters, repeats that roll faster, tape stops, reverses, skips and freezes. Fired by hand, by a gate, or at random with a probability you set.
+2. **Mastering**: EQ, then a 3-band compressor with an analog-modelled character per band (FET, opto/vactrol or VCA), then saturation, then a lookahead limiter.
+
+The glitches go *into* the mastering chain, so every stutter and tape stop gets the same glue, colour and ceiling as the rest of the mix.
+
+A **spectrum scope** on the screen shows the final output against a stored **reference trace**, so in a live set you can see whether the mix has drifted from where you want it, and steer the EQ and compressor back towards it.
+
+Either half also works alone: glitch off is a mastering processor, and mastering flat is a clean glitch box.
+
+## Decisions
+
+| Question | Decision |
+|---|---|
+| Name | **Pollen** |
+| Licence and intent | **Noncommercial, never sold** (see [Licence](#licence)) |
+| Glitch position | **Before mastering**, fixed |
+| Compressor bands | **3** |
+| Compressor character | **Per band** |
+| Bypass | **A menu setting** |
+| Clock | **Patched clock on SYNC**, PPQN set in a menu |
+
+## Verdict
+
+Doable on this hardware with room to spare.
+
+- **CPU:** the whole chain, including the spectrum scope, should take roughly 30-45% of the STM32H750. The heavy parts are the 4x oversampled saturation and the band-split compressor. KALI SMASH runs a heavier chain on the same module at an estimated 50-60%, which is a useful calibration point.
+- **Memory:** 64 MB of SDRAM holds a 30-second stereo record buffer (11.5 MB) many times over.
+- **Space:** the firmware needs the Daisy bootloader build (`BOOT_SRAM`, 480 KB). The blank test app already uses 105 KB of the 128 KB internal flash.
+
+The risks are about the hardware, not the DSP:
+
+- How cleanly a clock can be read on a gate input that is shared with a button.
+- The audio input's clip level.
+- How fast the screen can redraw. The spectrum scope changes every frame, and libDaisy's screen driver is slow (see [Spectrum scope](#spectrum-scope)).
+
+## Signal chain
+
+```
+IN L/R ─ INPUT TRIM
+  └ GLITCH ENGINE (record buffer always running; repeats, reverse, tape stop... crossfaded in)
+     └ EQ: HPF, low shelf, bell, high shelf, TILT
+        └ 3-BAND COMPRESSOR: LR4 crossovers; each band FET / OPTO / VCA
+           └ SATURATION (4x oversampled): TAPE / TRANSFORMER / TUBE, with MIX
+              └ LIMITER: lookahead, ceiling, optional true peak
+                 └ OUT L/R ──┬─> jacks
+                             └─> SPECTRUM SCOPE (mono or chosen channel, compared to the reference)
+```
+
+- **BYPASS** (a menu setting) crossfades to the latency-matched input.
+- Each block also has its own bypass.
+
+## Part 1: glitch and beat repeat
+
+### Clock and grid
+
+- **Clock in on the SYNC jack.** PPQN is a menu setting: 1, 2, 4, 8 or 24.
+- **Tempo:** averaged over the last few pulses, so a jittery clock still gives a steady grid. A tempo change is followed within a beat.
+- **Clock stops:** no pulse for 2 s means the grid holds the last tempo. The SYNC button merges with the clock (they share one input), so presses while a clock is patched add stray pulses. That's why the clock is the primary source and tap tempo is only a fallback when nothing is patched.
+- **Grid** for repeats and quantising: 1 bar down to 1/64, with triplet and dotted options. A **BAR LENGTH** setting (default 4 beats) gives ROLL its bar.
+- **Quantise on**: a trigger starts on the next grid line, like Ableton's Beat Repeat. **Quantise off**: it starts at once.
+
+**Timing caveat:** gates are read once per audio block, which is every 1 ms by default, so an edge can be up to 48 samples late. Because the tempo is averaged, the grid itself stays tight. At 24 PPQN and 120 BPM pulses arrive every 20.8 ms, so 1 ms of jitter is about 5%, but averaging over a beat still settles it.
+
+If that isn't tight enough, the options are:
+
+- A smaller block size.
+- A pin-change interrupt on the gate pins (PG13 / PG14) to timestamp each edge to the sample.
+
+Gate 0 (ROADMAP M0) adds a CLOCK IN test to measure this before the clock tracker is built.
+
+### Triggers
+
+| Source | Behaviour |
+|---|---|
+| **FREEZE button or gate** | Fires a glitch. MOMENT: repeats while held or high. ONE SHOT: one glitch of the set length |
+| **CHANCE knob** | Probability of an automatic glitch on each grid step, 0-100%. CV on it makes the density patchable |
+| **TRANSIENTS** (option) | Fires on hits detected in the input |
+
+### Glitch types
+
+The TYPE knob scans through these and can be moved by CV. A RANDOM setting picks one per trigger, weighted by a VARIATION amount.
+
+| Type | What it does | VARIATION does |
+|---|---|---|
+| REPEAT | Captures one grid length and loops it | Faster repeat counts (1/8 → 1/16 → 1/32 roll) |
+| ROLL | Repeats that shorten every bar, the classic build-up roll | How fast it accelerates |
+| REVERSE | Plays the last slice backwards | Alternates forward and back |
+| TAPE STOP | Slows the slice to a stop over its length | Curve, from linear to exponential |
+| TAPE START | Runs up from a stop | Curve |
+| PITCH | Repeats retuned by -12..+12 semitones (varispeed) | Drops further with each repeat |
+| SKIP | Jumps back to an earlier point in the buffer, like a skipping CD | How far back it jumps |
+| FREEZE | A short grain held and smeared (small overlapping grains) | Grain size |
+| GATE CHOP | Rhythmic on/off pattern across the slice | Pattern density |
+| CRUSH | Bit depth and sample rate reduced on the repeat | Amount |
+
+**On every repeat:**
+
+- **DECAY**: each repeat quieter than the last.
+- **FILTER**: an LP or HP sweep that moves with each repeat.
+- **MIX**: the glitch mode is INSERT (replaces the audio), MIX (on top), or GATE (silence between hits).
+
+### Keeping it clean
+
+- Every splice is crossfaded with a short window, set by SMOOTH from 0.5 to 10 ms. At the low end, the click is part of the sound.
+- The read heads use Hermite interpolation for varispeed.
+- When a glitch ends, playback crossfades back to the live input. At most two read heads run at once (outgoing and incoming).
+
+## Part 2: mastering
+
+### EQ
+
+| Band | Range | Notes |
+|---|---|---|
+| HPF | Off, 20-150 Hz, 12/24 dB | Sub cleanup before the compressor |
+| LOW SHELF | 30-300 Hz, ±12 dB | |
+| BELL | 100 Hz-8 kHz, ±12 dB, Q 0.3-4 | |
+| HIGH SHELF | 2-16 kHz, ±12 dB | "Air" |
+| TILT | ±6 dB around 800 Hz | On a mini knob, for quick set-and-forget |
+
+**Analog modelling here means curve shape.** A plain digital (bilinear) high shelf bends out of shape near 20 kHz at 48 kHz. The plan is to use filters designed to match the analog response up to Nyquist (Vicanek's matched second-order filters), and gentle broad shelves of the Baxandall type.
+
+### 3-band compressor
+
+**Bands.** Two Linkwitz-Riley 4th-order crossovers, adjustable at about 60-500 Hz and 1-10 kHz. With every band at unity, the three bands sum back to flat. This will be checked in the offline tests (see Testing).
+
+**Per band:**
+
+| Setting | Range |
+|---|---|
+| CHARACTER | FET / OPTO / VCA |
+| THRESHOLD | |
+| RATIO | |
+| ATTACK and RELEASE | Fixed by the character on OPTO |
+| MAKEUP | |
+| SOLO / MUTE | For setting up the bands |
+
+**Global:**
+
+- **COMP knob**: drives all three bands at once, the one-knob control.
+- **STEREO**: LINK, or M/S (the mid and the sides compressed separately).
+- **SC HPF** on the low band, so the kick doesn't pump everything.
+
+**Characters.** These are models of behaviour, not circuit simulations.
+
+| Character | Modelled on | How it behaves | How it's modelled |
+|---|---|---|---|
+| **FET** | 1176-style feedback FET | Very fast attack (20-800 µs); release depends on the programme; added harmonics when pushed; an "ALL" ratio mode with the odd overshoot | Feedback detector, smoothed in the log domain. Distortion that rises with gain reduction and with fast release (the ripple a fast detector leaves). Asymmetric soft clip on the gain element |
+| **OPTO** | LA-2A-style vactrol (T4B cell) | ~10 ms attack; release in two stages (fast to about 50%, then slow, 0.5-5 s); recovers more slowly the longer and harder it has been compressing; soft knee | A light-dependent-resistor model whose rates depend on its current state and history (after Parker & D'Angelo's vactrol model). The gain comes from the cell's resistance curve, not a ratio |
+| **VCA** | Clean bus compressor | Exact attack, release, ratio and knee | Feed-forward log-domain detector (Giannoulis, Massberg & Reiss 2012) |
+
+### Saturation
+
+| Setting | Range |
+|---|---|
+| TYPE | TAPE, TRANSFORMER, TUBE |
+| DRIVE (knob) | |
+| MIX | Parallel blend |
+| OUTPUT | Level after the stage |
+
+All of it runs inside **4x oversampling**.
+
+- **TAPE**: pre-emphasis, a soft hysteresis-flavoured curve, de-emphasis and a head bump. This is a lightweight version; full hysteresis models (Chowdhury, DAFx 2019) are too heavy for this budget alongside everything else.
+- **TRANSFORMER**: saturation that grows at low frequencies and adds even harmonics.
+- **TUBE**: an asymmetric curve with a bias shift that follows the programme.
+- **Option, PER BAND**: run the saturation on the three compressor bands before they're summed, so lows and highs saturate separately. This costs about three times as much CPU, so it's only worth doing if the hardware CPU figures allow.
+
+### Limiter
+
+| Setting | Range |
+|---|---|
+| CEILING | -12 to 0 dBFS |
+| LIMIT (knob) | Drive into the limiter, 0-18 dB: loudness |
+| LOOKAHEAD | 1-5 ms |
+| RELEASE | Fixed, or AUTO (depends on the programme) |
+| TRUE PEAK | Off / on (2x or 4x oversampled detection) |
+
+- **How it works:** the gain comes from a sliding-window peak over the lookahead and is smoothed so it never overshoots. A final safety clip catches anything left.
+- **Ceiling in volts:** what dBFS means at the jack depends on the codec's output level, which Gate 0 measures.
+
+## Spectrum scope
+
+A small real-time spectrum analyser of the **final output**, after the limiter, drawn against a **reference trace**: something to aim the EQ and compression at during a live set.
+
+### What it shows
+
+```
+R2 OVERLAY   L+1.5 M-0.5 H-2.0         <- header, 4x6 font (32 characters across)
+    ▂▄▆█▇▆▅▄▃▃▂▂▂▂▁▁▁▁▁▁▁              <- live: filled
+·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·     <- reference: dotted, inverts what it crosses
+20 Hz         1 kHz          20 kHz    (log frequency, no axis labels on screen)
+```
+
+- **The whole 128 x 32 screen** on its own SCOPE page: 128 columns, one per 1/13 octave from 20 Hz to 20 kHz (log frequency). The header uses libDaisy's small 4x6 font (32 characters, 7 pixels with a gap), leaving a 25-pixel-high plot.
+- **Live trace**: drawn filled. Each column rises fast and falls slowly (about 20 dB/s, set by FALL), so it reads like a meter rather than flicker.
+- **Reference trace**: drawn as a dotted line that inverts the pixels it crosses, so it stays visible where it passes through the filled live trace.
+- **View modes:**
+
+| Mode | Shows |
+|---|---|
+| OVERLAY | The live trace and the reference on the same axes |
+| DIFF | The live trace minus the reference, around a centre line. **Flat means matched**: the clearest "aim for this" view on a tiny screen |
+| AVERAGE | A long-term average (3-10 s, set by AVG TIME) in place of the live trace. A mix's tonal balance is a long-term thing, and this view ignores the moment-to-moment drum hits |
+
+- **Band readout** in the header: the average difference from the reference, in dB, in the **same three bands as the compressor** (split at the crossover frequencies), e.g. `L +1.5 M -0.5 H -2.0`. That points straight at which band's EQ or compression to move.
+- **Slope tilt** (0, 3 or 4.5 dB per octave, default 4.5). Mixes fall off towards the top, so without tilt the plot is all low end. With it, a well-balanced mix looks roughly flat, as in most mixing analysers. The same tilt applies to the reference, so comparisons are unaffected.
+- **Range:** 24, 36 or 48 dB over the 25 pixels.
+- **Channel:** MONO (L+R) by default, or L, R, MID or SIDE. SIDE against a reference shows width drifting.
+- **Hold:** holding the right encoder on the SCOPE page freezes the display, to read a moment.
+
+### Reference traces
+
+| Source | How |
+|---|---|
+| **CAPTURE** | Records the long-term average of the output over AVG TIME and stores it in one of **4 reference slots**. Capture during the part of the set that sounds right, then aim for it later |
+| **CAPTURE INPUT** | The same, but taken from the input before the chain. Play a reference track into Pollen and capture it, then aim your own mix at it |
+| **Preset curves** | A few generic slopes to start from (e.g. flat after tilt, a little warmer, a little brighter). Plain starting points; they don't claim to represent any genre |
+
+**Level matching:** with NORMALISE on (the default), the reference is level-matched to the live signal over 100 Hz-5 kHz before comparing. The trace then shows a difference in tonal shape, not in loudness, since loudness is the limiter's job.
+
+**Storage:** each trace is 128 values. All four slots fit in a few hundred bytes of the QSPI settings area, saved with the settings and kept across power cycles.
+
+**CV out option:** each band's difference from the reference as a CV (±5 V for ±10 dB), so the drift can drive something else.
+
+### How it works
+
+- **Capture:** the audio callback copies the mono (or chosen) output into a ring buffer in SRAM: 48 samples a block, negligible cost. Everything else happens in the **main loop**, never in the audio callback, so the scope can't cause audio dropouts.
+- **Two-resolution FFT:**
+  - One 1024-point FFT at 48 kHz (47 Hz per bin) for the columns above about 400 Hz.
+  - One 1024-point FFT on the signal decimated by 8 (6 kHz rate, about 6 Hz per bin) for the columns below.
+  - A single FFT can't do both: at 47 Hz per bin, the bottom two octaves would have only one or two bins across 25 columns.
+- **Window:** Hann, 50% overlap, about 20 frames a second.
+- **Library:** CMSIS-DSP's `arm_rfft_fast_f32`. libDaisy ships its headers but doesn't compile the library, so Pollen compiles the few source files it needs.
+- **Columns:** each column takes the power of the bins in its band, smoothed over 1/6 octave, converted to dB, tilted, then given the meter ballistics.
+- **Cost:** about 0.1 ms per 1024-point real FFT on the M7, so two FFTs at 20 frames a second come to well under 1% of the CPU (to be measured).
+
+### The screen is the bottleneck
+
+libDaisy's SSD1306 transport sends **each byte as its own I2C transaction**, so a full frame takes over 10 ms. The spectrum changes every frame, so every frame is a full frame.
+
+The fix is a burst transport in `kali.h` that sends each 128-byte page as one I2C transaction. That's about 5 ms a frame at 1 MHz, with less bus traffic to leak into the audio as buzz. A DMA transport later would take it off the CPU altogether. The burst transport is a small change and is worth doing in M1 (see ROADMAP.md), because every screen benefits.
+
+## Panel mapping
+
+The 8 big knobs carry CV, so they get the performance controls. The minis have no CV, so they get the set-and-forget ones.
+
+| Control | Function |
+|---|---|
+| K1 | **GRID**: repeat length |
+| K2 | **CHANCE**: auto-glitch probability |
+| K3 | **TYPE**: scans the glitch types |
+| K4 | **VARIATION** |
+| K5 | **REPEAT DECAY / PITCH**: first half fades the repeats, second half drops their pitch |
+| K6 | **COMP**: drive into all bands |
+| K7 | **SATURATION** drive |
+| K8 | **LIMIT**: drive into the limiter |
+| Mini L | **TILT** EQ |
+| Mini R | **OUTPUT** level |
+| FREEZE + gate | **GLITCH** trigger |
+| SYNC + gate | **CLOCK** in (tap tempo only with nothing patched) |
+| Left encoder | Pages |
+| Right encoder | Settings |
+| Both encoders held | Update mode, as in the blank app |
+
+**Pages, controls and screens:** see [UX.md](UX.md), which is the authority for the page ring, each page's parameters, the encoder and button behaviour, KNOB POP and how BYPASS is shown.
+
+**Outputs** (defaults, each reassignable like KALI SMASH's CV OUTS page):
+
+| Out | Default |
+|---|---|
+| CV 1-3 | Gain reduction of the low, mid and high bands |
+| CV 4 | Limiter gain reduction |
+| CV 5 | Repeat envelope, rising and falling with each repeat |
+| CV 6 | Random value, stepped on each glitch |
+| Clock L | Tempo clock out, re-timed from the clock in |
+| Clock R | Gate, high while a glitch is playing. Or an LED meter of limiter gain reduction |
+
+Extra CV sources: band difference from the reference (low, mid, high).
+
+**Screen:** HOME shows per-band and limiter gain reduction bars, in/out level, BPM, the grid position, and the glitch in progress.
+
+## Latency
+
+| Stage | Delay |
+|---|---|
+| Audio blocks | ~2 ms (two 1 ms blocks) |
+| Saturation oversampling | ~0.8 ms with linear-phase filters, or ~0.2 ms with minimum-phase ones |
+| Limiter lookahead | 1-5 ms |
+| **In to out** | **~4-8 ms** |
+
+That's fine at the end of a chain. The effect on the clock out:
+
+- The tempo clock out leaves at once, but glitch audio comes out a few ms behind it.
+- A **CLOCK OUT DELAY** setting can line the two up.
+- Advancing audio isn't possible, so a short lookahead is the default (1.5 ms).
+
+The scope trails the audio by about 50 ms (FFT length plus screen frame), which is fine for a balance display.
+
+## CPU and memory budget (estimates)
+
+At 480 MHz and 48 kHz there are about 10,000 cycles per stereo sample.
+
+| Block | Cycles per stereo sample |
+|---|---|
+| Glitch engine (record, 2 read heads, crossfades, repeat filter) | 250-400 |
+| EQ (5 filters x 2 channels) | 150-250 |
+| Crossovers (2 x LR4 + allpass compensation, 2 channels) | 250-350 |
+| 3-band compressor detectors (FET/OPTO models, fast log/exp) | 400-700 |
+| Saturation at 4x (halfband up/down + curve) | 600-900 |
+| Limiter (lookahead line, sliding max, smoothing) | 100-200 |
+| True-peak detection, if on | 300-400 |
+| Meters, CV outs, clock, UI | 150-250 |
+| Spectrum scope (main loop: decimation, 2 FFTs at 20 frames/s, columns) | ~50-100 averaged |
+| **Total** | **~2,250-3,550 (~25-35% compute; allow up to ~45% for SDRAM stalls)** |
+
+**Memory:**
+
+- Record buffer: 30 s of stereo float at 48 kHz = 11.5 MB of SDRAM.
+- Scope ring buffers and FFT work areas: about 20 KB of SRAM.
+- Everything else fits in on-chip RAM.
+
+**Caching:** SDRAM reads go through the data cache. Read heads step through the buffer in order, a block at a time, so they're cache-friendly.
+
+**Verification:** these numbers will be measured with the Cortex-M7 cycle counter (DWT) on the module in M3 (see ROADMAP.md), not trusted.
+
+## Gate 0: what the hello-world tests must show
+
+| Hello-world test | Must show | Feeds into |
+|---|---|---|
+| AUDIO: THRU, peaks, clip counts | Clean passthrough. **Measure** the input level in volts that reads 0 dBFS, and the output level at 0 dBFS | Input trim range, limiter ceiling in volts |
+| PANEL: SYNC and FREEZE counts | Every press and gate counted | Trigger and clock input |
+| KNOBS with CV patched | Knob x CV behaves as specified | Modulation ranges |
+| CV OUT at fixed voltages | Measured voltage at ±5 V (calibration) | Gain reduction and reference-difference CV scaling |
+| CLOCK: BLINK | Clean gate outs | Tempo clock out |
+| HELLO: CPU | Baseline load | Headroom check |
+
+**To add to hello-world before the relevant phase:**
+
+- **CLOCK IN page** (M0): BPM and jitter measured from a clock on SYNC, at each PPQN.
+- **SCREEN timing** (M0): the time per full frame with the burst I2C transport, and a check for screen buzz in the audio while the screen redraws constantly.
+
+## Build plan
+
+See [ROADMAP.md](ROADMAP.md): ten milestones (M0-M9), each with deliverables, "done when" checks, sizes and decision points. In short:
+
+1. Hardware gate.
+2. Foundations.
+3. Mastering DSP offline, then on the module (**v0.1**).
+4. Scope and references (**v0.2**).
+5. Clock, then the glitch engine (**v0.3**).
+6. Full UX (**v0.5**).
+7. Hardening (**v0.9**).
+8. Release (**v1.0**).
+
+## Testing
+
+**Offline harness**: the same DSP code compiled on a computer, with these checks:
+
+- **Crossovers:** with all bands at unity, the bands sum flat to within ±0.1 dB, with a phase-only response.
+- **Compressors:** static curves (threshold, ratio, knee) and attack/release times measured against spec. OPTO's slower recovery after long compression is visible.
+- **Limiter:** never exceeds the ceiling, including true peak measured at 4x, across a corpus of test material and torture signals.
+- **Glitches:**
+  - Every type stays finite and bounded.
+  - Splices are click-free (no burst above 4 kHz at the splice beyond a threshold), except at the deliberate low SMOOTH settings.
+  - Repeat lengths are sample-accurate against a synthetic clock.
+- **Scope:**
+  - A sine at each of several frequencies peaks in the right column (±1).
+  - Pink noise reads flat (±1.5 dB) with 3 dB/octave tilt.
+  - Capturing a signal as the reference and then playing the same signal gives a DIFF within ±0.5 dB everywhere.
+  - The low-band and high-band FFTs join without a step at the crossover column.
+  - The harness also renders the 128 x 32 screen to a PNG, so the layout can be judged without a module.
+- **Bypass:** nulls against the latency-matched dry signal.
+
+**On hardware:** the CPU worst case via the DWT cycle counter; clock-follow accuracy against a reference clock; screen frame time; listening tests.
+
+## Licence
+
+Pollen is noncommercial. That widens what it can use:
+
+- **KALI SMASH code** (PolyForm Noncommercial 1.0.0) can be reused. Useful parts: the halfband oversampler and its coefficient generator, the fast log/exp, the settings and preset storage in QSPI, and the CV out source system. Conditions:
+  - Pollen must also be distributed noncommercially.
+  - Keep its `Required Notice:` line.
+  - Include or link its licence.
+  - Credit Bribery's KALI SMASH.
+
+  The simplest way to stay consistent is to license Pollen itself under **PolyForm Noncommercial 1.0.0** too.
+- **MIT and Apache 2.0 sources**, with their notices: libDaisy, DaisySP's MIT core, Mutable Instruments (whose Clouds/Beads granular code is useful for FREEZE), Airwindows, and CMSIS-DSP (Apache 2.0) for the FFT.
+- **DaisySP's LGPL modules** are allowed in noncommercial use, but LGPL still has conditions when binaries are shared (users must be able to relink). Pollen avoids them unless one is clearly worth it.
+- **GPL code** (e.g. CHOWTape) would make the whole firmware GPL, which clashes with PolyForm. Ideas only, no code.
+
+## Still open
+
+1. **Default reference slope**: which preset curves ship, and whether the scope's default tilt is 3 or 4.5 dB per octave.
+2. **TRANSIENTS trigger**: in the first release, or later?
+3. **PER BAND saturation**: decide once CPU is measured in M3 (decision D3 in ROADMAP.md).
+
+## References
+
+| Topic | Source |
+|---|---|
+| Compressor detector design | D. Giannoulis, M. Massberg, J. D. Reiss, "Digital Dynamic Range Compressor Design: A Tutorial and Analysis", JAES 60(6), 2012 |
+| Vactrol dynamics | J. Parker, S. D'Angelo, "A Digital Model of the Buchla Lowpass-Gate", DAFx 2013 |
+| Analog-matched EQ | M. Vicanek, "Matched Second Order Digital Filters", 2016 |
+| Filter cookbook | R. Bristow-Johnson, "Audio EQ Cookbook" |
+| Tape hysteresis | J. Chowdhury, "Real-time Physical Modelling for Analog Tape Machines", DAFx 2019. Ideas only; the CHOWTape code is GPL |
+| FET compressor behaviour | Universal Audio 1176 manuals and published measurements (behaviour, not circuits) |
+| Beat repeat behaviour | Ableton Live's Beat Repeat (a feature reference, no code) |
+| FFT | Arm CMSIS-DSP `arm_rfft_fast_f32` (Apache 2.0), in `lib/libDaisy/Drivers/CMSIS-DSP` |
+| Hardware facts | `docs/HARDWARE.md` |

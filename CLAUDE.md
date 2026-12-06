@@ -1,0 +1,25 @@
+# Pollen: notes for Claude
+
+Eurorack firmware for the dsp.coffee Kali (Daisy Patch SM, STM32H750, 48 kHz). Read the docs before designing anything: `docs/SCOPE.md` (what), `docs/ARCHITECTURE.md` (how; authoritative for layout and real-time rules), `docs/UX.md` (screens and controls), `docs/ROADMAP.md` (order and done-when checks), `docs/HARDWARE.md` (I/O).
+
+## Status
+
+- Working on M2 DSP offline, ahead of M0/M1 (no hardware in the loop yet). Progress and measured results: `docs/notes/M2.md`. Keep it updated as blocks land.
+- Done: `dsp/util` (math, smooth, biquad designs, SVF realisation), `dsp/master/eq.h`, `dsp/master/crossover.h`.
+- Next, in order: VCA compressor + multiband, limiter, saturator (4x, oversampler from KALI SMASH), FET, OPTO, engine + bypass.
+- The board layer (`board/kali/kali.h`), firmware and UI come from `liamjames/kali-blank` in M1.
+
+## Commands
+
+- `make host-test` (add `CXX=clang++` for clang): tests with ASan + UBSan, plus the strict compile of the DSP headers.
+- `make arm-check`: DSP headers built with arm-none-eabi-g++ for the Cortex-M7. Locally the toolchain may be at `/home/user/deps/xpack-arm-none-eabi-gcc-14.2.1-1.1/bin`.
+- `python3 tools/ux_mock.py`: UX mock-ups to `docs/ux/` (needs the libDaisy submodule).
+
+## Rules
+
+- `dsp/`, `core/`, `ui/` are platform-free, header-only C++17: no libDaisy, no heap, no exceptions, no RTTI. They must pass `make strict` / `make arm-check` (`-Wdouble-promotion -Wfloat-conversion -Wshadow`).
+- Process in float; design filters in double. Run filters as SVFs (`dsp/util/svf.h`), not direct form.
+- Anything a parameter can move must be smoothed and tested click-free (`run::ClickResidual` in `host/tests/run.h`).
+- Every block lands with host tests that check the ROADMAP M2 criteria and print their measurements with `METRIC`.
+- Code derived from KALI SMASH keeps its `Required Notice:` header and credits Bribery (see `LICENSE.md`).
+- Report results as measurements, not code dumps.

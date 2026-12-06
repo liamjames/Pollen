@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Arm GNU Toolchain, the same release as kali-blank and KALI SMASH.
+  ARM_TOOLCHAIN_VERSION: 14.2.rel1
+
+jobs:
+  host:
+    name: Host tests (${{ matrix.cxx }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and run the tests (ASan + UBSan)
+        run: make host-test CXX=${{ matrix.cxx }} 2>&1 | tee test.log
+
+      - name: Results to the run summary
+        if: always()
+        run: |
+          {
+            echo "### Host tests (${{ matrix.cxx }})"
+            echo '```'
+            grep -v '^clang++\|^g++' test.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  arm:
+    name: DSP for Cortex-M7
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache the Arm toolchain
+        id: toolchain
+        uses: actions/cache@v6
+        with:
+          path: ~/arm-gnu-toolchain
+          key: arm-gnu-toolchain-${{ env.ARM_TOOLCHAIN_VERSION }}-x86_64
+
+      - name: Download the Arm toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          base="https://developer.arm.com/-/media/Files/downloads/gnu/${ARM_TOOLCHAIN_VERSION}/binrel"
+          file="arm-gnu-toolchain-${ARM_TOOLCHAIN_VERSION}-x86_64-arm-none-eabi.tar.xz"
+          curl -fsSL --retry 3 -o "$file" "$base/$file"
+          curl -fsSL --retry 3 -o "$file.sha256asc" "$base/$file.sha256asc"
+          echo "$(cut -d' ' -f1 "$file.sha256asc")  $file" | sha256sum -c -
+          mkdir -p ~/arm-gnu-toolchain
+          tar -xJf "$file" -C ~/arm-gnu-toolchain --strip-components=1
+          rm "$file" "$file.sha256asc"
+
+      - name: Put the toolchain on PATH
+        run: echo "$HOME/arm-gnu-toolchain/bin" >> "$GITHUB_PATH"
+
+      - name: Compile every DSP block with the firmware's flags
+        run: make arm-check

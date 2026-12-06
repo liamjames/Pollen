@@ -1,0 +1,298 @@
+# Pollen: roadmap
+
+The order Pollen gets built in, what each milestone delivers, how you know it's done, and where the decisions are. Companion documents: [SCOPE.md](SCOPE.md) (what), [ARCHITECTURE.md](ARCHITECTURE.md) (how it's built), [UX.md](UX.md) (how it's used).
+
+## Shape of the plan
+
+```
+M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ──> M3 Mastering on module ──> v0.1
+                                                                         │
+                                         M4 Spectrum scope + references ─┴─────────────────────> v0.2
+                                         M5 Clock tracker ──> M6 Glitch engine ────────────────> v0.3
+                                                                          M7 Full UX + I/O ────> v0.5 beta
+                                                                          M8 Hardening ────────> v0.9 RC
+                                                                          M9 Release ──────────> v1.0
+```
+
+**Why this order:**
+
+- **The risky hardware questions come first (M0).** Clock input jitter, audio levels and screen speed all change designs downstream.
+- **A usable instrument as early as possible.** v0.1 (M3) is already a stereo mastering processor, and v0.2 adds the scope to aim it.
+- **The glitch half builds on a proven clock (M5)** and a chain that is already tuned. Glitches feed into it, so the chain must be stable first.
+- **UX polish (M7) comes after the DSP is real**, so pages show real behaviour, not guesses.
+
+**DSP ahead of the hardware milestones.** M2's offline DSP needs no hardware, so it is being built now, before M0 and M1, block by block. Progress and measured results: [notes/M2.md](notes/M2.md).
+
+**Sizes** are relative effort: **S** about 1-3 focused days, **M** about 1-2 weeks, **L** about 2-4 weeks. They are estimates to plan with, not promises. Each milestone ends with a tagged build from CI and, from M3 on, a hardware check.
+
+## M0: Hardware gate (S)
+
+**Goal:** confirm the module does what Pollen assumes, and measure what Pollen needs to know.
+
+**Deliverables** (on kali-blank's `hello-world` branch):
+
+- Results of the existing hello-world pages (HARDWARE.md updated with them).
+- **CLOCK IN page:** tempo and jitter measured from a clock on SYNC at PPQN 1, 4 and 24. Also shows missed or extra pulses, and how a SYNC press merges with a running clock.
+- **SCREEN page:** the frame time for a full redraw with libDaisy's driver and with a burst I2C transport; a mode that redraws constantly, to listen for screen buzz in the audio.
+- **Audio level measurement:** the input voltage that reads 0 dBFS and the output voltage at 0 dBFS, with a sine and a meter or scope.
+- **CV out calibration:** measured volts at -5 / 0 / +5 V settings on all six outs.
+
+**Done when:**
+
+| Check | Pass |
+|---|---|
+| Every hello-world page | Behaves as specified |
+| Clock tempo | Reads within 0.5% of the source at 1 and 24 PPQN |
+| Jitter | Figures recorded |
+| Burst transport frame time | ≤ 6 ms |
+| Screen buzz | No audible buzz at normal levels, or the cause is identified |
+| Calibration | Audio and CV calibration numbers in HARDWARE.md |
+
+**Decisions it feeds:**
+
+- **D1 Clock timing:** block-accurate (1 ms) is enough, or EXTI edge timestamps are needed (built in M5).
+- **D2 Screen transport:** burst is enough, or DMA is needed.
+
+## M1: Foundations (M)
+
+**Goal:** the Pollen repository with every piece of infrastructure in place before any DSP.
+
+**Deliverables:**
+
+- `liamjames/pollen` created from kali-blank; PolyForm Noncommercial 1.0.0 with Required Notices; README stub.
+- The ARCHITECTURE.md layout: `board/`, `dsp/`, `core/`, `ui/`, `app/`, `host/`.
+- **Board layer:**
+  - The burst OLED transport (or DMA, from D2).
+  - DWT cycle counting.
+  - A contrast setting.
+- **Core:**
+  - The parameter table with a handful of real parameters.
+  - ParamStore, Command queue, Meters seqlock, ScopeRing.
+  - The tagged storage format with the 6-sector settings ring, tested on the host with simulated power cuts (truncated writes).
+- **UI:**
+  - The canvas with clipped text and padded inverse text.
+  - The widgets: header, focus value, footer, panel, notice, three-turn confirm.
+  - The page ring and the input model (turn, click, hold, both-hold).
+  - Two real pages (HOME skeleton, SYSTEM).
+- **Host:**
+  - `make host-test` with sanitizers.
+  - `make screens` → PNG.
+  - The WAV render skeleton (passthrough).
+- **CI:**
+  - Host tests.
+  - Screen PNGs as an artifact.
+  - BOOT_SRAM firmware with the 450 KB size check.
+  - Releases on tags.
+- **On the module:** passthrough with the HOME skeleton and SYSTEM page, settings saved and restored across power cycles.
+
+**Done when:** CI is green on all three jobs; settings survive 50 power cycles, including pulls during a save; screen renders match on host and module; the audio callback with passthrough uses under 5% CPU.
+
+## M2: Mastering DSP, offline (L)
+
+**Goal:** the whole mastering chain, correct and measured, before it touches hardware.
+
+**Deliverables** (all in `dsp/master/`, all with host tests):
+
+| Block | Tests |
+|---|---|
+| EQ: HPF + 4 bands, matched biquads | Responses within 0.5 dB of the analog targets to 20 kHz; parameter sweeps click-free |
+| Crossover: 2 x LR4 + allpass | Bands sum flat ±0.1 dB, 20 Hz-20 kHz, at any crossover setting |
+| VCA compressor | Static curve within 0.5 dB of spec; attack and release time constants within 10% |
+| FET compressor | The above, plus: release depends on programme; distortion rises with gain reduction and fast release (measured THD) |
+| OPTO compressor | Two-stage release measured; recovery after 10 s of heavy compression slower than after 1 s (the memory effect) |
+| Saturator at 4x | Aliasing of a 15 kHz sine at full drive below -60 dB; each type's harmonic signature checked; MIX nulls at 0% |
+| Limiter | Output never exceeds the ceiling on the test corpus; true peak (4x) never above ceiling + 0.1 dB with TRUE PEAK on |
+| Engine + bypass | Bypass nulls against latency-matched input below -90 dB; `Latency()` matches measured delay exactly |
+
+**Also:**
+
+- Renders of a small listening corpus (drum loop, full mix, sparse synth, vocal) through presets of each compressor character, for listening.
+- Host CPU figures per block, as a first sanity check.
+
+**Done when:** all tests pass in CI, and the renders sound right to you. That's an explicit listening sign-off, recorded in the milestone's notes.
+
+## M3: Mastering on the module (M) → **v0.1**
+
+**Goal:** the mastering chain running on Kali with enough UI to use it.
+
+**Deliverables:**
+
+- The engine in the audio callback.
+- Knob mapping for K6 COMP, K7 SAT, K8 LIMIT, mini L TILT, mini R OUTPUT, with CV BASE.
+- Pages: HOME (meters), EQ, COMP, SAT, LIMIT, SYSTEM (with BYPASS).
+- Block on/off on left click.
+- Overload response steps.
+- **Measured CPU per stage** (DWT) for worst-case settings, written into SCOPE.md in place of the estimates.
+
+**Done when:**
+
+| Check | Pass |
+|---|---|
+| CPU worst case | Under 60% average, 75% peak |
+| Stability | No dropouts in a 2-hour run at worst-case settings |
+| Ceiling | Measured at the jacks matches the setting |
+| v0.1 | Released through CI |
+
+**Decision gate D3:** with the measured CPU, choose whether to build **per-band saturation**, whether **true peak** defaults on, and the oversampler phase (linear or minimum). Recorded in SCOPE.md.
+
+## M4: Spectrum scope and references (M) → **v0.2**
+
+**Goal:** the scope page and reference slots, so the mastering chain has a target.
+
+**Deliverables:**
+
+- CMSIS-DSP real FFT built in, with a host FFT behind the same interface.
+- Two-resolution analysis, the column tables, tilt, ballistics.
+- OVERLAY / DIFF / AVG views; the SCOPE edit line; freeze.
+- 4 reference slots: capture from OUT or IN with three-turn confirm, NORMALISE, the band readout using live crossover frequencies, preset curves.
+- References stored in QSPI.
+- HOME's SCOPE MINI view.
+- CV sources: band difference from the reference.
+
+**Done when:**
+
+| Check | Pass |
+|---|---|
+| Sine at 10 test frequencies | Lands in the right column ±1 |
+| Pink noise | Flat ±1.5 dB with 3 dB/oct tilt |
+| Capturing a signal and replaying it | DIFF within ±0.5 dB |
+| Join between the two FFTs | No step at the hand-over column |
+| Scope cost | Under 1% CPU, measured |
+| Frame rate | ≥ 20 frames a second on the module |
+
+## M5: Clock tracker (S-M)
+
+**Goal:** a tempo and grid that can be trusted, before anything is built on it.
+
+**Deliverables:**
+
+- `core/clock.h` with median interval, PLL phase, the NO CLOCK / LOCKING / LOCKED / HOLD states, and PPQN.
+- EXTI edge timestamps if D1 said so.
+- CLOCK page.
+- Clock L out (re-timed, with DIV and DELAY).
+- Beat pips everywhere.
+- Host tests with synthetic clocks: steady, jittered (±2 ms), drifting tempo, stray extra pulses, dropouts.
+
+**Done when:**
+
+| Check | Pass |
+|---|---|
+| Lock | Within 2 beats |
+| Grid error | Under 0.5 ms against a steady external clock over 10 minutes |
+| Stray pulse (a SYNC press) | Doesn't move the tempo by more than 0.5% |
+| Clock stops | HOLD keeps the tempo |
+
+## M6: Glitch engine (L) → **v0.3**
+
+**Goal:** the glitch and beat-repeat half, offline first, then on the module.
+
+**Deliverables:**
+
+- Recorder (30 s, SDRAM), RepeatScheduler, two crossfaded Voices.
+- All 10 glitch types, with DECAY, FILTER, CRUSH and MIX MODE.
+- QUANTISE, CHANCE, RANDOM / VARIATION.
+- FREEZE button and gate in MOMENT and ONE SHOT.
+- Knobs K1-K5.
+- Clock R out (glitch gate); CV 5 and 6 (repeat envelope, random per glitch).
+- GLITCH page with its panel.
+- HOME glitch box and BIG view.
+
+**Tests (host):**
+
+- Every type stays finite and bounded.
+- Repeat lengths sample-accurate against the synthetic clock.
+- Splices click-free above SMOOTH 1 ms (no >4 kHz burst at a splice).
+- CHANCE statistics match the setting over 10,000 steps.
+- The glitch → mastering chain stays under the ceiling.
+
+**Done when:** host tests pass; on the module a 30-minute session with a real clock and CHANCE at 50% runs without a dropout or a stuck voice; CPU still within the M3 budget; you sign off the sound of each type.
+
+## M7: Full UX and I/O (M) → **v0.5 beta**
+
+**Goal:** everything in UX.md, on the module.
+
+**Deliverables:**
+
+- **Remaining pages:** SCOPE settings complete, CLOCK, CV, KNOBS, PRESETS, SYSTEM.
+- **Overlays:** touch view with knob vs CV, notices, three-turn confirms everywhere they're specified.
+- **Navigation:** encoder acceleration, both-hold UPDATE confirm, KNOB POP modes.
+- **Outputs and storage:** CV out sources, polarities and offsets for all six outs; 16 presets; autosave.
+- **Display care:** screen saver and burn-in shift; brightness.
+- `make screens` in CI replaces the mock-ups.
+
+**Done when:**
+
+- Every row of UX.md's controls table checked on the module.
+- The UX checks pass: arm's-length read, 30-minute set looking only at HOME, and anything hard to find noted and fixed.
+- Presets round-trip all parameters.
+
+## M8: Hardening (M) → **v0.9 release candidate**
+
+**Goal:** nothing surprising on stage.
+
+| Area | Test |
+|---|---|
+| Soak | 8 hours running with random parameter changes and triggers (a host-driven fuzz on the module via a debug build), no dropouts, no leaks, no stuck states |
+| Power | 100 power cycles including during saves; settings, presets and references always valid (old or new, never corrupt) |
+| Torture audio | Full-scale square waves, DC, silence, white noise at +6 dB over the input, ultrasonic content: everything bounded, the limiter holds |
+| Clock abuse | Unplug and replug the clock mid-glitch, tempo jumps from 60 to 200 BPM, 24 PPQN at 300 BPM |
+| CPU | Worst case re-measured with everything on; the overload steps checked by forcing them |
+| Latency | Measured in to out at each lookahead; clock-out delay lines up with glitch audio |
+
+**Done when:** all of the above pass and the issues found are fixed; there are no open bugs that affect audio.
+
+## M9: Release (S) → **v1.0**
+
+**Deliverables:**
+
+- README manual: install, every page, every control.
+- A one-page quick reference: the controls table, the page ring, the HOME layout.
+- A panel overlay graphic for the knob labels.
+- The v1.0 tag: CI release with `.bin`, checksums, licences.
+- Flashing instructions tested from a clean machine.
+
+**Done when:** someone other than you can install it and play a set from the quick reference alone.
+
+## Decisions along the way
+
+| ID | When | Question | Default if no strong reason |
+|---|---|---|---|
+| D1 | M0 | Block-accurate clock or EXTI timestamps? | EXTI only if 24 PPQN jitter fails the M5 targets |
+| D2 | M0 | Burst I2C or DMA for the screen? | Burst |
+| D3 | M3 | Per-band saturation? True peak on by default? Linear or minimum-phase oversampler? | No / on / linear |
+| D4 | M4 | Default tilt 3 or 4.5 dB/oct; which preset curves ship | 4.5; flat, warm, bright |
+| D5 | M6 | TRANSIENTS trigger in v1.0? | Only if M6 finishes inside its size |
+| D6 | M7 | Number of preset slots | 16 |
+
+## Risks
+
+| Risk | Likelihood | Impact | Mitigation |
+|---|---|---|---|
+| Gate input jitter too high for 24 PPQN | Medium | Glitch timing feels loose | M0 measures; EXTI timestamps (D1); averaging in the tracker |
+| CPU over budget with everything on | Low-medium | Features cut | M3 measures early; overload steps; per-band saturation optional; fast math |
+| Screen buzz in the audio | Medium | Audible noise | M0 checks; only send changed frames; burst/DMA transport; option to slow the scope |
+| Input clips on hot Eurorack levels | Medium | Distortion before Pollen can do anything | M0 measures; IN TRIM range set from the measurement |
+| OPTO / FET models don't feel right | Medium | Characters sound generic | Listening sign-off in M2; models are parametric, tunable without rewrites |
+| QSPI write disturbs audio | Low | Dropout on save | Code runs from SRAM; saves are small; measured in M1 |
+| OLED burn-in on long sets | Medium over years | Ghost labels | Saver and pixel shift (M7) |
+| SYNC button merges with the clock | Certain (hardware) | Stray pulses | Median filter in the tracker; documented; tap only with no clock |
+| Scope too slow or too small to be useful | Low-medium | Feature ignored | BIG / MINI views; DIFF view designed for glance; tested in the M7 UX checks |
+
+## Not in v1.0
+
+These were considered and left for later to keep v1.0 focused:
+
+- MIDI (the TRS port's pins aren't confirmed).
+- Audio-rate CV outs.
+- More than 3 bands.
+- Per-band saturation (unless D3 says yes).
+- TRANSIENTS trigger (unless D5 says yes).
+- Saving glitch recordings to flash.
+- Preset names.
+- A second reference capture source (USB).
+
+## Versions and releases
+
+- `v0.x` tags at the milestones above, built and published by CI. Each one lists what changed and what's known not to work yet.
+- `main` always builds; work happens on branches per milestone (`m2-master-dsp`, ...). It's merged when the milestone's "done when" holds.
+- The settings format version goes up whenever a parameter's *meaning* changes (not when one is added, since tagged storage handles that). Old settings then migrate or reset cleanly.
