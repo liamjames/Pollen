@@ -14,7 +14,8 @@
 // wrapper feeds it detector levels and applies the gain. Threshold, slope and knee
 // are smoothed per sample (10 ms) so moving them cannot click.
 //
-// The FET and OPTO characters will share this shape: level dB in, gr dB out.
+// The FET and OPTO characters (comp_fet.h, comp_opto.h) share this shape: level dB in,
+// gr dB out.
 #pragma once
 #include <cmath>
 #include "dsp/util/math.h"
@@ -43,6 +44,17 @@ namespace comp
             return 0.0;
         const double u = d + 0.5 * knee_db;
         return s * u * u / (2.0 * knee_db);
+    }
+
+    // The same curve per sample in float (d = level - threshold, s = slope, w = knee).
+    inline float CurveGr(float d, float s, float w)
+    {
+        if(2.0f * d > w)
+            return s * d;
+        if(2.0f * d < -w || w <= 0.0f)
+            return 0.0f;
+        const float u = d + 0.5f * w;
+        return s * u * u / (2.0f * w);
     }
 
     // One-pole step k = 1 - exp(-1/(tau fs)), via expm1 so long times keep their
@@ -107,17 +119,7 @@ class CompVca
             t += (threshold_t_ - t) * k;
             s += (slope_t_ - s) * k;
             w += (knee_t_ - w) * k;
-            const float d = level_db[i] + o - t;
-            float       g;
-            if(2.0f * d > w)
-                g = s * d;
-            else if(2.0f * d < -w || w <= 0.0f)
-                g = 0.0f;
-            else
-            {
-                const float u = d + 0.5f * w;
-                g             = s * u * u / (2.0f * w);
-            }
+            const float g = comp::CurveGr(level_db[i] + o - t, s, w);
             y += (g - y) * (g > y ? ka : kr);
             gr_db[i]      = y;
         }

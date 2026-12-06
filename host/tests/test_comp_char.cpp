@@ -1,0 +1,381 @@
+// FET and OPTO compressor characters, and switching characters in the 3-band wrapper.
+#include "measure.h"
+#include "run.h"
+#include "test.h"
+
+using namespace pollen::dsp;
+using measure::Db;
+
+namespace
+{
+constexpr double kFs = 48000.0;
+
+template <class C>
+float Hold(C& c, float level_db, int n, std::vector<float>* trace = nullptr)
+{
+    std::vector<float> lv(n, level_db), gr(n);
+    c.Process(lv.data(), gr.data(), n);
+    if(trace)
+        trace->insert(trace->end(), gr.begin(), gr.end());
+    return gr.back();
+}
+
+// Seconds from the trace's start until it first crosses `target` (linear interpolation).
+double TimeTo(const std::vector<float>& gr, double target)
+{
+    const bool falling = gr.front() > target;
+    for(size_t i = 1; i < gr.size(); ++i)
+        if((falling && gr[i] <= target) || (!falling && gr[i] >= target))
+        {
+            const double f = (target - gr[i - 1]) / (double(gr[i]) - gr[i - 1]);
+            return (double(i - 1) + f) / kFs;
+        }
+    return -1;
+}
+
+// 63.2% time constant of a trace that starts at `from` and heads to `to`.
+double Tau(const std::vector<float>& gr, double from, double to)
+{
+    std::vector<float> t(1, float(from));
+    t.insert(t.end(), gr.begin(), gr.end());
+    return TimeTo(t, from + (to - from) * (1.0 - std::exp(-1.0)));
+}
+
+CompSettings Comp(float threshold, float ratio, float knee, float attack, float release)
+{
+    CompSettings s;
+    s.threshold_db = threshold;
+    s.ratio        = ratio;
+    s.knee_db      = knee;
+    s.attack_ms    = attack;
+    s.release_ms   = release;
+    return s;
+}
+
+// THD (harmonics 2-10 over the fundamental) of a 500 Hz sine at -6 dBFS through the
+// 3-band compressor, every band the same; 60 Hz / 10 kHz splits keep it in the mid band.
+double MultibandThd(CompCharacter ch, float threshold, float release, double* gr = nullptr, double hz = 500)
+{
+    Multiband mb;
+    mb.Init();
+    MultibandSettings s;
+    s.xover_lo_hz = 60;
+    s.xover_hi_hz = 10000;
+    for(auto& b : s.band)
+    {
+        b.comp      = Comp(threshold, 4, 0, 0.5f, release);
+        b.character = ch;
+    }
+    mb.SetTarget(s);
+    mb.Snap();
+    std::vector<float> l = measure::Sine(hz, 0.5, 48000 + 32768), r = l;
+    run::Multiband(mb, l, r);
+    const auto   m = measure::Spectrum(l, 48000, 32768);
+    const double f = measure::ToneAmp(m, hz, 32768);
+    double       h = 0;
+    for(int k = 2; k <= 10; ++k)
+        h += std::pow(measure::ToneAmp(m, hz * k, 32768), 2);
+    if(gr)
+        *gr = -6.02 - Db(f);
+    return Db(std::sqrt(h) / f);
+}
+} // namespace
+
+// ---------------------------------------------------------------- FET
+
+TEST(comp_fet_static_curve_matches_spec)
+{
+    double worst = 0;
+    int    cases = 0;
+    for(float t : {-40.0f, -20.0f, -6.0f})
+        for(float ratio : {1.5f, 4.0f, 10.0f, 50.0f})
+            for(float knee : {0.0f, 6.0f, 12.0f})
+            {
+                CompFet c;
+                c.Init();
+                c.Set(Comp(t, ratio, knee, 1, 10));
+                c.SnapParams();
+                for(float level = -60.0f; level <= 6.0f; level += 0.5f)
+                {
+                    const double got = Hold(c, level, 4800);
+                    worst = std::fmax(worst, std::fabs(got - comp::StaticGr(level, t, ratio, knee)));
+                    ++cases;
+                }
+            }
+    METRIC("FET static curve: worst |gr - spec| = %.4f dB over %d points (36 settings)", worst, cases);
+    CHECK(worst < 0.5);
+}
+
+TEST(comp_fet_attack_and_release_time_constants)
+{
+    // Attack: a step from rest to 20 dB of reduction. Release: after a 10 ms burst at
+    // 12 dB, short enough to leave the programme-dependent stretch below 1%.
+    double worst = 0;
+    for(float attack : {0.1f, 0.5f, 2.0f, 10.0f, 50.0f, 100.0f})
+    {
+        CompFet c;
+        c.Init();
+        c.Set(Comp(-30, 50, 0, attack, 100));
+        c.SnapParams();
+        std::vector<float> tr;
+        Hold(c, -30.0f + 20.0f / (1.0f - 1.0f / 50.0f), int(kFs), &tr);
+        const double err = Tau(tr, 0, 20) * 1000.0 / attack - 1.0;
+        worst            = std::fmax(worst, std::fabs(err));
+        METRIC("FET attack %6.1f ms: measured %+.2f%%", attack, 100 * err);
+    }
+    for(float release : {20.0f, 150.0f, 1000.0f, 3000.0f})
+    {
+        CompFet c;
+        c.Init();
+        c.Set(Comp(-30, 50, 0, 0.1f, release));
+        c.SnapParams();
+        const float g0 = Hold(c, -30.0f + 12.0f / (1.0f - 1.0f / 50.0f), 480);
+        std::vector<float> tr;
+        Hold(c, -100.0f, int(kFs * release / 100.0f), &tr);
+        const double err = Tau(tr, g0, 0) * 1000.0 / release - 1.0;
+        worst            = std::fmax(worst, std::fabs(err));
+        METRIC("FET release %6.0f ms after a 10 ms burst: measured %+.2f%%", release, 100 * err);
+    }
+    METRIC("FET worst time-constant error = %.2f%%", 100 * worst);
+    CHECK(worst < 0.10);
+}
+
+TEST(comp_fet_release_depends_on_programme)
+{
+    // The same 12 dB of reduction, held for a peak's worth or for a long passage.
+    double tau[4];
+    const double held_ms[4] = {10, 300, 1000, 4000};
+    for(int k = 0; k < 4; ++k)
+    {
+        CompFet c;
+        c.Init();
+        c.Set(Comp(-30, 50, 0, 0.1f, 150));
+        c.SnapParams();
+        const float g0 = Hold(c, -30.0f + 12.0f / (1.0f - 1.0f / 50.0f), int(kFs * held_ms[k] / 1000.0));
+        std::vector<float> tr;
+        Hold(c, -100.0f, int(kFs * 3), &tr);
+        tau[k] = Tau(tr, g0, 0) * 1000.0;
+    }
+    METRIC("FET release (set 150 ms) after 12 dB held 10 ms / 300 ms / 1 s / 4 s: %.0f / %.0f / %.0f / %.0f ms",
+           tau[0], tau[1], tau[2], tau[3]);
+    CHECK(tau[1] > tau[0] && tau[2] > tau[1] && tau[3] > tau[2]);
+    CHECK(tau[3] > 2.0 * tau[0]);
+}
+
+TEST(comp_fet_distortion_rises_with_gain_reduction_and_fast_release)
+{
+    // 500 Hz at -6 dBFS, 4:1 hard knee, attack 0.5 ms: thresholds for about 0, 6, 12, 20 dB.
+    const float thresholds[4] = {0, -14, -22, -32.7f};
+    double      fet[4], vca[4], gr[4];
+    for(int k = 0; k < 4; ++k)
+    {
+        fet[k] = MultibandThd(CompCharacter::kFet, thresholds[k], 150, &gr[k]);
+        vca[k] = MultibandThd(CompCharacter::kVca, thresholds[k], 150);
+        METRIC("release 150 ms, GR %5.1f dB: THD FET %6.1f dB, VCA %6.1f dB", gr[k], fet[k], vca[k]);
+    }
+    for(int k = 1; k < 4; ++k)
+    {
+        CHECK(fet[k] > fet[k - 1] + 1.0);
+        CHECK(fet[k] > vca[k] + 3.0);
+    }
+    // Fast release: the detector's ripple, largest at low frequencies (100 Hz here).
+    const double fast  = MultibandThd(CompCharacter::kFet, -22, 20, nullptr, 100);
+    const double slow  = MultibandThd(CompCharacter::kFet, -22, 1000, nullptr, 100);
+    const double vfast = MultibandThd(CompCharacter::kVca, -22, 20, nullptr, 100);
+    const double vslow = MultibandThd(CompCharacter::kVca, -22, 1000, nullptr, 100);
+    METRIC("100 Hz, threshold -22 dB: THD FET %.1f dB at release 20 ms, %.1f dB at 1 s (VCA %.1f / %.1f dB)", fast,
+           slow, vfast, vslow);
+    CHECK(fast > slow + 3.0);
+}
+
+// ---------------------------------------------------------------- OPTO
+
+TEST(comp_opto_static_curve_matches_the_cell)
+{
+    double worst = 0, at_threshold = 0;
+    int    cases = 0;
+    for(float t : {-40.0f, -20.0f, -6.0f})
+        for(float ratio : {2.0f, 3.0f, 10.0f, 50.0f})
+        {
+            CompOpto c;
+            c.Init();
+            c.Set(Comp(t, ratio, 0, 0, 0));
+            c.SnapParams();
+            for(float level = -60.0f; level <= 6.0f; level += 0.5f)
+            {
+                const double got  = Hold(c, level, 9600);
+                const double want = opto::StaticGr(level, t, ratio);
+                worst             = std::fmax(worst, std::fabs(got - want));
+                if(level == t && ratio == 3.0f)
+                    at_threshold = got;
+                ++cases;
+            }
+        }
+    METRIC("OPTO static curve: worst |gr - 20 log10(1 + c)| = %.4f dB over %d points; %.2f dB at the threshold (3:1)",
+           worst, cases, at_threshold);
+    CHECK(worst < 0.5);
+    // A wide soft knee: some reduction 10 dB below the threshold, the full slope 20 dB above.
+    auto slope = [](double over) { return opto::StaticGr(-20 + over + 0.5, -20, 3) - opto::StaticGr(-20 + over - 0.5, -20, 3); };
+    const double below = opto::StaticGr(-30, -20, 3);
+    METRIC("OPTO 3:1 knee: %.2f dB of reduction 10 dB under the threshold; slope %.3f / %.3f / %.3f dB/dB at 0 / 20 / "
+           "40 dB over (3:1 is 0.667)",
+           below, slope(0), slope(20), slope(40));
+    CHECK(below > 0.5);
+    CHECK(slope(0) < slope(20) && slope(20) < slope(40) && std::fabs(slope(40) - 2.0 / 3.0) < 0.05);
+}
+
+TEST(comp_opto_attack_is_about_10_ms)
+{
+    double worst_lo = 1e9, worst_hi = 0;
+    for(float gr : {3.0f, 6.0f, 10.0f, 20.0f})
+    {
+        CompOpto c;
+        c.Init();
+        c.Set(Comp(-30, 3, 0, 0, 0));
+        c.SnapParams();
+        // the level whose static reduction is gr
+        const double lv = -30.0 + 20.0 * std::log10(std::pow(10.0, gr / 20.0) - 1.0) / (1.0 - 1.0 / 3.0);
+        // start just under the threshold's curve, i.e. from (nearly) no reduction
+        Hold(c, -100.0f, 100);
+        std::vector<float> tr;
+        const float        end = Hold(c, float(lv), int(kFs / 2), &tr);
+        const double       tau = Tau(tr, 0, end) * 1000.0;
+        worst_lo = std::fmin(worst_lo, tau);
+        worst_hi = std::fmax(worst_hi, tau);
+        METRIC("OPTO attack to %4.1f dB: %.1f ms", gr, tau);
+    }
+    CHECK(worst_lo > 5.0 && worst_hi < 15.0);
+}
+
+namespace
+{
+// Release of the cell after `held_s` at about `gr` dB: times to 50% and to 10% of the
+// starting reduction, and the slow tail's time constant (from 30% to 30%/e).
+struct OptoRelease
+{
+    double start, t50, t10, tail;
+};
+OptoRelease Release(float gr, double held_s)
+{
+    CompOpto c;
+    c.Init();
+    c.Set(Comp(-30, 3, 0, 0, 0));
+    c.SnapParams();
+    const double lv = -30.0 + 20.0 * std::log10(std::pow(10.0, gr / 20.0) - 1.0) / (1.0 - 1.0 / 3.0);
+    OptoRelease  r;
+    r.start = Hold(c, float(lv), int(kFs * held_s));
+    std::vector<float> tr(1, float(r.start));
+    Hold(c, -100.0f, int(kFs * 20), &tr);
+    r.t50              = TimeTo(tr, 0.5 * r.start);
+    r.t10              = TimeTo(tr, 0.1 * r.start);
+    const double t30   = TimeTo(tr, 0.3 * r.start);
+    const double t30e  = TimeTo(tr, 0.3 * r.start / std::exp(1.0));
+    r.tail             = t30e - t30;
+    return r;
+}
+} // namespace
+
+TEST(comp_opto_releases_in_two_stages)
+{
+    const OptoRelease r = Release(12, 2);
+    METRIC("OPTO from %.1f dB (2 s held): 50%% in %.0f ms, 10%% in %.2f s, slow tail tau %.2f s", r.start,
+           1000 * r.t50, r.t10, r.tail);
+    CHECK(r.t50 > 0.02 && r.t50 < 0.2); // fast to about half
+    CHECK(r.t10 > 5 * r.t50);           // then slow
+    CHECK(r.tail > 0.5 && r.tail < 5.0);
+}
+
+TEST(comp_opto_recovers_more_slowly_after_long_compression)
+{
+    const OptoRelease short_ = Release(14, 1), long_ = Release(14, 10);
+    METRIC("OPTO 14 dB held 1 s: 10%% in %.2f s (tail %.2f s); held 10 s: 10%% in %.2f s (tail %.2f s)", short_.t10,
+           short_.tail, long_.t10, long_.tail);
+    CHECK(long_.t10 > 1.5 * short_.t10);
+    const OptoRelease light = Release(4, 10);
+    METRIC("OPTO 4 dB held 10 s (lighter): 10%% in %.2f s (tail %.2f s)", light.t10, light.tail);
+    CHECK(long_.tail > light.tail);
+}
+
+// ---------------------------------------------------------------- switching
+
+TEST(multiband_character_switch_is_click_free)
+{
+    struct Move
+    {
+        const char*   name;
+        CompCharacter from, to, then;
+    };
+    const Move moves[] = {
+        {"VCA -> FET", CompCharacter::kVca, CompCharacter::kFet, CompCharacter::kFet},
+        {"FET -> OPTO", CompCharacter::kFet, CompCharacter::kOpto, CompCharacter::kOpto},
+        {"OPTO -> VCA", CompCharacter::kOpto, CompCharacter::kVca, CompCharacter::kVca},
+        {"VCA -> OPTO", CompCharacter::kVca, CompCharacter::kOpto, CompCharacter::kOpto},
+        {"VCA -> FET -> OPTO, 1 ms apart", CompCharacter::kVca, CompCharacter::kFet, CompCharacter::kOpto},
+    };
+    double worst = -300;
+    for(const Move& m : moves)
+        for(StereoMode mode : {StereoMode::kLink, StereoMode::kMidSide})
+        {
+            Multiband mb;
+            mb.Init();
+            MultibandSettings s;
+            s.stereo = mode;
+            for(auto& b : s.band)
+            {
+                b.comp      = Comp(-12, 4, 6, 5, 200);
+                b.character = m.from;
+            }
+            mb.SetTarget(s);
+            mb.Snap();
+            std::vector<float> l = run::SoftTone(300, 0.5, 48000);
+            std::vector<float> r = run::SoftTone(300, 0.4, 48000);
+            run::Multiband(mb, l, r, [&](int block) {
+                if(block == 200 || block == 201)
+                {
+                    s.band[1].character = block == 200 ? m.to : m.then;
+                    mb.SetTarget(s);
+                }
+            });
+            CHECK(mb.Character(1) == m.then);
+            const double res = Db(measure::Peak(run::ClickResidual(l), 4800) / 0.5);
+            METRIC("%-32s %s residual %6.1f dB", m.name, mode == StereoMode::kLink ? "LINK" : "M/S ", res);
+            worst = std::fmax(worst, res);
+            CHECK_MSG(res < -80.0, "%s: %.1f dB", m.name, res);
+        }
+    METRIC("worst character-switch residual = %.1f dB re tone", worst);
+}
+
+TEST(multiband_character_switch_settles_to_the_new_character)
+{
+    // VCA -> FET mid-signal ends where a band started as FET would (the FET's history
+    // differs for a while, so compare after it has had 4 s to forget).
+    for(CompCharacter to : {CompCharacter::kFet, CompCharacter::kOpto})
+    {
+        auto run = [&](bool switch_mid) {
+            Multiband mb;
+            mb.Init();
+            MultibandSettings s;
+            for(auto& b : s.band)
+            {
+                b.comp      = Comp(-24, 4, 6, 5, 100);
+                b.character = switch_mid ? CompCharacter::kVca : to;
+            }
+            mb.SetTarget(s);
+            mb.Snap();
+            std::vector<float> l = measure::Sine(300, 0.5, 48000 * 24), r = l;
+            run::Multiband(mb, l, r, [&](int block) {
+                if(switch_mid && block == 200)
+                {
+                    for(auto& b : s.band)
+                        b.character = to;
+                    mb.SetTarget(s);
+                }
+            });
+            return Db(measure::Peak(l, l.size() - 4800));
+        };
+        const double switched = run(true), direct = run(false);
+        METRIC("VCA -> %s: settled peak %.3f dBFS, started as %s %.3f dBFS", to == CompCharacter::kFet ? "FET " : "OPTO",
+               switched, to == CompCharacter::kFet ? "FET " : "OPTO", direct);
+        CHECK(std::fabs(switched - direct) < 0.05);
+    }
+}

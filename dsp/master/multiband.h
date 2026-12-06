@@ -17,9 +17,16 @@
 // MAKEUP, SOLO and MUTE move through two-stage per-sample smoothers (2 x 5 ms),
 // so gain fades start from rest.
 //
-// Characters: VCA (comp_vca.h). FET and OPTO are still to be built; until then a
-// band set to either runs as VCA.
+// Characters: VCA (comp_vca.h), FET (comp_fet.h), OPTO (comp_opto.h). Each band holds
+// all three for each detector path; only the selected one runs. A switch starts the
+// new one from the old one's gain reduction and crossfades the two in dB over 10 ms,
+// both running; a switch that arrives during a fade waits for it to end. FET also
+// colours its band: the band's L and R, before the gain, get fet::FetColour with an
+// amount that rises with the band's gain reduction (times the FET's crossfade weight),
+// and the DC that the asymmetric curve adds is taken out (one-pole, 5 Hz).
 #pragma once
+#include "dsp/master/comp_fet.h"
+#include "dsp/master/comp_opto.h"
 #include "dsp/master/comp_vca.h"
 #include "dsp/master/crossover.h"
 #include "dsp/util/fastmath.h"
@@ -65,15 +72,24 @@ class Multiband
     static constexpr int kBands    = 3;
     static constexpr int kMaxBlock = 64; // longer calls are split
 
+    // Not constexpr: static instances go to .bss, set up by Init().
+    Multiband() {}
+
     void Init(float sample_rate = kSampleRate)
     {
         sample_rate_ = sample_rate;
         xo_.Init(sample_rate);
-        for(auto& band : det_)
-            for(CompVca& d : band)
-                d.Init(sample_rate);
-        k5_  = comp::TimeCoef(5.0f, sample_rate);
-        k20_ = comp::TimeCoef(20.0f, sample_rate);
+        for(int b = 0; b < kBands; ++b)
+            for(int p = 0; p < 3; ++p)
+            {
+                vca_[b][p].Init(sample_rate);
+                fet_[b][p].Init(sample_rate);
+                opto_[b][p].Init(sample_rate);
+            }
+        k5_        = comp::TimeCoef(5.0f, sample_rate);
+        k20_       = comp::TimeCoef(20.0f, sample_rate);
+        k_dc_      = comp::TimeCoef(1000.0f / (2.0f * kPi * 5.0f), sample_rate);
+        fade_step_ = 1.0f / (kCharFadeMs * 0.001f * sample_rate);
         SetTarget(MultibandSettings{});
         Snap();
         ResetState();
@@ -85,13 +101,19 @@ class Multiband
         bool any_solo = false;
         for(const CompBandSettings& b : s.band)
             any_solo = any_solo || b.solo;
+        const float drive = Clamp(s.drive_db, 0.0f, 24.0f);
         for(int b = 0; b < kBands; ++b)
         {
-            for(CompVca& d : det_[b])
+            for(int p = 0; p < 3; ++p)
             {
-                d.Set(s.band[b].comp);
-                d.SetOffset(Clamp(s.drive_db, 0.0f, 24.0f));
+                vca_[b][p].Set(s.band[b].comp);
+                fet_[b][p].Set(s.band[b].comp);
+                opto_[b][p].Set(s.band[b].comp);
+                vca_[b][p].SetOffset(drive);
+                fet_[b][p].SetOffset(drive);
+                opto_[b][p].SetOffset(drive);
             }
+            char_t_[b]   = s.band[b].character;
             makeup_t_[b] = Clamp(s.band[b].comp.makeup_db, -12.0f, 24.0f);
             weight_t_[b] = (s.band[b].mute || (any_solo && !s.band[b].solo)) ? 0.0f : 1.0f;
         }
@@ -105,8 +127,14 @@ class Multiband
         xo_.Snap();
         for(int b = 0; b < kBands; ++b)
         {
-            for(CompVca& d : det_[b])
-                d.SnapParams();
+            for(int p = 0; p < 3; ++p)
+            {
+                vca_[b][p].SnapParams();
+                fet_[b][p].SnapParams();
+                opto_[b][p].SnapParams();
+            }
+            char_[b] = prev_char_[b] = char_t_[b];
+            fade_[b] = 1.0f;
             makeup_[b].Snap(makeup_t_[b]);
             weight_[b].Snap(weight_t_[b]);
         }
@@ -118,9 +146,16 @@ class Multiband
     void ResetState()
     {
         xo_.ResetState();
-        for(auto& band : det_)
-            for(CompVca& d : band)
-                d.Reset();
+        for(int b = 0; b < kBands; ++b)
+        {
+            for(int p = 0; p < 3; ++p)
+            {
+                vca_[b][p].Reset();
+                fet_[b][p].Reset();
+                opto_[b][p].Reset();
+            }
+            dc_[b][0] = dc_[b][1] = 0.0f;
+        }
         for(Svf2State& s : sc_state_)
             s.Reset();
         for(float& g : gr_peak_)
@@ -144,16 +179,65 @@ class Multiband
 
     // Largest gain reduction applied in each band during the last Process call, dB.
     float GainReductionDb(int band) const { return gr_peak_[band]; }
+    // The character a band is running (the incoming one during a crossfade).
+    CompCharacter Character(int band) const { return char_[band]; }
     const Crossover& Xover() const { return xo_; }
 
   private:
-    static constexpr float kScOffHz = 5.0f;
+    static constexpr float kScOffHz    = 5.0f;
+    static constexpr float kCharFadeMs = 10.0f;
     enum
     {
         kLinkDet,
         kMidDet,
         kSideDet
     };
+
+    // Dispatch to one band's detector of a character on a path.
+    float DetState(int b, int p, CompCharacter c) const
+    {
+        return c == CompCharacter::kFet ? fet_[b][p].State()
+               : c == CompCharacter::kOpto ? opto_[b][p].State()
+                                           : vca_[b][p].State();
+    }
+    void DetReset(int b, int p, CompCharacter c, float gr)
+    {
+        if(c == CompCharacter::kFet)
+        {
+            fet_[b][p].SnapParams();
+            fet_[b][p].Reset(gr);
+        }
+        else if(c == CompCharacter::kOpto)
+        {
+            opto_[b][p].SnapParams();
+            opto_[b][p].Reset(gr);
+        }
+        else
+        {
+            vca_[b][p].SnapParams();
+            vca_[b][p].Reset(gr);
+        }
+    }
+    void DetProcess(int b, int p, CompCharacter c, float* gr, int n)
+    {
+        if(c == CompCharacter::kFet)
+            fet_[b][p].Process(level_, gr, n);
+        else if(c == CompCharacter::kOpto)
+            opto_[b][p].Process(level_, gr, n);
+        else
+            vca_[b][p].Process(level_, gr, n);
+    }
+    // Runs a path's character, or both during a fade, into gr_[p]; prev_gr_ is scratch.
+    void RunPath(int b, int p, int n)
+    {
+        DetProcess(b, p, char_[b], gr_[p], n);
+        if(fading_)
+        {
+            DetProcess(b, p, prev_char_[b], prev_gr_, n);
+            for(int i = 0; i < n; ++i)
+                gr_[p][i] = prev_gr_[i] + (gr_[p][i] - prev_gr_[i]) * fade_buf_[i];
+        }
+    }
 
     Svf2Coefs DesignSc() const
     {
@@ -179,12 +263,29 @@ class Multiband
         const bool run_ms   = ms_start > 0.0f || ms_end > 0.0f;
         for(int b = 0; b < kBands; ++b)
         {
-            if(run_link && !link_running_)
-                det_[b][kLinkDet].Reset(std::fmax(det_[b][kMidDet].State(), det_[b][kSideDet].State()));
-            if(run_ms && !ms_running_)
+            // Character switch: hand each running path's state to the incoming character.
+            if(fade_[b] >= 1.0f && char_t_[b] != char_[b])
             {
-                det_[b][kMidDet].Reset(det_[b][kLinkDet].State());
-                det_[b][kSideDet].Reset(det_[b][kLinkDet].State());
+                prev_char_[b] = char_[b];
+                char_[b]      = char_t_[b];
+                fade_[b]      = 0.0f;
+                for(int p = 0; p < 3; ++p)
+                    DetReset(b, p, char_[b], DetState(b, p, prev_char_[b]));
+            }
+            // Path start-up: take the running paths' state, for each running character.
+            for(int which = 0; which < 2; ++which)
+            {
+                const CompCharacter c = which == 0 ? char_[b] : prev_char_[b];
+                if(which == 1 && fade_[b] >= 1.0f)
+                    break;
+                if(run_link && !link_running_)
+                    DetReset(b, kLinkDet, c, std::fmax(DetState(b, kMidDet, c), DetState(b, kSideDet, c)));
+                if(run_ms && !ms_running_)
+                {
+                    const float g = DetState(b, kLinkDet, c);
+                    DetReset(b, kMidDet, c, g);
+                    DetReset(b, kSideDet, c, g);
+                }
             }
         }
         link_running_ = run_link;
@@ -222,20 +323,67 @@ class Multiband
                 dc = sc_buf_[1];
             }
 
+            // Character crossfade weight (raised cosine), and the FET's share of it.
+            fading_ = fade_[b] < 1.0f;
+            float fet_new = 0.0f, fet_old = 0.0f;
+            {
+                float f = fade_[b];
+                for(int i = 0; i < n; ++i)
+                {
+                    f            = f + fade_step_ < 1.0f ? f + fade_step_ : 1.0f;
+                    fade_buf_[i] = fading_ ? 0.5f - 0.5f * std::cos(kPi * f) : 1.0f;
+                }
+                fade_[b] = f;
+                const bool now_fet = char_[b] == CompCharacter::kFet;
+                const bool was_fet = fading_ && prev_char_[b] == CompCharacter::kFet;
+                fet_new          = now_fet ? 1.0f : 0.0f;
+                fet_old            = was_fet ? 1.0f : 0.0f;
+                if(!now_fet && !was_fet)
+                    fet_new = fet_old = -1.0f; // no FET this chunk
+            }
+
             if(run_link)
             {
                 for(int i = 0; i < n; ++i)
                     level_[i] = FastLinToDb(std::fmax(std::fabs(da[i]), std::fabs(dc[i])));
-                det_[b][kLinkDet].Process(level_, gr_[0], n);
+                RunPath(b, kLinkDet, n);
             }
             if(run_ms)
             {
                 for(int i = 0; i < n; ++i)
                     level_[i] = FastLinToDb(std::fabs(0.5f * (da[i] + dc[i])));
-                det_[b][kMidDet].Process(level_, gr_[1], n);
+                RunPath(b, kMidDet, n);
                 for(int i = 0; i < n; ++i)
                     level_[i] = FastLinToDb(std::fabs(0.5f * (da[i] - dc[i])));
-                det_[b][kSideDet].Process(level_, gr_[2], n);
+                RunPath(b, kSideDet, n);
+            }
+
+            // FET colour on the band's L and R, before the gain.
+            const bool colour = fet_new >= 0.0f || dc_[b][0] != 0.0f || dc_[b][1] != 0.0f;
+            if(colour)
+            {
+                float dl = dc_[b][0], dr = dc_[b][1];
+                for(int i = 0; i < n; ++i)
+                {
+                    const float gl = run_link ? gr_[0][i] : 0.0f;
+                    const float gm = run_ms ? gr_[1][i] : 0.0f;
+                    const float gs = run_ms ? gr_[2][i] : 0.0f;
+                    const float ms = ms_buf_[i];
+                    const float g  = std::fmax(gl + (gm - gl) * ms, gl + (gs - gl) * ms);
+                    // weight: 1 for FET alone; during a fade the FET's side of it
+                    const float w = fet_new < 0.0f ? 0.0f
+                                    : fet_new + (fet_old - fet_new) * (1.0f - fade_buf_[i]);
+                    const float amt = w * fet::ColourAmount(g);
+                    const float cl  = fet::FetColour(a[i], amt);
+                    const float cr  = fet::FetColour(c[i], amt);
+                    dl += (cl - dl) * k_dc_;
+                    dr += (cr - dr) * k_dc_;
+                    a[i] += cl - dl;
+                    c[i] += cr - dr;
+                }
+                // let the DC trackers rest at exactly zero once they are negligible
+                dc_[b][0] = std::fabs(dl) < 1e-9f ? 0.0f : dl;
+                dc_[b][1] = std::fabs(dr) < 1e-9f ? 0.0f : dr;
             }
 
             float peak = 0.0f;
@@ -270,7 +418,14 @@ class Multiband
 
     float     sample_rate_ = kSampleRate;
     Crossover xo_;
-    CompVca   det_[kBands][3]; // link, mid, side
+    // Detectors per band and path (link, mid, side), one per character.
+    CompVca       vca_[kBands][3];
+    CompFet       fet_[kBands][3];
+    CompOpto      opto_[kBands][3];
+    CompCharacter char_[kBands] = {}, prev_char_[kBands] = {}, char_t_[kBands] = {};
+    float         fade_[kBands] = {}, fade_step_ = 0.0f;
+    bool          fading_ = false;
+    float         dc_[kBands][2] = {}, k_dc_ = 0.0f;
     Smooth2   makeup_[kBands], weight_[kBands];
     float     makeup_t_[kBands] = {}, weight_t_[kBands] = {};
     float     ms_ = 0.0f, ms_t_ = 0.0f;
@@ -285,6 +440,8 @@ class Multiband
     float sc_buf_[2][kMaxBlock];
     float level_[kMaxBlock];
     float gr_[3][kMaxBlock];
+    float prev_gr_[kMaxBlock];
+    float fade_buf_[kMaxBlock];
     float ms_buf_[kMaxBlock];
 };
 
