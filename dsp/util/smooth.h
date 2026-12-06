@@ -59,6 +59,8 @@ struct Smooth2
             value = mid = target;
     }
     void Snap(float target) { value = mid = target; }
+    // At rest on the target: Next() would return value, unchanged, every sample.
+    bool Settled(float target) const { return value == target && mid == target; }
 };
 
 // One-pole smoother stepped every sample (gains, crossfades).

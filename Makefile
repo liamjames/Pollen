@@ -89,7 +89,7 @@ cpu-emu: build/arm/bench.elf
 
 build/arm/bench.elf: host/profile/bench.cpp host/profile/bench.ld $(HEADERS)
 	@mkdir -p build/arm
-	$(ARM_CXX) $(subst fpv5-d16,fpv5-sp-d16,$(ARM_FLAGS)) $(FIRMWARE_DSP_FLAGS) -ffunction-sections -fdata-sections \
+	$(ARM_CXX) $(subst fpv5-d16,fpv5-sp-d16,$(ARM_FLAGS)) $(FIRMWARE_DSP_FLAGS) -g -ffunction-sections -fdata-sections \
 	  $(subst fpv5-d16,fpv5-sp-d16,$(ARM_LINK)) -o $@ host/profile/bench.cpp -lm
 
 clean:

@@ -315,27 +315,10 @@ class Saturator
         float up[2][4 * kMaxBlock];
         os_.Up(wet[0], wet[1], up[0], up[1], n);
         const int m = 4 * n;
-        for(int i = 0; i < m; ++i)
-        {
-            const float g = drive_.Next(drive_t_, k_drive_);
-            if((i & 3) == 0 && (type_ == SatType::kTube || (fade_pos_ < fade_len_ && old_type_ == SatType::kTube)))
-                UpdateTubeBias();
-            float w = 1.0f;
-            if(fade_pos_ < fade_len_)
-                w = 0.5f - 0.5f * std::cos(kPi * static_cast<float>(++fade_pos_) / static_cast<float>(fade_len_));
-            for(int c = 0; c < 2; ++c)
-            {
-                const float x = up[c][i];
-                float       y = Curve(type_, c, x, g);
-                if(w < 1.0f)
-                {
-                    const float yo = Curve(old_type_, c, x, g);
-                    y              = yo + (y - yo) * w;
-                }
-                up[c][i] = 0.5f * (y + avg_[c]); // the second average: a whole-sample delay
-                avg_[c]  = y;
-            }
-        }
+        if(fade_pos_ >= fade_len_ && drive_.Settled(drive_t_))
+            CurvesStill(up, m);
+        else
+            CurvesMoving(up, m);
         drive_.Settle(drive_t_, 1e-6f);
         os_.Down(up[0], up[1], wet[0], wet[1], n);
 
@@ -357,18 +340,26 @@ class Saturator
                     dsp::ProcessBlock(bump_, bump_st_[c], wet[c], n);
             }
             dsp::ProcessBlock(dc_, dc_st_[c], wet[c], n);
-            // droop correction (7-tap symmetric FIR)
-            float* h = comp_[c];
+            // droop correction (7-tap symmetric FIR), over the history and the block laid
+            // out contiguously: x[j] is the sample j - (kCompTaps - 1) of this block
+            constexpr int kH = sat::kCompTaps - 1;
+            float*        h  = comp_[c]; // h[k]: the sample k before the next one
+            float         x[kH + kMaxBlock];
+            for(int k = 0; k < kH; ++k)
+                x[kH - 1 - k] = h[k];
+            for(int i = 0; i < n; ++i)
+                x[kH + i] = wet[c][i];
             for(int i = 0; i < n; ++i)
             {
-                for(int k = sat::kCompTaps - 1; k > 0; --k)
-                    h[k] = h[k - 1];
-                h[0]    = wet[c][i];
-                float a = 0.0f;
+                const float* xi = &x[kH + i];
+                float        a  = 0.0f;
+#pragma GCC unroll 7
                 for(int k = 0; k < sat::kCompTaps; ++k)
-                    a += sat::kComp[k] * h[k];
+                    a += sat::kComp[k] * xi[-k];
                 wet[c][i] = a;
             }
+            for(int k = 0; k < kH; ++k)
+                h[k] = x[kH + n - 1 - k];
         }
         if(mv)
         {
@@ -378,10 +369,11 @@ class Saturator
         }
 
         // ---- MIX against the latency-matched dry, then OUTPUT
+        const bool still = mix_.Settled(mix_t_) && out_.Settled(out_t_);
         for(int i = 0; i < n; ++i)
         {
-            const float mx = mix_.Next(mix_t_, k_gain_);
-            const float o  = out_.Next(out_t_, k_gain_);
+            const float mx = still ? mix_.value : mix_.Next(mix_t_, k_gain_);
+            const float o  = still ? out_.value : out_.Next(out_t_, k_gain_);
             dry_pos_       = (dry_pos_ + 1) & kDryMask;
             for(int c = 0; c < 2; ++c)
             {
@@ -392,6 +384,101 @@ class Saturator
         }
         mix_.Settle(mix_t_, 1e-6f);
         out_.Settle(out_t_, 1e-6f);
+    }
+
+    // The 4x curves in general: DRIVE per sample, the TYPE crossfade.
+    void CurvesMoving(float (&up)[2][4 * kMaxBlock], int m)
+    {
+        for(int i = 0; i < m; ++i)
+        {
+            const float g = drive_.Next(drive_t_, k_drive_);
+            if((i & 3) == 0 && (type_ == SatType::kTube || (fade_pos_ < fade_len_ && old_type_ == SatType::kTube)))
+                UpdateTubeBias();
+            float w = 1.0f;
+            if(fade_pos_ < fade_len_)
+                w = 0.5f - 0.5f * std::cos(kPi * static_cast<float>(++fade_pos_) / static_cast<float>(fade_len_));
+            for(int c = 0; c < 2; ++c)
+            {
+                const float x = up[c][i];
+                float       y = Curve(type_, c, x, g);
+                if(w < 1.0f)
+                {
+                    const float yo = Curve(old_type_, c, x, g);
+                    y              = yo + (y - yo) * w;
+                }
+                up[c][i] = 0.5f * (y + avg_[c]); // the second average: a whole-sample delay
+                avg_[c]  = y;
+            }
+        }
+    }
+
+    // The 4x curves with DRIVE at rest and no TYPE crossfade: the same arithmetic as the
+    // general loop, with the type chosen once per block and K / g once.
+    void CurvesStill(float (&up)[2][4 * kMaxBlock], int m)
+    {
+        const float K = sat::kHeadroom, g = drive_.value, kg = K / g;
+        switch(type_)
+        {
+            case SatType::kTape:
+                for(int c = 0; c < 2; ++c)
+                {
+                    float* u = up[c];
+                    float  a = avg_[c];
+                    for(int i = 0; i < m; ++i)
+                    {
+                        const float y = kg * tape_[c].Step(g * u[i] / K);
+                        u[i]          = 0.5f * (y + a);
+                        a             = y;
+                    }
+                    avg_[c] = a;
+                }
+                break;
+            case SatType::kTransformer:
+                for(int c = 0; c < 2; ++c)
+                {
+                    float*      u = up[c];
+                    float       a = avg_[c], lp = xf_lp_[c];
+                    const float gl = g * sat::kXfLoGain, gh = g * sat::kXfHiGain;
+                    const float kgl = K / gl, kgh = K / gh;
+                    for(int i = 0; i < m; ++i)
+                    {
+                        const float x = u[i];
+                        lp += (x - lp) * k_xf_lp_;
+                        const float lo = lp, hi = x - lp;
+                        const float y = kgl * (xf_lo_[c].Step(gl * lo / K + sat::kXfBias) - xf_sb_) * xf_is_
+                                        + kgh * (xf_hi_[c].Step(gh * hi / K + sat::kXfBias) - xf_sb_) * xf_is_;
+                        u[i] = 0.5f * (y + a);
+                        a    = y;
+                    }
+                    avg_[c]  = a;
+                    xf_lp_[c] = lp;
+                }
+                break;
+            case SatType::kTube:
+            default:
+                for(int i = 0; i < m; i += 4)
+                {
+                    UpdateTubeBias();
+                    for(int c = 0; c < 2; ++c)
+                    {
+                        float*      u  = up[c];
+                        float       a  = avg_[c], e = tube_env_[c];
+                        const float b = tube_b_[c], sb = tube_sb_[c], is = tube_is_[c];
+                        for(int j = i; j < i + 4; ++j)
+                        {
+                            const float v  = g * u[j] / K;
+                            const float av = std::fabs(v);
+                            e += (av - e) * (av > e ? k_tube_a_ : k_tube_r_);
+                            const float y = kg * (tube_[c].Step(v + b) - sb) * is;
+                            u[j]          = 0.5f * (y + a);
+                            a             = y;
+                        }
+                        avg_[c]      = a;
+                        tube_env_[c] = e;
+                    }
+                }
+                break;
+        }
     }
 
     void UpdateTubeBias()

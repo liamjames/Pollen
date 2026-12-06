@@ -199,15 +199,18 @@ class Limiter
             const float xl = left[i] * g_in, xr = right[i] * g_in;
 
             // ---- detector, on the sample kG behind the newest
+            // the history is written twice, kHist apart, so the newest kHist samples
+            // always lie contiguous below hist_[ch][hp_ + kHist]
             hp_ = (hp_ + 1) & limiter::kHMask;
-            hist_[0][hp_] = xl;
-            hist_[1][hp_] = xr;
-            const int   at    = (hp_ - limiter::kG) & limiter::kHMask;
-            float       level = std::fmax(std::fabs(hist_[0][at]), std::fabs(hist_[1][at]));
+            hist_[0][hp_] = hist_[0][hp_ + limiter::kHist] = xl;
+            hist_[1][hp_] = hist_[1][hp_ + limiter::kHist] = xr;
+            const float* nl    = &hist_[0][hp_ + limiter::kHist];
+            const float* nr    = &hist_[1][hp_ + limiter::kHist];
+            float        level = std::fmax(std::fabs(nl[-limiter::kG]), std::fabs(nr[-limiter::kG]));
             if(true_peak_ != TruePeak::kOff)
             {
                 // the points after this sample; the points before it were last sample's
-                const float next = Points();
+                const float next = true_peak_ == TruePeak::k2x ? Points2x(nl, nr) : Points4x(nl, nr);
                 level            = std::fmax(level, std::fmax(next, prev_points_));
                 prev_points_     = next;
             }
@@ -242,12 +245,13 @@ class Limiter
             const float r = std::fmin(y_fast_, h);
 
             // ---- attack: two moving averages in exact fixed point, rounded down
-            const auto q = static_cast<int32_t>(static_cast<double>(r) * limiter::kOne);
+            // r 2^30 is exact in float, so this truncates exactly as in double
+            const auto q = static_cast<int32_t>(r * static_cast<float>(limiter::kOne));
             sum1_ += q - q_line_[(t - static_cast<uint32_t>(w1_)) & limiter::kMask];
             q_line_[t & limiter::kMask] = q;
             sum2_ += sum1_ - s1_line_[(t - static_cast<uint32_t>(w2_)) & limiter::kMask];
             s1_line_[t & limiter::kMask] = sum1_;
-            const float s = static_cast<float>(static_cast<double>(sum2_) * inv_);
+            const float s = static_cast<float>(ToDouble(sum2_) * inv_);
             if(s < min_gain_)
                 min_gain_ = s;
 
@@ -260,9 +264,9 @@ class Limiter
             const float    gf = fade_dir_ == 0 && hold_ == 0 ? s : s * Fade();
             float          yl = line_[0][(t - d) & limiter::kMask] * gf;
             float          yr = line_[1][(t - d) & limiter::kMask] * gf;
-            const float    o  = std::fmax(std::fabs(yl), std::fabs(yr)) / cd;
-            if(o > over_)
-                over_ = o;
+            const float    a  = std::fmax(std::fabs(yl), std::fabs(yr));
+            if(a > over_ * cd) // divide only when the meter may move
+                over_ = std::fmax(over_, a / cd);
             left[i]  = Clamp(yl, -cd, cd);
             right[i] = Clamp(yr, -cd, cd);
         }
@@ -301,22 +305,35 @@ class Limiter
         return 0.5f - 0.5f * std::cos(kPi * static_cast<float>(fade_pos_) / static_cast<float>(fade_len_));
     }
 
+    // One interpolated point: x points at the newest sample, older ones below it.
+    static float Tap(const float* cf, const float* x)
+    {
+        float acc = 0.0f;
+#pragma GCC unroll 16
+        for(int k = 0; k < limiter::kTaps; ++k)
+            acc += cf[k] * x[-k];
+        return acc;
+    }
     // Largest |interpolated point| between the detected sample and the next, both channels.
-    float Points() const
+    float Points2x(const float* nl, const float* nr) const
+    {
+        return std::fmax(std::fabs(Tap(coef_[1], nl)), std::fabs(Tap(coef_[1], nr)));
+    }
+    float Points4x(const float* nl, const float* nr) const
     {
         float m = 0.0f;
-        for(int p = (true_peak_ == TruePeak::k2x ? 2 : 1); p <= 3; p += (true_peak_ == TruePeak::k2x ? 2 : 1))
-        {
-            const float* cf = coef_[p - 1];
-            for(int ch = 0; ch < 2; ++ch)
-            {
-                float acc = 0.0f;
-                for(int k = 0; k < limiter::kTaps; ++k)
-                    acc += cf[k] * hist_[ch][(hp_ - k) & limiter::kHMask];
-                m = std::fmax(m, std::fabs(acc));
-            }
-        }
+        for(int p = 0; p < 3; ++p)
+            m = std::fmax(m, std::fmax(std::fabs(Tap(coef_[p], nl)), std::fabs(Tap(coef_[p], nr))));
         return m;
+    }
+
+    // Exact int64 to double (|v| < 2^53) from two 32-bit halves: hardware conversions on
+    // the M7, where a direct int64 conversion is a library call.
+    static double ToDouble(int64_t v)
+    {
+        const auto hi = static_cast<int32_t>(v >> 32);
+        const auto lo = static_cast<uint32_t>(v);
+        return static_cast<double>(hi) * 4294967296.0 + static_cast<double>(lo);
     }
 
     // Unity gain path for the current lookahead; keeps the audio and ceiling lines.
@@ -355,7 +372,7 @@ class Limiter
     int     fade_len_ = 0, fade_pos_ = 0, fade_dir_ = 0, hold_ = 0;
 
     // detector
-    float hist_[2][limiter::kHist] = {};
+    float hist_[2][2 * limiter::kHist] = {};
     int   hp_                       = 0;
     float prev_points_              = 0.0f;
 
