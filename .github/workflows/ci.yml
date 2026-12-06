@@ -28,6 +28,9 @@ jobs:
       - name: Build and run the tests (ASan + UBSan)
         run: make host-test CXX=${{ matrix.cxx }} 2>&1 | tee test.log
 
+      - name: Build the render and CPU tools
+        run: make render build/host/cpu_host CXX=${{ matrix.cxx }}
+
       - name: Results to the run summary
         if: always()
         run: |
@@ -68,3 +71,18 @@ jobs:
 
       - name: Compile every DSP block with the firmware's flags
         run: make arm-check
+
+      - name: CPU per block on a Cortex-M7 (Unicorn)
+        run: |
+          pip install --quiet unicorn pyelftools
+          make cpu-emu 2>&1 | tee cpu.log
+
+      - name: CPU figures to the run summary
+        if: always()
+        run: |
+          {
+            echo "### CPU per block, Cortex-M7 in Unicorn"
+            echo '```'
+            grep -v '^arm-none-eabi\|^python3\|^  -mcpu' cpu.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

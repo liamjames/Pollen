@@ -4,6 +4,10 @@
 #   make host-test CXX=clang++   the same with clang
 #   make strict                  compile the DSP headers with the firmware's warning set
 #   make arm-check               the same with arm-none-eabi-g++ for the Cortex-M7 (toolchain on PATH)
+#   make render                  build/host/render: WAV in -> Pollen -> WAV out (render --list for presets)
+#   make renders                 the listening corpus (tools/make_corpus.py) through every preset -> build/renders
+#   make cpu-host                time each block on this computer (a sanity check, not the module)
+#   make cpu-emu                 count instructions per block on a Cortex-M7 in Unicorn (pip install unicorn)
 #   make clean
 #
 # Firmware targets (BOOT_SRAM, libDaisy) arrive with Milestone 1.
@@ -18,9 +22,9 @@ STRICT_FLAGS = -std=c++17 -O2 $(WARN) -Wdouble-promotion -Wfloat-conversion -Wsh
 
 TEST_SRC  := $(wildcard host/tests/*.cpp)
 TEST_SRC  := $(filter-out host/tests/strict_check.cpp,$(TEST_SRC))
-HEADERS   := $(wildcard dsp/*.h dsp/*/*.h host/tests/*.h)
+HEADERS   := $(wildcard dsp/*.h dsp/*/*.h host/tests/*.h host/*.h)
 
-.PHONY: host-test strict arm-check clean
+.PHONY: host-test strict arm-check render renders cpu-host cpu-emu clean
 
 host-test: $(BUILD)/tests strict
 	$(BUILD)/tests
@@ -42,6 +46,51 @@ arm-check: host/tests/strict_check.cpp $(HEADERS)
 	@mkdir -p build/arm
 	$(ARM_CXX) $(ARM_FLAGS) -c -o build/arm/strict_check.o $<
 	arm-none-eabi-size build/arm/strict_check.o
+
+# ---- renders and CPU figures
+
+TOOL_FLAGS = -std=c++17 -O2 $(WARN) -I.
+
+render: $(BUILD)/render
+
+$(BUILD)/render: host/render.cpp $(HEADERS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(TOOL_FLAGS) -o $@ host/render.cpp -lm
+
+CORPUS  := build/corpus
+PRESETS := bypass vca fet opto
+
+renders: $(BUILD)/render
+	python3 tools/make_corpus.py $(CORPUS)
+	@mkdir -p build/renders
+	@for f in $(CORPUS)/*.wav; do b=$$(basename $$f .wav); \
+	  for p in $(PRESETS); do $(BUILD)/render $$f build/renders/$$b-$$p.wav --preset $$p --pcm24 || exit 1; done; done
+
+cpu-host: $(BUILD)/cpu_host
+	$(BUILD)/cpu_host
+
+$(BUILD)/cpu_host: host/profile/cpu_host.cpp $(HEADERS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(TOOL_FLAGS) -o $@ host/profile/cpu_host.cpp -lm
+
+# Flags the firmware build must add for the DSP code (M1): newlib-nano, which libDaisy
+# links, has a byte-at-a-time memmove/memcpy, and without this GCC turns plain copy
+# loops into calls to them (measured: about 340 instructions per sample in the
+# crossover's copies alone).
+FIRMWARE_DSP_FLAGS = -fno-tree-loop-distribute-patterns
+
+# Unicorn's M7 has no double-precision FPU, so the bench does doubles in software and
+# cpu_emu.py counts each soft-double call as one instruction.
+ARM_LINK = -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -mthumb -nostartfiles \
+           --specs=nano.specs --specs=nosys.specs -T host/profile/bench.ld -Wl,--gc-sections
+
+cpu-emu: build/arm/bench.elf
+	python3 host/profile/cpu_emu.py build/arm/bench.elf
+
+build/arm/bench.elf: host/profile/bench.cpp host/profile/bench.ld $(HEADERS)
+	@mkdir -p build/arm
+	$(ARM_CXX) $(subst fpv5-d16,fpv5-sp-d16,$(ARM_FLAGS)) $(FIRMWARE_DSP_FLAGS) -ffunction-sections -fdata-sections \
+	  $(subst fpv5-d16,fpv5-sp-d16,$(ARM_LINK)) -o $@ host/profile/bench.cpp -lm
 
 clean:
 	rm -rf build

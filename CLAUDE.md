@@ -6,7 +6,7 @@ Eurorack firmware for the dsp.coffee Kali (Daisy Patch SM, STM32H750, 48 kHz). R
 
 - Working on M2 DSP offline, ahead of M0/M1 (no hardware in the loop yet). Progress and measured results: `docs/notes/M2.md`. Keep it updated as blocks land.
 - Done: `dsp/util` (math, fastmath, smooth, biquad designs, SVF realisation), `dsp/master/eq.h`, `crossover.h`, `comp_vca.h`, `comp_fet.h`, `comp_opto.h`, `multiband.h` (all three characters per band, crossfaded on a switch), `limiter.h`, `saturator.h` (with `dsp/util/oversampler.h` from KALI SMASH), `dsp/engine.h` (the chain, per-block and global bypass, `Latency()`).
-- M2 still to do: renders of the listening corpus (`host/render`), host CPU figures, then the listening sign-off.
+- M2 still to do: the listening sign-off. Renders and CPU figures are in `docs/notes/M2.md`; the emulator puts the chain at about twice SCOPE's estimate (63-85% at KALI SMASH's 1.6 cycles per instruction), not yet optimised.
 - M0: the existing hello-world pages passed on hardware (2026-12-06). The knobs need rack power; on USB power alone they read +5 V. Still to build on kali-blank: CLOCK IN and SCREEN pages, audio and CV calibration.
 - The board layer (`board/kali/kali.h`), firmware and UI come from `liamjames/kali-blank` in M1.
 
@@ -14,6 +14,8 @@ Eurorack firmware for the dsp.coffee Kali (Daisy Patch SM, STM32H750, 48 kHz). R
 
 - `make host-test` (add `CXX=clang++` for clang): tests with ASan + UBSan, plus the strict compile of the DSP headers.
 - `make arm-check`: DSP headers built with arm-none-eabi-g++ for the Cortex-M7. Locally the toolchain may be at `/home/user/deps/xpack-arm-none-eabi-gcc-14.2.1-1.1/bin`.
+- `make renders`: synthetic corpus (`tools/make_corpus.py`, numpy + scipy) through every preset to `build/renders/`; `build/host/render IN.wav OUT.wav --preset fet key=value ...` for anything else.
+- `make cpu-emu` (needs `pip install unicorn pyelftools`): instructions per block on a Cortex-M7 in Unicorn; `make cpu-host` times the blocks on this computer.
 - `python3 tools/ux_mock.py`: UX mock-ups to `docs/ux/` (needs the libDaisy submodule).
 
 ## Rules
@@ -25,3 +27,4 @@ Eurorack firmware for the dsp.coffee Kali (Daisy Patch SM, STM32H750, 48 kHz). R
 - Code derived from KALI SMASH keeps its `Required Notice:` header and credits Bribery (see `LICENSE.md`).
 - Give DSP classes with non-zero member defaults a user-provided constructor, so static instances land in .bss, not .data (check `make arm-check`).
 - Report results as measurements, not code dumps.
+- Firmware builds of the DSP need `-fno-tree-loop-distribute-patterns` (newlib-nano's memmove is byte-at-a-time).

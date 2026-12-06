@@ -293,7 +293,9 @@ class Saturator
 
         // ---- emphasis and head bump: smoothed in dB, ramped across the block
         const float k_f = BlockSmoothingCoef(sat::kFilterMs, fs_, n);
-        const bool  mv  = emph_db_.Step(k_f, 1e-4f) | bump_db_.Step(k_f, 1e-4f);
+        const bool  mv_e = emph_db_.Step(k_f, 1e-4f); // both must step: no short circuit
+        const bool  mv_b = bump_db_.Step(k_f, 1e-4f);
+        const bool  mv   = mv_e || mv_b;
         Svf1Coefs   pre_n = emph_pre_, de_n = emph_de_;
         Svf2Coefs   bump_n = bump_;
         if(mv)
