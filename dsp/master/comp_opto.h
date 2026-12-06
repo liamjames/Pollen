@@ -19,6 +19,9 @@
 //            harder the cell has been lit, the slower it recovers (after Parker &
 //            D'Angelo's vactrol model, where the rates depend on state and history).
 //
+//   colour:  the multiband wrapper adds the soft second harmonic of the tube make-up
+//            stage (TubeColour below), at a fixed amount.
+//
 // ATTACK, RELEASE and KNEE are fixed by the character and ignored here.
 #pragma once
 #include <cmath>
@@ -39,6 +42,16 @@ namespace opto
     constexpr float kMemFallMs  = 15000.0f;
     constexpr float kMemFull    = 4.0f;    // conductance (14 dB gr) for full history
     constexpr float kMaxCond    = 1000.0f; // 60 dB gr: keeps the state finite
+
+    // The tube make-up stage's colour: the added part a S(y)^2, S(y) = y / sqrt(1 + y^2),
+    // a bounded square, so mostly second harmonic (about -35 dB at a -6 dBFS band level). The
+    // caller removes its DC.
+    constexpr float kTubeAmount = 0.07f;
+    inline float    TubeColour(float y, float a)
+    {
+        const float s2 = y * y / (1.0f + y * y);
+        return a * s2;
+    }
 
     // The static curve, in double, for tests and the UI's transfer-curve panel.
     inline double StaticGr(double level_db, double threshold_db, double ratio)

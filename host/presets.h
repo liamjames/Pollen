@@ -52,44 +52,44 @@ inline const Preset* Presets(int* count)
              p.bypass       = true;
              return p;
          }},
-        {"vca", "VCA bus glue: 2:1, 10 ms / 150 ms, all bands",
+        {"vca", "VCA bus glue: 3:1, slow attack 30 ms lets the transients through, release 100 ms",
          [] {
              EngineParams p = Base();
              for(auto& b : p.comp.band)
              {
                  b.character         = CompCharacter::kVca;
                  b.comp.threshold_db = -22;
-                 b.comp.ratio        = 2;
-                 b.comp.attack_ms    = 10;
-                 b.comp.release_ms   = 150;
-                 b.comp.makeup_db    = 2;
+                 b.comp.ratio        = 3;
+                 b.comp.attack_ms    = 30;
+                 b.comp.release_ms   = 100;
+                 b.comp.makeup_db    = 3;
              }
              return p;
          }},
-        {"fet", "FET punch: 4:1, 0.8 ms (low band 3 ms) / 120 ms, all bands",
+        {"fet", "FET grab: 6:1, attack 0.3 ms (low band 2 ms) catches the transients, fast 60 ms release",
          [] {
              EngineParams p = Base();
              for(auto& b : p.comp.band)
              {
                  b.character         = CompCharacter::kFet;
-                 b.comp.threshold_db = -20;
-                 b.comp.ratio        = 4;
-                 b.comp.attack_ms    = 0.8f;
-                 b.comp.release_ms   = 120;
-                 b.comp.makeup_db    = 3;
+                 b.comp.threshold_db = -22;
+                 b.comp.ratio        = 6;
+                 b.comp.attack_ms    = 0.3f;
+                 b.comp.release_ms   = 60;
+                 b.comp.makeup_db    = 4;
              }
-             p.comp.band[0].comp.attack_ms = 3;
+             p.comp.band[0].comp.attack_ms = 2;
              return p;
          }},
-        {"opto", "OPTO levelling: 3:1 cell, fixed times, all bands",
+        {"opto", "OPTO levelling: 3:1 cell driven harder, fixed slow times, tube warmth",
          [] {
              EngineParams p = Base();
              for(auto& b : p.comp.band)
              {
                  b.character         = CompCharacter::kOpto;
-                 b.comp.threshold_db = -14;
+                 b.comp.threshold_db = -19;
                  b.comp.ratio        = 3;
-                 b.comp.makeup_db    = 3;
+                 b.comp.makeup_db    = 5;
              }
              return p;
          }},

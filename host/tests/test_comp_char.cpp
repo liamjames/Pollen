@@ -379,3 +379,39 @@ TEST(multiband_character_switch_settles_to_the_new_character)
         CHECK(std::fabs(switched - direct) < 0.05);
     }
 }
+
+TEST(comp_opto_tube_stage_adds_second_harmonic)
+{
+    // 500 Hz at -6 and -18 dBFS through a band set to OPTO (3:1, threshold -20): the tube
+    // stage's signature is the second harmonic, above the third, falling with level.
+    auto run = [](CompCharacter ch, double amp, double* h2, double* h3) {
+        Multiband mb;
+        mb.Init();
+        MultibandSettings s;
+        s.xover_lo_hz = 60;
+        s.xover_hi_hz = 10000;
+        for(auto& b : s.band)
+        {
+            b.comp      = Comp(-20, 3, 6, 10, 150);
+            b.character = ch;
+        }
+        mb.SetTarget(s);
+        mb.Snap();
+        std::vector<float> l = measure::Sine(500, amp, 48000 + 32768), r = l;
+        run::Multiband(mb, l, r);
+        const auto   m = measure::Spectrum(l, 48000, 32768);
+        const double f = measure::ToneAmp(m, 500, 32768);
+        *h2            = Db(measure::ToneAmp(m, 1000, 32768) / f);
+        *h3            = Db(measure::ToneAmp(m, 1500, 32768) / f);
+    };
+    double o2, o3, q2, q3, v2, v3;
+    run(CompCharacter::kOpto, 0.5, &o2, &o3);
+    run(CompCharacter::kOpto, 0.125, &q2, &q3);
+    run(CompCharacter::kVca, 0.5, &v2, &v3);
+    METRIC("OPTO at -6 dBFS: H2 %.1f dB, H3 %.1f dB; at -18 dBFS: H2 %.1f dB. VCA at -6 dBFS: H2 %.1f, H3 %.1f dB", o2,
+           o3, q2, v2, v3);
+    CHECK(o2 > -45 && o2 < -25);
+    CHECK(o2 > o3 + 10);
+    CHECK(q2 < o2 - 6);
+    CHECK(o2 > v2 + 15);
+}

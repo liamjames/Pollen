@@ -23,7 +23,9 @@
 // both running; a switch that arrives during a fade waits for it to end. FET also
 // colours its band: the band's L and R, before the gain, get fet::FetColour with an
 // amount that rises with the band's gain reduction (times the FET's crossfade weight),
-// and the DC that the asymmetric curve adds is taken out (one-pole, 5 Hz).
+// and the DC that the asymmetric curve adds is taken out (one-pole, 5 Hz). OPTO adds
+// the soft second harmonic of the LA-2A's tube make-up stage (opto::TubeColour) at a
+// fixed amount, with its DC taken out the same way.
 #pragma once
 #include "dsp/master/comp_fet.h"
 #include "dsp/master/comp_opto.h"
@@ -323,9 +325,8 @@ class Multiband
                 dc = sc_buf_[1];
             }
 
-            // Character crossfade weight (raised cosine), and the FET's share of it.
+            // Character crossfade weight (raised cosine): fade_buf_ is the incoming one's.
             fading_ = fade_[b] < 1.0f;
-            float fet_new = 0.0f, fet_old = 0.0f;
             {
                 float f = fade_[b];
                 for(int i = 0; i < n; ++i)
@@ -334,13 +335,12 @@ class Multiband
                     fade_buf_[i] = fading_ ? 0.5f - 0.5f * std::cos(kPi * f) : 1.0f;
                 }
                 fade_[b] = f;
-                const bool now_fet = char_[b] == CompCharacter::kFet;
-                const bool was_fet = fading_ && prev_char_[b] == CompCharacter::kFet;
-                fet_new          = now_fet ? 1.0f : 0.0f;
-                fet_old            = was_fet ? 1.0f : 0.0f;
-                if(!now_fet && !was_fet)
-                    fet_new = fet_old = -1.0f; // no FET this chunk
             }
+            // The FET's and the OPTO's shares of it: w = now + (was - now)(1 - fade).
+            const float fet_now  = char_[b] == CompCharacter::kFet ? 1.0f : 0.0f;
+            const float fet_was  = fading_ && prev_char_[b] == CompCharacter::kFet ? 1.0f : 0.0f;
+            const float opto_now = char_[b] == CompCharacter::kOpto ? 1.0f : 0.0f;
+            const float opto_was = fading_ && prev_char_[b] == CompCharacter::kOpto ? 1.0f : 0.0f;
 
             if(run_link)
             {
@@ -358,24 +358,35 @@ class Multiband
                 RunPath(b, kSideDet, n);
             }
 
-            // FET colour on the band's L and R, before the gain.
-            const bool colour = fet_new >= 0.0f || dc_[b][0] != 0.0f || dc_[b][1] != 0.0f;
+            // Colour on the band's L and R, before the gain: the FET's gain element, the
+            // OPTO's tube stage. Either adds DC, which the trackers take out.
+            const bool any_fet  = fet_now + fet_was > 0.0f;
+            const bool any_opto = opto_now + opto_was > 0.0f;
+            const bool colour   = any_fet || any_opto || dc_[b][0] != 0.0f || dc_[b][1] != 0.0f;
             if(colour)
             {
                 float dl = dc_[b][0], dr = dc_[b][1];
                 for(int i = 0; i < n; ++i)
                 {
-                    const float gl = run_link ? gr_[0][i] : 0.0f;
-                    const float gm = run_ms ? gr_[1][i] : 0.0f;
-                    const float gs = run_ms ? gr_[2][i] : 0.0f;
-                    const float ms = ms_buf_[i];
-                    const float g  = std::fmax(gl + (gm - gl) * ms, gl + (gs - gl) * ms);
-                    // weight: 1 for FET alone; during a fade the FET's side of it
-                    const float w = fet_new < 0.0f ? 0.0f
-                                    : fet_new + (fet_old - fet_new) * (1.0f - fade_buf_[i]);
-                    const float amt = w * fet::ColourAmount(g);
-                    const float cl  = fet::FetColour(a[i], amt);
-                    const float cr  = fet::FetColour(c[i], amt);
+                    const float u  = 1.0f - fade_buf_[i];
+                    float       cl = 0.0f, cr = 0.0f;
+                    if(any_fet)
+                    {
+                        const float gl  = run_link ? gr_[0][i] : 0.0f;
+                        const float gm  = run_ms ? gr_[1][i] : 0.0f;
+                        const float gs  = run_ms ? gr_[2][i] : 0.0f;
+                        const float ms  = ms_buf_[i];
+                        const float g   = std::fmax(gl + (gm - gl) * ms, gl + (gs - gl) * ms);
+                        const float amt = (fet_now + (fet_was - fet_now) * u) * fet::ColourAmount(g);
+                        cl += fet::FetColour(a[i], amt);
+                        cr += fet::FetColour(c[i], amt);
+                    }
+                    if(any_opto)
+                    {
+                        const float amt = (opto_now + (opto_was - opto_now) * u) * opto::kTubeAmount;
+                        cl += opto::TubeColour(a[i], amt);
+                        cr += opto::TubeColour(c[i], amt);
+                    }
                     dl += (cl - dl) * k_dc_;
                     dr += (cr - dr) * k_dc_;
                     a[i] += cl - dl;

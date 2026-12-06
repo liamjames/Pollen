@@ -33,7 +33,7 @@ namespace fet
     constexpr float kHistoryDb   = 6.0f;    // h at which the release is twice as long
     constexpr float kMaxStretch  = 4.0f;
     constexpr float kColourDb    = 20.0f;  // gain reduction for full colour
-    constexpr float kColourMax   = 0.15f;  // blend of the clipped signal at full colour
+    constexpr float kColourMax   = 0.22f;  // blend of the clipped signal at full colour
     constexpr float kColourBias  = 0.35f;  // asymmetry of the gain element
     constexpr float kColourDrive = 1.5f;   // band level into the element's curve
 

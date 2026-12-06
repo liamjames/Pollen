@@ -153,7 +153,7 @@ The TYPE knob scans through these and can be moved by CV. A RANDOM setting picks
 | Character | Modelled on | How it behaves | How it's modelled |
 |---|---|---|---|
 | **FET** | 1176-style feedback FET | Very fast attack (20-800 µs); release depends on the programme; added harmonics when pushed; an "ALL" ratio mode with the odd overshoot | Log-domain detector with the VCA's exact curve and times (a feedback detector with the same curve is the same thing once its times are corrected), and a release stretched by how long it has been compressing. Distortion that rises with gain reduction and with fast release (the ripple a fast detector leaves). Asymmetric soft clip on the gain element. The 20-100 µs attacks and the "ALL" mode wait for the listening sign-off |
-| **OPTO** | LA-2A-style vactrol (T4B cell) | ~10 ms attack; release in two stages (fast to about 50%, then slow, 0.5-5 s); recovers more slowly the longer and harder it has been compressing; soft knee | A light-dependent-resistor model whose rates depend on its current state and history (after Parker & D'Angelo's vactrol model). The gain comes from the cell's resistance curve, not a ratio |
+| **OPTO** | LA-2A-style vactrol (T4B cell) | ~10 ms attack; release in two stages (fast to about 50%, then slow, 0.5-5 s); recovers more slowly the longer and harder it has been compressing; soft knee | A light-dependent-resistor model whose rates depend on its current state and history (after Parker & D'Angelo's vactrol model). The gain comes from the cell's resistance curve, not a ratio. A soft second harmonic from the tube make-up stage |
 | **VCA** | Clean bus compressor | Exact attack, release, ratio and knee | Feed-forward log-domain detector (Giannoulis, Massberg & Reiss 2012) |
 
 ### Saturation
