@@ -161,13 +161,13 @@ The TYPE knob scans through these and can be moved by CV. A RANDOM setting picks
 | Setting | Range |
 |---|---|
 | TYPE | TAPE, TRANSFORMER, TUBE |
-| DRIVE (knob) | |
-| MIX | Parallel blend |
-| OUTPUT | Level after the stage |
+| DRIVE (knob) | 0-24 dB into the curve. Quiet material keeps its level; peaks are rounded harder |
+| MIX | 0-100% parallel blend (the dry path is latency-matched, so no combing) |
+| OUTPUT | -12 to +12 dB after the stage |
 
 All of it runs inside **4x oversampling**.
 
-- **TAPE**: pre-emphasis, a soft hysteresis-flavoured curve, de-emphasis and a head bump. This is a lightweight version; full hysteresis models (Chowdhury, DAFx 2019) are too heavy for this budget alongside everything else.
+- **TAPE**: pre-emphasis (+3 dB above 3 kHz), a soft symmetric curve, the exact de-emphasis and a head bump (+2 dB at 70 Hz). No hysteresis: full models (Chowdhury, DAFx 2019) are too heavy, and the cheap ones stall at low levels, which a mastering stage must not do.
 - **TRANSFORMER**: saturation that grows at low frequencies and adds even harmonics.
 - **TUBE**: an asymmetric curve with a bias shift that follows the programme.
 - **Option, PER BAND**: run the saturation on the three compressor bands before they're summed, so lows and highs saturate separately. This costs about three times as much CPU, so it's only worth doing if the hardware CPU figures allow.
@@ -291,7 +291,7 @@ Extra CV sources: band difference from the reference (low, mid, high).
 | Stage | Delay |
 |---|---|
 | Audio blocks | ~2 ms (two 1 ms blocks) |
-| Saturation oversampling | ~0.8 ms with linear-phase filters, or ~0.2 ms with minimum-phase ones |
+| Saturation oversampling | 0.83 ms (40 samples: linear-phase filters plus the curve's anti-aliasing) |
 | Limiter lookahead | 1-5 ms |
 | **In to out** | **~4-8 ms** |
 

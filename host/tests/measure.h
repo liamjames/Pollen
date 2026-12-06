@@ -52,4 +52,74 @@ inline double Peak(const std::vector<float>& x, size_t from = 0)
         p = std::fmax(p, std::fabs(double(x[i])));
     return p;
 }
+
+// Amplitude spectrum of x[from .. from + n) (n a power of two), 4-term Blackman-Harris
+// window, scaled so a sine of amplitude A reads A at its peak bin. Bin k is k fs / n Hz.
+// Sidelobes are below -92 dB, so components 92 dB apart can be told apart.
+inline std::vector<double> Spectrum(const std::vector<float>& x, size_t from, int n)
+{
+    std::vector<std::complex<double>> a(n);
+    double                            wsum = 0;
+    for(int i = 0; i < n; ++i)
+    {
+        const double t = 2.0 * kPi * i / n;
+        const double w = 0.35875 - 0.48829 * std::cos(t) + 0.14128 * std::cos(2 * t) - 0.01168 * std::cos(3 * t);
+        a[i]           = w * double(x[from + i]);
+        wsum += w;
+    }
+    for(int i = 1, j = 0; i < n; ++i) // bit reversal
+    {
+        int bit = n >> 1;
+        for(; j & bit; bit >>= 1)
+            j ^= bit;
+        j ^= bit;
+        if(i < j)
+            std::swap(a[i], a[j]);
+    }
+    for(int len = 2; len <= n; len <<= 1)
+    {
+        const std::complex<double> wl = std::polar(1.0, -2.0 * kPi / len);
+        for(int i = 0; i < n; i += len)
+        {
+            std::complex<double> w = 1.0;
+            for(int k = 0; k < len / 2; ++k, w *= wl)
+            {
+                const auto u = a[i + k], v = a[i + k + len / 2] * w;
+                a[i + k]           = u + v;
+                a[i + k + len / 2] = u - v;
+            }
+        }
+    }
+    std::vector<double> m(n / 2 + 1);
+    for(int k = 0; k <= n / 2; ++k)
+        m[k] = 2.0 * std::abs(a[k]) / wsum;
+    return m;
+}
+
+// Largest bin within +-4 bins of hz (a windowed sine's main lobe).
+inline double ToneAmp(const std::vector<double>& m, double hz, int n, double fs = kFs)
+{
+    const int k = int(std::lround(hz * n / fs));
+    double    a = 0;
+    for(int j = k - 4; j <= k + 4; ++j)
+        if(j >= 0 && j < int(m.size()))
+            a = std::fmax(a, m[j]);
+    return a;
+}
+
+// Largest bin between f0 and f1, skipping +-5 bins around each frequency in skip.
+inline double MaxBetween(const std::vector<double>& m, double f0, double f1, const std::vector<double>& skip, int n,
+                         double fs = kFs)
+{
+    double a = 0;
+    for(int k = int(f0 * n / fs); k <= int(f1 * n / fs) && k < int(m.size()); ++k)
+    {
+        bool near = false;
+        for(double f : skip)
+            near = near || std::abs(k - f * n / fs) <= 5.0;
+        if(!near)
+            a = std::fmax(a, m[k]);
+    }
+    return a;
+}
 } // namespace measure

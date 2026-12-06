@@ -40,3 +40,13 @@ void StrictCheckLimiter(float* l, float* r, int n)
     (void)lim.TakeGainReductionDb();
     (void)lim.TakeOverRatio();
 }
+
+#include "dsp/master/saturator.h"
+
+void StrictCheckSaturator(float* l, float* r, int n)
+{
+    static pollen::dsp::Saturator sat;
+    sat.Init();
+    sat.Set(pollen::dsp::SaturatorSettings{});
+    sat.Process(l, r, n);
+}
