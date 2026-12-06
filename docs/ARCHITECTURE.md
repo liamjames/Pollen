@@ -150,7 +150,7 @@ struct ParamDef {
 
 ## The engine
 
-`pollen::Engine` owns all DSP state and has one entry point: `Process(const EngineParams&, in, out, n, Meters&)`. It processes a block at a time (48 samples), with stereo state in arrays and coefficients updated once per block.
+`pollen::Engine` (`dsp/engine.h`) owns all DSP state. `Set(const EngineParams&)` takes new settings (each block smooths its own), and `Process(in, out, n, EngineMeters&)` runs the chain. It processes a block at a time (48 samples), with stereo state in arrays and coefficients updated once per block.
 
 ```
 in ─> trim ─> GlitchEngine ─> Eq ─> Multiband ──────────────────────> Saturator ─> Limiter ─> out
@@ -168,7 +168,7 @@ dry (bypass) ─> latency-matched delay ─────────────�
 | **CompCharacter** | Common interface: detector level in dB per sample in, gain reduction in dB per sample out (`Process(level_db, gr_db, n)`); the multiband wrapper (`Multiband`) owns the detectors' inputs (LINK or M/S, SC HPF, DRIVE) and applies the gain. `CompVca` (feed-forward, log domain), `CompFet` (log-domain detector, programme-dependent release; the wrapper adds the gain-element distortion, `fet::FetColour`), `CompOpto` (vactrol state model: light, a fast and a slow conductance store, history-dependent release, gain = 20 log10(1 + c)). Each band holds all three per detector path; the selected one runs, and a switch starts the new one from the old one's state and crossfades them in dB over 10 ms |
 | **Saturator** | `Oversampler4xT` (KALI SMASH's halfband pair, linear phase) around TAPE / TRANSFORMER / TUBE curves built on v/sqrt(1+v^2) with first-order ADAA, a whole-sample delay at 192 kHz and a 7-tap droop correction, so the wet path is an exact 40-sample delay for small signals. MIX against the latency-matched dry, then OUTPUT |
 | **Limiter** | Delay line = lookahead + 8 (the detector's centre). Required gain held over the lookahead (sliding minimum, monotonic deque), released (fixed, or AUTO: fast release bounded by a slow envelope), then two cascaded moving averages in exact fixed point, so it reaches each target exactly at the delayed sample. Optional true peak: 4x polyphase interpolation (16 taps per phase) on the detector path only. Then a safety clip at the ceiling each sample was detected against |
-| **Bypass** | Equal-power crossfade to the input delayed by `Engine::Latency()`, so bypass nulls against the processed path's timing |
+| **Bypass** | Equal-gain crossfade (10 ms raised cosine) to the input delayed by `Engine::Latency()`, so bypass nulls exactly against the processed path's timing. Equal gain, not equal power, because both sides are latency-matched and mostly the same signal. Each block also has its own bypass, crossfaded against its own latency-matched input. The dry delays fade through a LOOKAHEAD change as the limiter does |
 
 `Engine::Latency()` reports the total (oversampler + lookahead) so the bypass path, the clock-out delay setting and the tests all use the same number.
 

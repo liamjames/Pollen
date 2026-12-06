@@ -1,0 +1,360 @@
+// Pollen DSP: the whole mastering chain, one Process call. Platform-free.
+//
+//   in -> TRIM -> [glitch engine: M6] -> Eq -> Multiband -> Saturator -> Limiter -> out
+//   in -----------------------------------> delayed by Latency() ----------------> BYPASS
+//
+// Latency() = Saturator::Latency() (40) + Limiter::Latency() (lookahead + 8), in
+// samples. Eq and Multiband add phase but no delay.
+//
+// Bypass:
+//   BYPASS (global) crossfades the output to the raw input (before TRIM) delayed by
+//     Latency(), so with it on, the output is the input, exactly, Latency() later.
+//   Each block has its own bypass, crossfaded against its own input (delayed by its
+//     latency for the saturator and the limiter), so bypassing a block never moves
+//     the timing.
+//   Crossfades are 10 ms raised cosines and equal-gain: both sides are latency-matched
+//   and mostly the same signal, where an equal-power fade would bump by up to 3 dB.
+//   The bypassed blocks keep running, so a block comes back from warm state.
+//
+// A LOOKAHEAD change moves Latency(). The limiter fades its own output through the
+// change; the two delayed dry paths (global and limiter bypass) do the same with their
+// own 10 ms fade out, switch, fade in, so they never jump.
+#pragma once
+#include <cmath>
+#include <cstdint>
+#include "dsp/master/eq.h"
+#include "dsp/master/limiter.h"
+#include "dsp/master/multiband.h"
+#include "dsp/master/saturator.h"
+#include "dsp/util/math.h"
+#include "dsp/util/smooth.h"
+
+namespace pollen
+{
+struct EngineParams
+{
+    float                  trim_db = 0.0f; // -12..12
+    dsp::EqSettings        eq;
+    dsp::MultibandSettings comp;
+    dsp::SaturatorSettings sat;
+    dsp::LimiterSettings   limiter;
+    bool                   bypass         = false; // the whole of Pollen
+    bool                   eq_bypass      = false;
+    bool                   comp_bypass    = false;
+    bool                   sat_bypass     = false;
+    bool                   limiter_bypass = false;
+};
+
+struct EngineMeters
+{
+    float in_peak[2]  = {}; // |x| before TRIM, the most during the last call
+    float out_peak[2] = {};
+    float band_gr_db[3] = {};
+    float limiter_gr_db = 0.0f;
+};
+
+namespace engine
+{
+    constexpr float kFadeMs = 10.0f;
+
+    // A 10 ms raised-cosine crossfade weight: 0 = processed, 1 = bypassed.
+    struct Xfade
+    {
+        float pos = 0.0f, step = 0.0f;
+        bool  target = false;
+
+        void  Snap(bool on) { pos = (target = on) ? 1.0f : 0.0f; }
+        bool  Still() const { return pos == (target ? 1.0f : 0.0f); }
+        float Next()
+        {
+            pos = target ? (pos + step < 1.0f ? pos + step : 1.0f) : (pos - step > 0.0f ? pos - step : 0.0f);
+            return 0.5f - 0.5f * std::cos(dsp::kPi * pos);
+        }
+    };
+
+    // Stereo delay line whose length follows a target with a fade: out over 10 ms,
+    // switch, in over 10 ms. A new target during the fade in turns it round.
+    class FadedDelay
+    {
+      public:
+        static constexpr int kRing = 512, kMask = kRing - 1;
+
+        void Init(float sample_rate) { fade_len_ = static_cast<int>(kFadeMs * 0.001f * sample_rate); }
+        void Reset(int len)
+        {
+            for(auto& ch : buf_)
+                for(float& v : ch)
+                    v = 0.0f;
+            pos_ = 0;
+            len_ = target_ = len;
+            dir_ = fade_pos_ = 0;
+        }
+        void SetLength(int len) { target_ = len; }
+        int  Length() const { return len_; }
+
+        // Writes one stereo sample and reads the delayed one.
+        void Tick(float l, float r, float& out_l, float& out_r)
+        {
+            buf_[0][pos_ & kMask] = l;
+            buf_[1][pos_ & kMask] = r;
+            if(dir_ == 0 && target_ != len_)
+            {
+                dir_      = -1;
+                fade_pos_ = 0;
+            }
+            else if(dir_ == 1 && target_ != len_)
+            {
+                dir_      = -1; // turn round from where the fade in has got to
+                fade_pos_ = fade_len_ - fade_pos_;
+            }
+            float g = 1.0f;
+            if(dir_ != 0)
+            {
+                ++fade_pos_;
+                const float c = 0.5f + 0.5f * std::cos(dsp::kPi * static_cast<float>(fade_pos_) / static_cast<float>(fade_len_));
+                g             = dir_ < 0 ? c : 1.0f - c;
+                if(fade_pos_ >= fade_len_)
+                {
+                    if(dir_ < 0)
+                    {
+                        len_      = target_;
+                        dir_      = 1;
+                        fade_pos_ = 0;
+                    }
+                    else
+                        dir_ = 0;
+                }
+            }
+            const uint32_t at = (pos_ - static_cast<uint32_t>(len_)) & kMask;
+            out_l             = buf_[0][at] * g;
+            out_r             = buf_[1][at] * g;
+            ++pos_;
+        }
+
+      private:
+        float    buf_[2][kRing];
+        uint32_t pos_ = 0;
+        int      len_ = 0, target_ = 0, fade_len_ = 1, fade_pos_ = 0, dir_ = 0;
+    };
+} // namespace engine
+
+class Engine
+{
+  public:
+    static constexpr int kMaxBlock = 64; // longer calls are split
+
+    // Not constexpr: static instances go to .bss, set up by Init().
+    Engine() {}
+
+    void Init(float sample_rate = dsp::kSampleRate)
+    {
+        sample_rate_ = sample_rate;
+        eq_.Init(sample_rate);
+        comp_.Init(sample_rate);
+        sat_.Init(sample_rate);
+        lim_.Init(sample_rate);
+        dry_.Init(sample_rate);
+        lim_dry_.Init(sample_rate);
+        k_trim_ = dsp::comp::TimeCoef(5.0f, sample_rate);
+        for(engine::Xfade* x : {&bypass_, &eq_x_, &comp_x_, &sat_x_, &lim_x_})
+            x->step = 1.0f / (engine::kFadeMs * 0.001f * sample_rate);
+        Set(EngineParams{});
+        Snap();
+        Reset();
+    }
+
+    // New settings; they glide (each block smooths its own).
+    void Set(const EngineParams& p)
+    {
+        trim_t_ = dsp::DbToGain(dsp::Clamp(p.trim_db, -12.0f, 12.0f));
+        eq_.SetTarget(p.eq);
+        comp_.SetTarget(p.comp);
+        sat_.Set(p.sat);
+        lim_.Set(p.limiter);
+        bypass_.target = p.bypass;
+        eq_x_.target   = p.eq_bypass;
+        comp_x_.target = p.comp_bypass;
+        sat_x_.target  = p.sat_bypass;
+        lim_x_.target  = p.limiter_bypass;
+    }
+
+    // Jump to the settings (preset load while muted, tests).
+    void Snap()
+    {
+        eq_.Snap();
+        comp_.Snap();
+        sat_.Snap();
+        lim_.Snap();
+        trim_.Snap(trim_t_);
+        for(engine::Xfade* x : {&bypass_, &eq_x_, &comp_x_, &sat_x_, &lim_x_})
+            x->Snap(x->target);
+        dry_.Reset(Latency());
+        lim_dry_.Reset(lim_.Latency());
+    }
+
+    // Silence every state (delay lines, filters, detectors).
+    void Reset()
+    {
+        eq_.ResetState();
+        comp_.ResetState();
+        sat_.Reset();
+        lim_.Reset();
+        dry_.Reset(Latency());
+        lim_dry_.Reset(lim_.Latency());
+        for(auto& ch : sat_dry_)
+            for(float& v : ch)
+                v = 0.0f;
+        sat_pos_ = 0;
+    }
+
+    // In-to-out delay in samples, of the processed path and of bypass alike.
+    int Latency() const { return dsp::Saturator::Latency() + lim_.Latency(); }
+
+    void Process(const float* const in[2], float* const out[2], int n, EngineMeters& m)
+    {
+        for(int c = 0; c < 2; ++c)
+            m.in_peak[c] = m.out_peak[c] = 0.0f;
+        for(float& g : m.band_gr_db)
+            g = 0.0f;
+        int done = 0;
+        while(done < n)
+        {
+            const int k = n - done < kMaxBlock ? n - done : kMaxBlock;
+            const float* in_k[2]  = {in[0] + done, in[1] + done};
+            float*       out_k[2] = {out[0] + done, out[1] + done};
+            ProcessChunk(in_k, out_k, k, m);
+            for(int b = 0; b < 3; ++b)
+                m.band_gr_db[b] = std::fmax(m.band_gr_db[b], comp_.GainReductionDb(b));
+            done += k;
+        }
+        m.limiter_gr_db = lim_.TakeGainReductionDb();
+    }
+
+    const dsp::Multiband& Comp() const { return comp_; }
+
+  private:
+    static constexpr int kSatRing = 128, kSatMask = kSatRing - 1; // > kMaxBlock + latency
+
+    // out = x + (dry - x) w, per sample, for a block's bypass crossfade; exactly dry
+    // once fully bypassed.
+    static void Blend(engine::Xfade& x, float* l, float* r, const float* dl, const float* dr, int n)
+    {
+        if(x.Still())
+        {
+            if(x.target)
+                for(int i = 0; i < n; ++i)
+                {
+                    l[i] = dl[i];
+                    r[i] = dr[i];
+                }
+            return;
+        }
+        for(int i = 0; i < n; ++i)
+        {
+            const float w = x.Next();
+            l[i] += (dl[i] - l[i]) * w;
+            r[i] += (dr[i] - r[i]) * w;
+        }
+    }
+
+    void ProcessChunk(const float* const in[2], float* const out[2], int n, EngineMeters& m)
+    {
+        float* l = a_[0];
+        float* r = a_[1];
+        for(int i = 0; i < n; ++i)
+        {
+            m.in_peak[0] = std::fmax(m.in_peak[0], std::fabs(in[0][i]));
+            m.in_peak[1] = std::fmax(m.in_peak[1], std::fabs(in[1][i]));
+            const float g = trim_.Next(trim_t_, k_trim_);
+            l[i]          = in[0][i] * g;
+            r[i]          = in[1][i] * g;
+        }
+        trim_.Settle(trim_t_, 1e-6f);
+
+        // (The glitch engine goes here in M6.)
+
+        // EQ
+        Copy(l, r, n);
+        float* ch[2] = {l, r};
+        eq_.Process(ch, 2, n);
+        Blend(eq_x_, l, r, d_[0], d_[1], n);
+
+        // 3-band compressor
+        Copy(l, r, n);
+        comp_.Process(l, r, n);
+        Blend(comp_x_, l, r, d_[0], d_[1], n);
+
+        // Saturator: its bypass is its input, delayed by its latency
+        for(int i = 0; i < n; ++i)
+        {
+            sat_dry_[0][(sat_pos_ + static_cast<uint32_t>(i)) & kSatMask] = l[i];
+            sat_dry_[1][(sat_pos_ + static_cast<uint32_t>(i)) & kSatMask] = r[i];
+        }
+        for(int i = 0; i < n; ++i)
+        {
+            const uint32_t at = (sat_pos_ + static_cast<uint32_t>(i - dsp::Saturator::Latency())) & kSatMask;
+            d_[0][i]          = sat_dry_[0][at];
+            d_[1][i]          = sat_dry_[1][at];
+        }
+        sat_pos_ += static_cast<uint32_t>(n);
+        sat_.Process(l, r, n);
+        Blend(sat_x_, l, r, d_[0], d_[1], n);
+
+        // Limiter: its bypass is its input, delayed by its latency (which can move)
+        lim_dry_.SetLength(lim_.Latency());
+        for(int i = 0; i < n; ++i)
+            lim_dry_.Tick(l[i], r[i], d_[0][i], d_[1][i]);
+        lim_.Process(l, r, n);
+        Blend(lim_x_, l, r, d_[0], d_[1], n);
+
+        // Global bypass: the raw input, delayed by the whole latency
+        dry_.SetLength(Latency());
+        const bool fading = !bypass_.Still(), bypassed = bypass_.Still() && bypass_.target;
+        for(int i = 0; i < n; ++i)
+        {
+            float dl, dr;
+            dry_.Tick(in[0][i], in[1][i], dl, dr);
+            float yl = l[i], yr = r[i];
+            if(bypassed)
+            {
+                yl = dl;
+                yr = dr;
+            }
+            else if(fading)
+            {
+                const float w = bypass_.Next();
+                yl += (dl - yl) * w;
+                yr += (dr - yr) * w;
+            }
+            out[0][i]     = yl;
+            out[1][i]     = yr;
+            m.out_peak[0] = std::fmax(m.out_peak[0], std::fabs(yl));
+            m.out_peak[1] = std::fmax(m.out_peak[1], std::fabs(yr));
+        }
+    }
+
+    void Copy(const float* l, const float* r, int n)
+    {
+        for(int i = 0; i < n; ++i)
+        {
+            d_[0][i] = l[i];
+            d_[1][i] = r[i];
+        }
+    }
+
+    float               sample_rate_ = 0.0f;
+    dsp::Eq             eq_;
+    dsp::Multiband      comp_;
+    dsp::Saturator      sat_;
+    dsp::Limiter        lim_;
+    engine::FadedDelay  dry_, lim_dry_;
+    engine::Xfade       bypass_, eq_x_, comp_x_, sat_x_, lim_x_;
+    dsp::Smooth2        trim_;
+    float               trim_t_ = 0.0f, k_trim_ = 0.0f;
+    float               sat_dry_[2][kSatRing];
+    uint32_t            sat_pos_ = 0;
+    float               a_[2][kMaxBlock];
+    float               d_[2][kMaxBlock];
+};
+
+} // namespace pollen

@@ -50,3 +50,15 @@ void StrictCheckSaturator(float* l, float* r, int n)
     sat.Set(pollen::dsp::SaturatorSettings{});
     sat.Process(l, r, n);
 }
+
+#include "dsp/engine.h"
+
+void StrictCheckEngine(const float* const* in, float* const* out, int n)
+{
+    static pollen::Engine e;
+    e.Init();
+    e.Set(pollen::EngineParams{});
+    pollen::EngineMeters m;
+    e.Process(in, out, n, m);
+    (void)e.Latency();
+}
