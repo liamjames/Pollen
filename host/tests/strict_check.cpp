@@ -62,3 +62,59 @@ void StrictCheckEngine(const float* const* in, float* const* out, int n)
     e.Process(in, out, n, m);
     (void)e.Latency();
 }
+
+#include "core/commands.h"
+#include "core/engine_map.h"
+#include "core/presets.h"
+#include "core/settings.h"
+
+namespace
+{
+struct StrictFlash
+{
+    static constexpr int kSectorSize = 4096, kSectors = 16;
+    uint8_t              mem[kSectors * kSectorSize];
+    const uint8_t*       Read(int s) const { return mem + s * kSectorSize; }
+    bool                 Erase(int s)
+    {
+        for(int i = 0; i < kSectorSize; ++i)
+            mem[s * kSectorSize + i] = 0xFF;
+        return true;
+    }
+    bool Write(int s, int off, const uint8_t* d, int n)
+    {
+        for(int i = 0; i < n; ++i)
+            mem[s * kSectorSize + off + i] &= d[i];
+        return true;
+    }
+};
+} // namespace
+
+pollen::EngineParams StrictCheckCore(uint32_t now_ms)
+{
+    using namespace pollen::core;
+    static StrictFlash          flash;
+    static Storage<StrictFlash> storage(flash);
+    static ParamStore           store;
+    static CommandQueue<4>      queue;
+    static ParamSet             set;
+    static Autosave             autosave;
+    storage.Boot(set);
+    store.Apply(set);
+    if(Command* c = queue.Begin())
+    {
+        c->values = set;
+        LoadFactory(2, c->values);
+        c->mask        = flag::kPreset;
+        c->preset_slot = 3;
+        queue.Commit();
+    }
+    queue.Drain(store);
+    store.Step(ParamId::kLowGain, 1);
+    store.Snapshot(set);
+    if(autosave.Tick(now_ms, store.Edits()) && storage.SaveSettings(set))
+        autosave.Saved();
+    storage.SavePreset(0, set, 3);
+    storage.LoadPreset(0, set);
+    return ToEngine(set, KnobInputs{});
+}

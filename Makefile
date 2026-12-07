@@ -22,7 +22,7 @@ STRICT_FLAGS = -std=c++17 -O2 $(WARN) -Wdouble-promotion -Wfloat-conversion -Wsh
 
 TEST_SRC  := $(wildcard host/tests/*.cpp)
 TEST_SRC  := $(filter-out host/tests/strict_check.cpp,$(TEST_SRC))
-HEADERS   := $(wildcard dsp/*.h dsp/*/*.h host/tests/*.h host/*.h)
+HEADERS   := $(wildcard dsp/*.h dsp/*/*.h core/*.h host/tests/*.h host/*.h)
 
 .PHONY: host-test strict arm-check render renders cpu-host cpu-emu clean
 
@@ -58,7 +58,7 @@ $(BUILD)/render: host/render.cpp $(HEADERS)
 	$(CXX) $(TOOL_FLAGS) -o $@ host/render.cpp -lm
 
 CORPUS  := build/corpus
-PRESETS := bypass vca fet opto
+PRESETS := bypass vca fet opto clean glue punch warm bright loud split live
 
 renders: $(BUILD)/render
 	python3 tools/make_corpus.py $(CORPUS)

@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include "core/engine_map.h"
+#include "core/presets.h"
 #include "dsp/engine.h"
 
 namespace host
@@ -55,6 +57,16 @@ inline EngineParams Shared(CompCharacter c)
     return p;
 }
 
+// Factory preset I (F1-F8) as the module would play it with every knob fully left.
+template <int I>
+EngineParams Factory()
+{
+    pollen::core::ParamSet p;
+    p.Defaults();
+    pollen::core::LoadFactory(I, p);
+    return pollen::core::ToEngine(p);
+}
+
 struct Preset
 {
     const char* name;
@@ -101,6 +113,14 @@ inline const Preset* Presets(int* count)
              p.limiter.drive_db     = 12;
              return p;
          }},
+        {"clean", "F1 CLEAN factory preset (core/presets.h)", Factory<0>},
+        {"glue", "F2 GLUE factory preset", Factory<1>},
+        {"punch", "F3 PUNCH factory preset", Factory<2>},
+        {"warm", "F4 WARM factory preset", Factory<3>},
+        {"bright", "F5 BRIGHT factory preset", Factory<4>},
+        {"loud", "F6 LOUD factory preset", Factory<5>},
+        {"split", "F7 SPLIT factory preset", Factory<6>},
+        {"live", "F8 LIVE factory preset (its auto-glitch joins in M6)", Factory<7>},
     };
     *count = int(sizeof(kPresets) / sizeof(kPresets[0]));
     return kPresets;

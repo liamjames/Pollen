@@ -1,0 +1,448 @@
+// Pollen core: the parameter table and the parameter store. Platform-free.
+//
+// One table describes every parameter (ARCHITECTURE.md, Parameters): name, range,
+// default, how its raw integer steps map to physical units, which page lists it, and
+// how it is stored. The UI, presets, storage and the engine mapping all read it.
+//
+//   - ParamId values are the storage key: stable, never reused, never renumbered.
+//     New parameters are appended. The table is indexed by ParamId (checked at
+//     compile time), and `order` gives the place on its page.
+//   - Values are raw int32 steps, so storage and presets are exact. ToPhysical()
+//     maps steps to Hz, dB, ms...; ToRaw() is its nearest inverse.
+//   - Curves: kLinear  value = raw * a
+//             kLog     value = a * 10^(raw / b)   (b steps a decade; decades land exactly)
+//             kEnum    value = raw, names[raw]
+//     kOffAtMin: raw == min means OFF (value 0); the curve starts at min + 1.
+//   - Per-band compressor parameters are three consecutive ids per setting, one per band
+//     (BandId()); their names are <= 7 characters so the UI can prefix the band
+//     (`ALL RELEASE`).
+#pragma once
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+
+namespace pollen::core
+{
+enum class Curve : uint8_t
+{
+    kLinear,
+    kLog,
+    kEnum,
+};
+enum class Unit : uint8_t
+{
+    kNone,
+    kDb,
+    kHz,
+    kMs,
+    kPct,
+    kRatio,
+    kMin,
+};
+enum class Page : uint8_t
+{
+    kNone, // not on a page (UI state)
+    kHome,
+    kScope,
+    kGlitch,
+    kClock,
+    kEq,
+    kComp,
+    kSat,
+    kLimit,
+    kCv,
+    kKnobs,
+    kPresets,
+    kSystem,
+};
+constexpr int kNumPages = 13;
+
+namespace flag
+{
+    constexpr uint16_t kKnob     = 1 << 0; // a knob adds to it (the stored value is the BASE)
+    constexpr uint16_t kCv       = 1 << 1; // the knob's CV adds too
+    constexpr uint16_t kSaved    = 1 << 2; // in the current-settings record
+    constexpr uint16_t kPreset   = 1 << 3; // in a preset (the sound)
+    constexpr uint16_t kSmooth   = 1 << 4; // glides when it changes
+    constexpr uint16_t kXfade    = 1 << 5; // a switch: crossfaded
+    constexpr uint16_t kBand     = 1 << 6; // one of three per-band ids
+    constexpr uint16_t kOffAtMin = 1 << 7; // raw == min reads OFF
+} // namespace flag
+
+// Append only. The comments give the page order.
+enum class ParamId : uint16_t
+{
+    // SYSTEM
+    kBypass,
+    kInTrim,
+    kBrightness,
+    kSaver,
+    kBoot,
+    kKnobPop,
+    // UI state, restored at power-up
+    kUiPage,
+    kUiHomeView,
+    kUiPreset, // 0 none, 1-8 factory F1-F8, 9-24 user U1-U16
+    kUiEdited, // the loaded preset has been changed since it was loaded or saved
+    // EQ
+    kEqOn,
+    kHpf,
+    kHpfSlope,
+    kLowGain,
+    kLowFreq,
+    kBellGain,
+    kBellFreq,
+    kBellQ,
+    kHighGain,
+    kHighFreq,
+    kTilt,
+    // COMP
+    kCompOn,
+    kCompChar,                         // 3 bands each from here
+    kCompThresh = kCompChar + 3,
+    kCompRatio  = kCompThresh + 3,
+    kCompKnee   = kCompRatio + 3,
+    kCompAttack = kCompKnee + 3,
+    kCompRelease = kCompAttack + 3,
+    kCompMakeup = kCompRelease + 3,
+    kCompSolo   = kCompMakeup + 3,
+    kCompMute   = kCompSolo + 3,
+    kXoverLo    = kCompMute + 3,
+    kXoverHi,
+    kStereo,
+    kScHpf,
+    kCompDrive,
+    // SAT
+    kSatOn,
+    kSatType,
+    kSatDrive,
+    kSatMix,
+    kSatOutput,
+    // LIMIT
+    kLimOn,
+    kCeiling,
+    kLimDrive,
+    kLookahead,
+    kLimRelease,
+    kLimRelMode,
+    kTruePeak,
+
+    kCount
+};
+constexpr int kNumParams = static_cast<int>(ParamId::kCount);
+constexpr int kNumBands  = 3;
+
+constexpr int     Index(ParamId id) { return static_cast<int>(id); }
+constexpr ParamId BandId(ParamId first, int band) { return static_cast<ParamId>(Index(first) + band); }
+
+struct ParamDef
+{
+    ParamId            id;
+    const char*        name; // <= 10 characters (<= 7 with kBand)
+    int32_t            min, max, def;
+    Curve              curve;
+    Unit               unit;
+    float              a, b;  // see the curves above
+    const char* const* names; // kEnum: max - min + 1 names, each <= 7 characters
+    Page               page;
+    uint8_t            order;      // place on the page
+    uint16_t           flags;
+    int32_t            knob_range; // kKnob: raw steps across the knob's travel
+};
+
+namespace names
+{
+    inline constexpr const char* kOffOn[]     = {"OFF", "ON"};
+    inline constexpr const char* kBoot[]      = {"LAST", "INIT", "F1", "F2", "F3", "F4", "F5", "F6", "F7",
+                                                 "F8", "U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8",
+                                                 "U9", "U10", "U11", "U12", "U13", "U14", "U15", "U16"};
+    inline constexpr const char* kPresetSlot[] = {"-", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8",
+                                                  "U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9",
+                                                  "U10", "U11", "U12", "U13", "U14", "U15", "U16"};
+    inline constexpr const char* kKnobPop[]   = {"TOUCH", "PAGE", "OFF"};
+    inline constexpr const char* kPages[]     = {"-",    "HOME", "SCOPE", "GLITCH", "CLOCK",   "EQ",    "COMP",
+                                                 "SAT",  "LIMIT", "CV",   "KNOBS",  "PRESETS", "SYSTEM"};
+    inline constexpr const char* kHomeView[]  = {"METERS", "BIG", "SCOPE"};
+    inline constexpr const char* kSlope[]     = {"12DB", "24DB"};
+    inline constexpr const char* kChar[]      = {"VCA", "FET", "OPTO"};
+    inline constexpr const char* kStereo[]    = {"LINK", "M/S"};
+    inline constexpr const char* kSatType[]   = {"TAPE", "XFORMER", "TUBE"};
+    inline constexpr const char* kRelMode[]   = {"FIXED", "AUTO"};
+    inline constexpr const char* kTruePeak[]  = {"OFF", "2X", "4X"};
+} // namespace names
+
+// Character raw values, in the UI's order.
+enum class CharRaw : int32_t
+{
+    kVca,
+    kFet,
+    kOpto,
+};
+
+namespace detail
+{
+    using namespace flag;
+    constexpr uint16_t kSound = kSaved | kPreset;
+
+    constexpr ParamDef Lin(ParamId id, const char* n, int32_t lo, int32_t hi, int32_t def, float scale, Unit u, Page p,
+                           uint8_t order, uint16_t f, int32_t knob = 0)
+    {
+        return {id, n, lo, hi, def, Curve::kLinear, u, scale, 0.0f, nullptr, p, order, f, knob};
+    }
+    constexpr ParamDef Log(ParamId id, const char* n, int32_t lo, int32_t hi, int32_t def, float a, float per_decade,
+                           Unit u, Page p, uint8_t order, uint16_t f)
+    {
+        return {id, n, lo, hi, def, Curve::kLog, u, a, per_decade, nullptr, p, order, f, 0};
+    }
+    template <int N>
+    constexpr ParamDef Enum(ParamId id, const char* n, const char* const (&nm)[N], int32_t def, Page p, uint8_t order,
+                            uint16_t f)
+    {
+        return {id, n, 0, N - 1, def, Curve::kEnum, Unit::kNone, 0.0f, 0.0f, nm, p, order, f, 0};
+    }
+    constexpr ParamDef Banded(ParamDef d, int band)
+    {
+        d.id = BandId(d.id, band);
+        d.flags |= kBand;
+        return d;
+    }
+
+    // Per-band settings: one definition, three ids. COMP page order: BAND (UI only) is 0,
+    // then CHAR 1, THRESH 2 ... MUTE 9; then the globals.
+    constexpr ParamDef kBandDefs[] = {
+        Enum(ParamId::kCompChar, "CHAR", names::kChar, 0, Page::kComp, 1, kSound | kXfade),
+        Lin(ParamId::kCompThresh, "THRESH", -480, 0, -120, 0.1f, Unit::kDb, Page::kComp, 2, kSound | kSmooth),
+        Lin(ParamId::kCompRatio, "RATIO", 10, 500, 40, 0.1f, Unit::kRatio, Page::kComp, 3, kSound | kSmooth),
+        Lin(ParamId::kCompKnee, "KNEE", 0, 240, 60, 0.1f, Unit::kDb, Page::kComp, 4, kSound | kSmooth),
+        Log(ParamId::kCompAttack, "ATTACK", -40, 80, 40, 1.0f, 40.0f, Unit::kMs, Page::kComp, 5, kSound | kSmooth),
+        Log(ParamId::kCompRelease, "RELEASE", 40, 139, 87, 1.0f, 40.0f, Unit::kMs, Page::kComp, 6, kSound | kSmooth),
+        Lin(ParamId::kCompMakeup, "MAKEUP", -120, 240, 0, 0.1f, Unit::kDb, Page::kComp, 7, kSound | kSmooth),
+        Enum(ParamId::kCompSolo, "SOLO", names::kOffOn, 0, Page::kComp, 8, kSound | kSmooth),
+        Enum(ParamId::kCompMute, "MUTE", names::kOffOn, 0, Page::kComp, 9, kSound | kSmooth),
+    };
+
+    constexpr ParamDef kOne[] = {
+        Enum(ParamId::kBypass, "BYPASS", names::kOffOn, 0, Page::kSystem, 0, kSaved | kXfade),
+        Lin(ParamId::kInTrim, "IN TRIM", -120, 120, 0, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kSmooth),
+        Lin(ParamId::kBrightness, "BRIGHTNESS", 1, 16, 8, 1.0f, Unit::kNone, Page::kSystem, 2, kSaved),
+        Lin(ParamId::kSaver, "SAVER", 0, 60, 10, 1.0f, Unit::kMin, Page::kSystem, 3, kSaved | kOffAtMin),
+        Enum(ParamId::kBoot, "BOOT", names::kBoot, 0, Page::kSystem, 4, kSaved),
+        Enum(ParamId::kKnobPop, "KNOB POP", names::kKnobPop, 0, Page::kKnobs, 8, kSaved),
+        Enum(ParamId::kUiPage, "PAGE", names::kPages, 1, Page::kNone, 0, kSaved),
+        Enum(ParamId::kUiHomeView, "HOME VIEW", names::kHomeView, 0, Page::kNone, 0, kSaved),
+        Enum(ParamId::kUiPreset, "PRESET", names::kPresetSlot, 0, Page::kNone, 0, kSaved),
+        Enum(ParamId::kUiEdited, "EDITED", names::kOffOn, 0, Page::kNone, 0, kSaved),
+
+        Enum(ParamId::kEqOn, "EQ", names::kOffOn, 1, Page::kEq, 0, kSound | kXfade),
+        // 80 steps a decade (~1/24 octave) on every frequency: 100 Hz, 1 kHz, 10 kHz exact
+        Log(ParamId::kHpf, "HPF", 23, 94, 23, 10.0f, 80.0f, Unit::kHz, Page::kEq, 1, kSound | kSmooth | kOffAtMin),
+        Enum(ParamId::kHpfSlope, "HPF SLOPE", names::kSlope, 0, Page::kEq, 2, kSound | kXfade),
+        Lin(ParamId::kLowGain, "LOW GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 3, kSound | kSmooth),
+        Log(ParamId::kLowFreq, "LOW FREQ", 38, 118, 80, 10.0f, 80.0f, Unit::kHz, Page::kEq, 4, kSound | kSmooth),
+        Lin(ParamId::kBellGain, "BELL GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 5, kSound | kSmooth),
+        Log(ParamId::kBellFreq, "BELL FREQ", 80, 232, 160, 10.0f, 80.0f, Unit::kHz, Page::kEq, 6, kSound | kSmooth),
+        Log(ParamId::kBellQ, "BELL Q", -21, 24, -6, 1.0f, 40.0f, Unit::kNone, Page::kEq, 7, kSound | kSmooth),
+        Lin(ParamId::kHighGain, "HIGH GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 8, kSound | kSmooth),
+        Log(ParamId::kHighFreq, "HIGH FREQ", 184, 256, 232, 10.0f, 80.0f, Unit::kHz, Page::kEq, 9, kSound | kSmooth),
+        Lin(ParamId::kTilt, "TILT", -60, 60, 0, 0.1f, Unit::kDb, Page::kEq, 10, kSound | kSmooth | kKnob, 120),
+
+        Enum(ParamId::kCompOn, "COMP", names::kOffOn, 1, Page::kComp, 0, kSound | kXfade),
+        Log(ParamId::kXoverLo, "XOVER LO", 62, 136, 86, 10.0f, 80.0f, Unit::kHz, Page::kComp, 10, kSound | kSmooth),
+        Log(ParamId::kXoverHi, "XOVER HI", 160, 240, 192, 10.0f, 80.0f, Unit::kHz, Page::kComp, 11, kSound | kSmooth),
+        Enum(ParamId::kStereo, "STEREO", names::kStereo, 0, Page::kComp, 12, kSound | kXfade),
+        Log(ParamId::kScHpf, "SC HPF", 23, 104, 23, 10.0f, 80.0f, Unit::kHz, Page::kComp, 13,
+            kSound | kSmooth | kOffAtMin),
+        Lin(ParamId::kCompDrive, "COMP", 0, 240, 0, 0.1f, Unit::kDb, Page::kKnobs, 5, kSound | kSmooth | kKnob | kCv, 240),
+
+        Enum(ParamId::kSatOn, "SAT", names::kOffOn, 1, Page::kSat, 0, kSound | kXfade),
+        Enum(ParamId::kSatType, "TYPE", names::kSatType, 0, Page::kSat, 1, kSound | kXfade),
+        Lin(ParamId::kSatDrive, "DRIVE", 0, 240, 0, 0.1f, Unit::kDb, Page::kSat, 2, kSound | kSmooth | kKnob | kCv, 240),
+        Lin(ParamId::kSatMix, "MIX", 0, 100, 100, 0.01f, Unit::kPct, Page::kSat, 3, kSound | kSmooth),
+        Lin(ParamId::kSatOutput, "OUTPUT", -120, 120, 0, 0.1f, Unit::kDb, Page::kSat, 4, kSound | kSmooth),
+
+        Enum(ParamId::kLimOn, "LIMIT", names::kOffOn, 1, Page::kLimit, 0, kSound | kXfade),
+        Lin(ParamId::kCeiling, "CEILING", -120, 0, -3, 0.1f, Unit::kDb, Page::kLimit, 1, kSound | kSmooth),
+        Lin(ParamId::kLimDrive, "LIMIT", 0, 180, 0, 0.1f, Unit::kDb, Page::kLimit, 2, kSound | kSmooth | kKnob | kCv, 180),
+        Lin(ParamId::kLookahead, "LOOKAHEAD", 10, 50, 20, 0.1f, Unit::kMs, Page::kLimit, 3, kSound | kXfade),
+        Log(ParamId::kLimRelease, "RELEASE", 40, 120, 76, 1.0f, 40.0f, Unit::kMs, Page::kLimit, 4, kSound | kSmooth),
+        Enum(ParamId::kLimRelMode, "REL MODE", names::kRelMode, 1, Page::kLimit, 5, kSound | kXfade),
+        Enum(ParamId::kTruePeak, "TRUE PEAK", names::kTruePeak, 0, Page::kLimit, 6, kSound | kXfade),
+    };
+
+    struct Table
+    {
+        ParamDef def[kNumParams];
+    };
+    constexpr Table Build()
+    {
+        Table t{};
+        for(const ParamDef& d : kOne)
+            t.def[Index(d.id)] = d;
+        for(const ParamDef& d : kBandDefs)
+            for(int b = 0; b < kNumBands; ++b)
+                t.def[Index(d.id) + b] = Banded(d, b);
+        return t;
+    }
+    inline constexpr Table kTable = Build();
+
+    constexpr int Len(const char* s)
+    {
+        int n = 0;
+        while(s[n])
+            ++n;
+        return n;
+    }
+    constexpr bool Valid()
+    {
+        for(int i = 0; i < kNumParams; ++i)
+        {
+            const ParamDef& d = kTable.def[i];
+            if(d.name == nullptr || Index(d.id) != i || d.min > d.max || d.def < d.min || d.def > d.max)
+                return false;
+            if(Len(d.name) > ((d.flags & kBand) ? 7 : 10))
+                return false;
+            if(d.curve == Curve::kEnum)
+                for(int k = 0; k <= d.max - d.min; ++k)
+                    if(Len(d.names[k]) > 7)
+                        return false;
+            if(d.curve == Curve::kLog && d.b <= 0.0f)
+                return false;
+        }
+        return true;
+    }
+    static_assert(Valid(), "every id defined once, at its index; ranges, defaults and name lengths valid");
+} // namespace detail
+
+constexpr const ParamDef& Def(ParamId id) { return detail::kTable.def[Index(id)]; }
+constexpr const ParamDef& Def(int index) { return detail::kTable.def[index]; }
+
+constexpr int32_t Clamp(ParamId id, int32_t raw)
+{
+    const ParamDef& d = Def(id);
+    return raw < d.min ? d.min : raw > d.max ? d.max : raw;
+}
+constexpr bool IsOff(ParamId id, int32_t raw) { return (Def(id).flags & flag::kOffAtMin) && raw <= Def(id).min; }
+
+// Raw steps -> physical value (dB, Hz, ms, ratio, 0..1 for %, the index for enums; 0 when OFF).
+inline float ToPhysical(ParamId id, int32_t raw)
+{
+    const ParamDef& d = Def(id);
+    raw               = Clamp(id, raw);
+    if(IsOff(id, raw))
+        return 0.0f;
+    switch(d.curve)
+    {
+        case Curve::kLinear: return static_cast<float>(raw) * d.a;
+        case Curve::kLog: return d.a * std::pow(10.0f, static_cast<float>(raw) / d.b);
+        case Curve::kEnum: break;
+    }
+    return static_cast<float>(raw);
+}
+
+// The nearest raw step to a physical value (0 for an OFF-at-min parameter reads OFF).
+inline int32_t ToRaw(ParamId id, float value)
+{
+    const ParamDef& d = Def(id);
+    float           r = value;
+    if(d.curve == Curve::kLinear)
+        r = value / d.a;
+    else if(d.curve == Curve::kLog)
+    {
+        if(value <= 0.0f)
+            return d.min;
+        r = d.b * std::log10(value / d.a);
+    }
+    int32_t raw = static_cast<int32_t>(std::lround(r));
+    if((d.flags & flag::kOffAtMin) && value > 0.0f && raw <= d.min)
+        raw = d.min + 1;
+    return Clamp(id, raw);
+}
+
+// A plain set of raw values: a preset or record being built, decoded or applied.
+struct ParamSet
+{
+    int32_t raw[kNumParams];
+
+    void Defaults()
+    {
+        for(int i = 0; i < kNumParams; ++i)
+            raw[i] = Def(i).def;
+    }
+    int32_t Get(ParamId id) const { return raw[Index(id)]; }
+    void    Set(ParamId id, int32_t v) { raw[Index(id)] = Clamp(id, v); }
+    float   Physical(ParamId id) const { return ToPhysical(id, Get(id)); }
+    void    SetPhysical(ParamId id, float v) { Set(id, ToRaw(id, v)); }
+};
+
+// The live values, shared by the main loop (edits) and the audio callback (reads every
+// block, applies commands). Each value is one 32-bit word: lock-free and never torn.
+class ParamStore
+{
+  public:
+    ParamStore() {}
+
+    void Defaults()
+    {
+        for(int i = 0; i < kNumParams; ++i)
+            raw_[i].store(Def(i).def, std::memory_order_relaxed);
+        edits_.store(0, std::memory_order_relaxed);
+    }
+
+    int32_t Get(ParamId id) const { return raw_[Index(id)].load(std::memory_order_relaxed); }
+    float   Physical(ParamId id) const { return ToPhysical(id, Get(id)); }
+
+    // Clamps; true if the value changed.
+    bool Set(ParamId id, int32_t v)
+    {
+        v = Clamp(id, v);
+        return raw_[Index(id)].exchange(v, std::memory_order_relaxed) != v;
+    }
+
+    // A user edit (encoder, reset to default): marks the loaded preset as edited if the
+    // parameter is part of a preset, and counts towards the autosave.
+    bool Edit(ParamId id, int32_t v)
+    {
+        if(!Set(id, v))
+            return false;
+        if(Def(id).flags & flag::kPreset)
+            Set(ParamId::kUiEdited, 1);
+        edits_.fetch_add(1, std::memory_order_relaxed);
+        return true;
+    }
+
+    // An encoder turn: numbers stop at their ends, enums wrap (UX.md, Controls).
+    bool Step(ParamId id, int32_t steps)
+    {
+        const ParamDef& d = Def(id);
+        int32_t         v = Get(id) + steps;
+        if(d.curve == Curve::kEnum)
+        {
+            const int32_t n = d.max - d.min + 1;
+            v               = d.min + ((v - d.min) % n + n) % n;
+        }
+        return Edit(id, v);
+    }
+
+    // Edits so far, for the autosave timer. Commands that change values count once.
+    uint32_t Edits() const { return edits_.load(std::memory_order_relaxed); }
+    void     Touch() { edits_.fetch_add(1, std::memory_order_relaxed); }
+
+    void Snapshot(ParamSet& out) const
+    {
+        for(int i = 0; i < kNumParams; ++i)
+            out.raw[i] = raw_[i].load(std::memory_order_relaxed);
+    }
+    // Writes the values whose flags include any of `mask` (all of them for mask 0).
+    void Apply(const ParamSet& in, uint16_t mask = 0)
+    {
+        for(int i = 0; i < kNumParams; ++i)
+            if(mask == 0 || (Def(i).flags & mask))
+                raw_[i].store(Clamp(static_cast<ParamId>(i), in.raw[i]), std::memory_order_relaxed);
+    }
+
+  private:
+    std::atomic<int32_t>  raw_[kNumParams];
+    std::atomic<uint32_t> edits_{0};
+};
+
+} // namespace pollen::core

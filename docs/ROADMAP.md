@@ -21,7 +21,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 - **The glitch half builds on a proven clock (M5)** and a chain that is already tuned. Glitches feed into it, so the chain must be stable first.
 - **UX polish (M7) comes after the DSP is real**, so pages show real behaviour, not guesses.
 
-**DSP ahead of the hardware milestones.** M2's offline DSP needed no hardware, so it was built before M0 and M1, block by block, and signed off by ear on 2026-12-07 ([notes/M2.md](notes/M2.md)). M1's host-side core (parameter table, storage, presets) comes next, also ahead of the hardware.
+**DSP ahead of the hardware milestones.** M2's offline DSP needed no hardware, so it was built before M0 and M1, block by block, and signed off by ear on 2026-12-07 ([notes/M2.md](notes/M2.md)). M1's host-side core (parameter table, storage with power-cut tests, commands, factory presets) followed the same way ([notes/M1.md](notes/M1.md)); its board, firmware and on-module parts wait for the hardware.
 
 **Sizes** are relative effort: **S** about 1-3 focused days, **M** about 1-2 weeks, **L** about 2-4 weeks. They are estimates to plan with, not promises. Each milestone ends with a tagged build from CI and, from M3 on, a hardware check.
 

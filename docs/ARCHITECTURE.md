@@ -33,11 +33,13 @@ pollen/
 │   ├── analysis/                 meters, envelope followers, transient detector, spectrum (FFT columns, references)
 │   └── engine.h                  pollen::Engine: the whole chain, one Process(block) call
 ├── core/                         platform-free logic
-│   ├── params.h / params.cpp     ParamId, ParamDef table, ParamStore
+│   ├── params.h                  ParamId, ParamDef table, ParamSet, ParamStore
+│   ├── engine_map.h              parameter values (+ knobs) -> EngineParams
+│   ├── presets.h                 the factory presets F1-F8
 │   ├── modulation.h              knob + CV + base resolution, smoothing
 │   ├── clock.h                   clock tracker: edges -> tempo, phase, grid
 │   ├── cv_sources.h              what the CV and clock outs can carry
-│   ├── settings.h                tagged storage format, presets, reference slots
+│   ├── settings.h                tagged storage format, settings ring, user presets (journalled), autosave
 │   └── commands.h                multi-parameter actions (preset load, init, capture)
 ├── ui/                           platform-free
 │   ├── canvas.h                  128x32 1-bit framebuffer, libDaisy fonts, text clipped to regions, primitives
@@ -125,18 +127,24 @@ A notice says what happened: `CPU: TRUE PEAK OFF`. Audio is never what gets cut.
 ## Parameters
 
 ```cpp
-struct ParamDef {
-    ParamId     id;          // stable number, never reused: it is the storage key
-    const char* name;        // <= 10 characters (header line)
-    const char* tag;         // <= 4 characters (compact views)
-    int32_t     min, max, def, step;
-    Curve       curve;       // LINEAR, LOG (Hz, ms), ENUM, DB
-    Unit        unit;        // HZ, DB, MS, PCT, BPM, GRID, VOLTS, NONE
-    const char* const* names;// for ENUM
-    Page        page;        // which page lists it, in table order
-    uint8_t     flags;       // KNOB (has a knob), CV (knob CV adds to it), SAVED, PRESET, SMOOTH, NEEDS_XFADE
+struct ParamDef {                // core/params.h
+    ParamId            id;       // stable number, never reused: it is the storage key (and the table index)
+    const char*        name;     // <= 10 characters (<= 7 for per-band ones: the UI prefixes LO/MD/HI/ALL)
+    int32_t            min, max, def;
+    Curve              curve;    // LINEAR (raw x a), LOG (a x 10^(raw / b): b steps a decade), ENUM
+    Unit               unit;     // DB, HZ, MS, PCT, RATIO, MIN, NONE
+    float              a, b;
+    const char* const* names;    // for ENUM, each <= 7 characters
+    Page               page;
+    uint8_t            order;    // place on the page
+    uint16_t           flags;    // KNOB, CV, SAVED, PRESET, SMOOTH, XFADE, BAND, OFF_AT_MIN
+    int32_t            knob_range; // KNOB: raw steps across the knob's travel
 };
 ```
+
+- A compile-time check covers every id (defined once, at its index), range, default and name length.
+- **Frequencies** step 80 to the decade (about 1/24 octave), **times** 40, so 100 Hz, 1 kHz, 10 ms land exactly. A host test checks that every raw step of every parameter maps to physical units and back exactly.
+- **Per-band** compressor settings are three consecutive ids each (`BandId(kCompThresh, band)`).
 
 - **Raw steps, mapped in one place.** Values are stored as integer steps (as KALI SMASH does), so display, storage and presets are exact. `ToPhysical(id, raw)` maps steps to Hz, dB, seconds and so on, in one place.
 - **Formatting** follows the UX rules: units in capitals in the small font, and at most 7 characters for a focus value (see UX.md).
@@ -217,7 +225,7 @@ The last 64 KB of QSPI is sixteen 4 KB sectors:
   - Unknown IDs are skipped, and missing ones take their defaults.
   - So adding or removing parameters never breaks old saves. That's an improvement on storing a raw struct, which forces a reset whenever its layout changes.
 - **What goes where:** the current-settings record holds every parameter flagged SAVED, plus the UI state that comes back at power-up: the loaded preset (F1-F8, U1-U16 or none), its edited flag, the page and the HOME view. A user preset holds only the parameters flagged PRESET (the sound: glitch, EQ, COMP, SAT, LIMIT, block on/off, knob BASEs) and the preset it started from, for its label. SYSTEM, CLOCK, CV routing and SCOPE settings are SAVED but not PRESET.
-- **Factory presets** (F1-F8) are `constexpr` tables in the firmware in the same tagged form, so they load through the same code and a missing parameter takes its default.
+- **Factory presets** (F1-F8, `core/presets.h`) are `constexpr` tables in physical units (dB, Hz, ms), converted to raw steps as they load. Like a user preset, a load starts every PRESET parameter from its default, then applies the preset's values.
 - **Loading** a preset posts one Command; the callback applies it at a block start. Continuous values glide (their own smoothing), NEEDS_XFADE ones crossfade. The edited flag is set by any change to a PRESET parameter after a load or save.
 - **Power-up:** read the ring, take the newest record whose CRC checks, else the one before, else defaults (and post the `SETTINGS RESET` notice). SYSTEM → BOOT may load a preset over it, or INIT. The engine gets its settings (`Set`, then `Snap`) before the first block, the output is held silent until then and faded in over about 100 ms. Holding the left encoder at power-up skips the ring (defaults, nothing erased).
 - **Writing while audio runs:** under BOOT_SRAM all code runs from SRAM, so erasing and writing QSPI doesn't stall the processor. libDaisy leaves memory-mapped mode while it writes, so nothing may read QSPI-mapped memory during a write. Under BOOT_SRAM nothing does; this is enforced by a check in the storage layer.

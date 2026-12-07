@@ -1,0 +1,253 @@
+// Saved state and user presets in flash: the record format, the settings ring, the
+// preset journal, and power cuts at every point of a write (ROADMAP M1: settings
+// survive pulls during a save; old or new, never corrupt).
+#include <cstring>
+#include "core/presets.h"
+#include "core/settings.h"
+#include "fake_flash.h"
+#include "test.h"
+
+using namespace pollen::core;
+using test::FakeFlash;
+
+namespace
+{
+// A state that differs from the defaults in every kind of parameter.
+ParamSet State(int variant)
+{
+    ParamSet p;
+    p.Defaults();
+    for(int i = 0; i < kNumParams; ++i)
+    {
+        const ParamDef& d = Def(i);
+        p.raw[i]          = d.min + (i * 7 + variant * 13) % (d.max - d.min + 1);
+    }
+    return p;
+}
+
+bool SameMasked(const ParamSet& a, const ParamSet& b, uint16_t mask)
+{
+    for(int i = 0; i < kNumParams; ++i)
+        if((Def(i).flags & mask) && a.raw[i] != b.raw[i])
+            return false;
+    return true;
+}
+
+FakeFlash& Flash()
+{
+    static FakeFlash f;
+    return f;
+}
+} // namespace
+
+TEST(storage_record_round_trip_and_tags)
+{
+    static uint8_t buf[4096];
+    const ParamSet a   = State(1);
+    const int      len = Encode(a, RecordKind::kSettings, 0, 7, 0, buf, sizeof(buf));
+    METRIC("settings record %d bytes, a preset %d bytes (half-sector limit %d)", len,
+           Encode(a, RecordKind::kPreset, 0, 0, 0, buf + 2048, 2040), kHalf - 8);
+    RecordInfo info;
+    CHECK(Check(buf, sizeof(buf), info) && info.sequence == 7 && info.kind == RecordKind::kSettings);
+    ParamSet b;
+    b.Defaults();
+    Decode(buf, info, b);
+    CHECK(SameMasked(a, b, flag::kSaved));
+
+    // one flipped bit anywhere: rejected
+    int caught = 0;
+    for(int i = 0; i < len; ++i)
+    {
+        buf[i] ^= 0x10;
+        caught += Check(buf, sizeof(buf), info) ? 0 : 1;
+        buf[i] ^= 0x10;
+    }
+    CHECK(caught == len);
+
+    // an unknown id is skipped, a missing one keeps its default, out-of-range values clamp
+    const int lim = Index(ParamId::kCeiling);
+    for(int k = 0; k < (len - kHeaderBytes) / kPairBytes; ++k)
+    {
+        uint8_t* q = buf + kHeaderBytes + k * kPairBytes;
+        if(rec::Get16(q) == Index(ParamId::kLowGain))
+            rec::Put16(q, 999); // unknown
+        if(rec::Get16(q) == lim)
+            rec::Put32(q + 4, 5000u); // too high
+    }
+    rec::Put32(buf + 16, 0);
+    rec::Put32(buf + 16, Crc32(buf, len));
+    CHECK(Check(buf, sizeof(buf), info));
+    b.Defaults();
+    Decode(buf, info, b);
+    CHECK(b.Get(ParamId::kLowGain) == Def(ParamId::kLowGain).def);
+    CHECK(b.Get(ParamId::kCeiling) == Def(ParamId::kCeiling).max);
+
+    // a newer format version is not read (downgraded firmware: defaults, not misread)
+    rec::Put16(buf + 4, kFormatVersion + 1);
+    CHECK(!Check(buf, sizeof(buf), info));
+}
+
+TEST(storage_presets_hold_the_sound_only)
+{
+    static uint8_t buf[2048];
+    ParamSet       a = State(2), b;
+    const int      n = Encode(a, RecordKind::kPreset, 3, 0, 2, buf, sizeof(buf));
+    RecordInfo     info;
+    CHECK(n > 0 && Check(buf, sizeof(buf), info) && info.origin == 2 && info.slot == 3);
+    b.Defaults();
+    b.Set(ParamId::kBrightness, 2);
+    Decode(buf, info, b);
+    CHECK(SameMasked(a, b, flag::kPreset));
+    CHECK(b.Get(ParamId::kBrightness) == 2 && b.Get(ParamId::kBypass) == 0 && b.Get(ParamId::kUiPage) == 1);
+    int sound = 0, rig = 0;
+    for(int i = 0; i < kNumParams; ++i)
+        (Def(i).flags & flag::kPreset ? sound : rig) += 1;
+    METRIC("%d parameters in a preset; %d more in the saved state only (SYSTEM, UI state)", sound, rig);
+}
+
+TEST(storage_ring_saves_restores_and_wraps)
+{
+    FakeFlash& f = Flash();
+    f          = FakeFlash();
+    ParamSet out;
+    {
+        Storage<FakeFlash> s(f);
+        CHECK(s.Boot(out) == BootState::kBlank);
+        for(int k = 0; k < 20; ++k)
+            CHECK(s.SaveSettings(State(k)));
+    }
+    Storage<FakeFlash> s(f);
+    CHECK(s.Boot(out) == BootState::kRestored);
+    CHECK(SameMasked(out, State(19), flag::kSaved));
+    CHECK(f.nor_violations == 0);
+    METRIC("20 saves over the 6-sector ring: %d erases (one per save), newest restored", f.erases);
+}
+
+TEST(storage_settings_survive_a_power_cut_anywhere)
+{
+    // Save A, then cut the power at every point of saving B: the next power-up must
+    // restore exactly A or exactly B.
+    FakeFlash&     f = Flash();
+    const ParamSet a = State(3), b = State(4);
+    int            trials = 0, got_a = 0, got_b = 0, bad = 0;
+    for(long cut = 0; cut <= 4096 + 600; cut += (cut < 4096 ? 61 : 1), ++trials)
+    {
+        f = FakeFlash();
+        {
+            Storage<FakeFlash> s(f);
+            ParamSet           x;
+            s.Boot(x);
+            for(int k = 0; k < 4 + int(cut % 5); ++k) // some history, varying the sector
+                s.SaveSettings(State(10 + k));
+            s.SaveSettings(a);
+            f.budget = cut;
+            s.SaveSettings(b);
+        }
+        f.PowerUp();
+        Storage<FakeFlash> s(f);
+        ParamSet           out;
+        const BootState    st = s.Boot(out);
+        if(st == BootState::kRestored && SameMasked(out, a, flag::kSaved))
+            ++got_a;
+        else if(st == BootState::kRestored && SameMasked(out, b, flag::kSaved))
+            ++got_b;
+        else
+            ++bad;
+    }
+    METRIC("%d cut points during a save: %d restored the previous state, %d the new one, %d neither", trials, got_a,
+           got_b, bad);
+    CHECK(bad == 0 && got_a > 0 && got_b > 0);
+}
+
+TEST(storage_preset_slots_survive_a_power_cut_anywhere)
+{
+    // U3 and U4 share a sector. With U4 saved, cut the power at every point of saving U3
+    // (and again during the repair at the next power-up): U4 must always survive, and
+    // U3 must be the old version or the new one.
+    FakeFlash&     f    = Flash();
+    const ParamSet old3 = State(5), new3 = State(6), keep4 = State(7);
+    int            trials = 0, old_seen = 0, new_seen = 0, bad = 0, repairs = 0;
+    for(long cut = 0; cut <= 21000; cut += (cut % 4096 < 64 || cut % 4096 > 4000 ? 1 : 97), ++trials)
+    {
+        f = FakeFlash();
+        {
+            Storage<FakeFlash> s(f);
+            ParamSet           x;
+            s.Boot(x);
+            CHECK(s.SavePreset(2, old3, 3) && s.SavePreset(3, keep4, 1));
+            f.budget = cut;
+            s.SavePreset(2, new3, 4);
+        }
+        // a second cut, during the next power-up's repair, on some trials
+        if(trials % 3 == 0)
+        {
+            f.PowerUp();
+            f.budget = (cut * 7) % 9000;
+            Storage<FakeFlash> s(f);
+            ParamSet           x;
+            s.Boot(x);
+        }
+        f.PowerUp();
+        const int          erases = f.erases;
+        Storage<FakeFlash> s(f);
+        ParamSet           x;
+        s.Boot(x);
+        repairs += f.erases > erases ? 1 : 0;
+
+        ParamSet   u3, u4;
+        RecordInfo i3, i4;
+        u3.Defaults();
+        u4.Defaults();
+        const bool ok3 = s.LoadPreset(2, u3) && s.PresetInfo(2, i3);
+        const bool ok4 = s.LoadPreset(3, u4) && s.PresetInfo(3, i4);
+        if(!ok4 || !SameMasked(u4, keep4, flag::kPreset) || i4.origin != 1 || !ok3)
+            ++bad;
+        else if(SameMasked(u3, old3, flag::kPreset) && i3.origin == 3)
+            ++old_seen;
+        else if(SameMasked(u3, new3, flag::kPreset) && i3.origin == 4)
+            ++new_seen;
+        else
+            ++bad;
+    }
+    METRIC("%d cut points during a preset save (a third also cut during the repair): old %d, new %d, "
+           "neither %d; %d power-ups had a write to finish or a journal to clear",
+           trials, old_seen, new_seen, bad, repairs);
+    CHECK(bad == 0 && old_seen > 0 && new_seen > 0);
+    CHECK(f.nor_violations == 0);
+}
+
+TEST(storage_presets_load_over_the_rig)
+{
+    FakeFlash& f = Flash();
+    f          = FakeFlash();
+    Storage<FakeFlash> s(f);
+    ParamSet           cur;
+    s.Boot(cur);
+    ParamSet p = State(8);
+    CHECK(s.SavePreset(15, p, 0));
+    CHECK(!s.LoadPreset(14, cur)); // empty slot: nothing happens
+    RecordInfo info;
+    CHECK(!s.PresetInfo(0, info) && s.PresetInfo(15, info));
+
+    cur.Defaults();
+    cur.Set(ParamId::kBrightness, 4);
+    cur.Set(ParamId::kKnobPop, 2);
+    CHECK(s.LoadPreset(15, cur));
+    CHECK(SameMasked(cur, p, flag::kPreset));
+    CHECK(cur.Get(ParamId::kBrightness) == 4 && cur.Get(ParamId::kKnobPop) == 2);
+}
+
+TEST(storage_autosave_waits_for_the_edits_to_stop)
+{
+    Autosave a;
+    a.Reset(0);
+    CHECK(!a.Tick(0, 0));
+    CHECK(!a.Tick(100, 1)); // an edit
+    CHECK(!a.Tick(2000, 2));
+    CHECK(!a.Tick(4999, 2)); // 2.999 s after the last edit
+    CHECK(a.Tick(5000, 2));
+    a.Saved();
+    CHECK(!a.Tick(9000, 2)); // saved; nothing new
+    CHECK(!a.Tick(9001, 3));
+    CHECK(a.Tick(12001, 3));
+}

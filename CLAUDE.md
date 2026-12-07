@@ -4,7 +4,9 @@ Eurorack firmware for the dsp.coffee Kali (Daisy Patch SM, STM32H750, 48 kHz). R
 
 ## Status
 
-- M2 (mastering DSP, offline) is done: listening sign-off from the user on 2026-12-07. Results: `docs/notes/M2.md`. Next: M1's host-side core (parameter table, ParamStore, Command queue, tagged settings and presets with power-cut tests, factory presets), still ahead of the hardware.
+- M2 (mastering DSP, offline) is done: listening sign-off from the user on 2026-12-07. Results: `docs/notes/M2.md`.
+- M1 host-side core done (2026-12-07), ahead of the hardware: `core/params.h` (table, ParamSet, ParamStore), `core/engine_map.h`, `core/commands.h`, `core/settings.h` (ring, journalled user presets, autosave, power-cut tested), `core/presets.h` (F1-F8 drafts; `render --preset punch` etc.). Notes: `docs/notes/M1.md`. Still to do in M1: Meters seqlock, ScopeRing, `ui/` canvas and widgets with `make screens`, then the board layer and firmware from kali-blank (needs the module).
+- ParamId values are storage keys: append new ones, never renumber or reuse.
 - Done: `dsp/util` (math, fastmath, smooth, biquad designs, SVF realisation), `dsp/master/eq.h`, `crossover.h`, `comp_vca.h`, `comp_fet.h`, `comp_opto.h`, `multiband.h` (all three characters per band, crossfaded on a switch), `limiter.h`, `saturator.h` (with `dsp/util/oversampler.h` from KALI SMASH), `dsp/engine.h` (the chain, per-block and global bypass, `Latency()`).
 - Compressor rule (from the user, 2026-12-07): THRESHOLD, RATIO, KNEE, ATTACK, RELEASE and MAKEUP are user settings with the same meaning on every character; VCA / FET / OPTO differ only in modelled behaviour (detector, gain dynamics, colour), never by fixing or overriding those values.
 - CPU (emulator, KALI SMASH's 1.6 cycles per instruction): 43-56% with the settings still, 69% with every parameter moving, inside M3's budget. Optimisations must keep renders bit-identical unless there's a reason (compare against a build of the previous commit).
@@ -16,7 +18,7 @@ Eurorack firmware for the dsp.coffee Kali (Daisy Patch SM, STM32H750, 48 kHz). R
 
 - `make host-test` (add `CXX=clang++` for clang): tests with ASan + UBSan, plus the strict compile of the DSP headers.
 - `make arm-check`: DSP headers built with arm-none-eabi-g++ for the Cortex-M7. Locally the toolchain may be at `/home/user/deps/xpack-arm-none-eabi-gcc-14.2.1-1.1/bin`.
-- `make renders`: synthetic corpus (`tools/make_corpus.py`, numpy + scipy) through every preset to `build/renders/`; `build/host/render IN.wav OUT.wav --preset fet key=value ...` for anything else.
+- `make renders`: synthetic corpus (`tools/make_corpus.py`, numpy + scipy) through every preset (the character presets and the factory F1-F8) to `build/renders/`; `build/host/render IN.wav OUT.wav --preset fet key=value ...` for anything else.
 - `make cpu-emu` (needs `pip install unicorn pyelftools`): instructions per block on a Cortex-M7 in Unicorn; `make cpu-host` times the blocks on this computer.
 - `python3 tools/ux_mock.py`: UX mock-ups to `docs/ux/` (needs the libDaisy submodule).
 
