@@ -386,7 +386,7 @@ def comp_all():
     s = Screen()
     header(s, "CMP", "ALL ATTACK", beat=2)
     focus_value(s, "12", "MS")
-    s.text(0, 26, "LO 20MS HI 8MS", F4, right=77)
+    s.text(0, 26, "LO 20MS HI 5.0MS", F4, right=77)
     panel(s)
     comp_panel(s, sel=3)
     return s
@@ -394,9 +394,9 @@ def comp_all():
 
 def sat():
     s = Screen()
-    header(s, "SAT", "TAPE DRIVE", beat=1)
-    focus_value(s, "62", "%")
-    footer(s, 0, 4, "MIX 100%")
+    header(s, "SAT", "DRIVE", beat=1)
+    focus_value(s, "12", "dB")
+    footer(s, 1, 4, "MIX 100%")
     panel(s)
     # transfer curve, input -1..1 across, output -1..1 up
     x0, x1, y0, y1 = 82, 126, 10, 31
@@ -558,9 +558,9 @@ def sat_off():
     s = Screen()
     s.rect(0, 0, 21, 9)
     s.text(2, 1, "SAT", F6)
-    s.text(25, 1, "TAPE DRIVE", F6, right=104)
+    s.text(25, 1, "DRIVE", F6, right=104)
     beat_pips(s, 3)
-    focus_value(s, "62", "%")
+    focus_value(s, "12", "dB")
     footer(s, 1, 4, "MIX 100%")
     panel(s)
     s.text(91, 15, "OFF", F7)
@@ -578,7 +578,7 @@ SCREENS = [
     ("comp", "COMP: mid band threshold; GR and character per band", comp),
     ("comp-char", "COMP: low band CHARACTER set to OPTO", comp_char),
     ("comp-all", "COMP: BAND = ALL moves every band together", comp_all),
-    ("sat", "SAT: drive, transfer curve", sat),
+    ("sat", "SAT: drive (dB into the curve), transfer curve", sat),
     ("limit", "LIMIT: ceiling, GR history", limit),
     ("glitch", "GLITCH: type, repeat shape", glitch),
     ("clock", "CLOCK: PPQN, measured tempo and jitter", clock),

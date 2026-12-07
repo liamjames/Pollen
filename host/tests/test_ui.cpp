@@ -1,0 +1,268 @@
+// UI: canvas rules, value formatting, the input model and the page logic.
+#include <cstring>
+#include "core/params.h"
+#include "test.h"
+#include "ui/canvas.h"
+#include "ui/format.h"
+#include "ui/input.h"
+#include "ui/ui.h"
+
+using namespace pollen;
+using core::ParamId;
+using ui::Ev;
+
+namespace
+{
+struct CountingHost : ui::UiHost
+{
+    int  init = 0, boot = 0;
+    void InitAll() override { ++init; }
+    void EnterBootloader() override { ++boot; }
+};
+
+std::string Fmt(ParamId id, float v)
+{
+    char out[ui::kValueChars];
+    ui::FormatValue(id, core::ToRaw(id, v), out);
+    return out;
+}
+} // namespace
+
+TEST(ui_canvas_text_follows_libdaisy)
+{
+    ui::Canvas c;
+    // a character that would cross the right edge (or the region's) is not drawn, nor anything after it
+    CHECK(c.Text(120, 0, "AB", ui::kFont6x8) == 126);
+    CHECK(c.Text(0, 10, "ABCDEF", ui::kFont6x8, true, 20) == 18);
+    bool past = false;
+    for(int y = 10; y < 18; ++y)
+        for(int x = 18; x < 40; ++x)
+            past = past || c.Get(x, y);
+    CHECK(!past);
+    // nothing may cross row 31: a glyph that would is dropped whole
+    ui::Canvas d;
+    CHECK(d.Text(0, 26, "A", ui::kFont6x8) == 0);
+    // inverse text: a lit 1 px margin all round
+    ui::Canvas e;
+    CHECK(e.InvText(0, 0, "EQ", ui::kFont6x8) == 14);
+    for(int x = 0; x <= 13; ++x)
+        CHECK(e.Get(x, 0) && e.Get(x, 8));
+    for(int y = 0; y <= 8; ++y)
+        CHECK(e.Get(0, y) && e.Get(13, y));
+    // SSD1306 page order
+    ui::Canvas f;
+    f.Set(5, 9);
+    CHECK(f.Data()[5 + 128] == 0x02);
+}
+
+TEST(ui_values_format_as_ux_says)
+{
+    CHECK(Fmt(ParamId::kLowGain, 3.5f) == "+3.5");
+    CHECK(Fmt(ParamId::kLowGain, -12.0f) == "-12");
+    CHECK(Fmt(ParamId::kLowGain, 0.0f) == "0");
+    CHECK(Fmt(ParamId::kCeiling, -0.3f) == "-0.3");
+    CHECK(Fmt(core::BandId(ParamId::kCompThresh, 1), -18.0f) == "-18");
+    CHECK(Fmt(ParamId::kCompDrive, 12.0f) == "12");
+    CHECK(Fmt(ParamId::kLowFreq, 100.0f) == "100");
+    CHECK(Fmt(ParamId::kBellFreq, 1000.0f) == "1.0K");
+    CHECK(Fmt(ParamId::kHighFreq, 12000.0f) == "12K");
+    CHECK(Fmt(ParamId::kHpf, 0.0f) == "OFF");
+    CHECK(Fmt(core::BandId(ParamId::kCompAttack, 0), 0.1f) == "0.1");
+    CHECK(Fmt(core::BandId(ParamId::kCompAttack, 0), 10.0f) == "10");
+    CHECK(Fmt(core::BandId(ParamId::kCompRelease, 0), 150.0f) == "150");
+    CHECK(Fmt(core::BandId(ParamId::kCompRatio, 0), 4.0f) == "4:1");
+    CHECK(Fmt(core::BandId(ParamId::kCompRatio, 0), 1.5f) == "1.5:1");
+    CHECK(Fmt(core::BandId(ParamId::kCompRatio, 0), 50.0f) == "INF");
+    CHECK(Fmt(ParamId::kSatMix, 0.62f) == "62");
+    CHECK(Fmt(ParamId::kBellQ, 0.7f) == "0.71");
+    CHECK(Fmt(core::BandId(ParamId::kCompChar, 2), 2) == "OPTO");
+    CHECK(Fmt(ParamId::kSaver, 0) == "OFF");
+}
+
+TEST(ui_every_value_and_name_fits_its_place)
+{
+    // UX.md: focus values <= 7 characters and, with their unit, inside x 0-76; names in
+    // the header with the band prefix (ALL) inside x 23-104 for a 3-letter tag.
+    int checked = 0, worst_px = 0;
+    for(int i = 0; i < core::kNumParams; ++i)
+    {
+        const core::ParamDef& d = core::Def(i);
+        for(int32_t r = d.min; r <= d.max; ++r, ++checked)
+        {
+            char v[ui::kValueChars + 8];
+            ui::FormatValue(d.id, r, v);
+            const char* unit = ui::UnitText(d.id, r, true);
+            const int   px   = ui::Canvas::Width(v, ui::kFont11x18) + (*unit ? 1 + ui::Canvas::Width(unit, ui::kFont6x8) : 0);
+            worst_px     = px > worst_px ? px : worst_px;
+            CHECK_MSG(std::strlen(v) <= 7 && px <= 77, "%s raw %d: '%s' (%d px)", d.name, r, v, px);
+        }
+        const int name_px = ui::Canvas::Width(d.name, ui::kFont6x8) + ((d.flags & core::flag::kBand) ? 24 : 0);
+        CHECK_MSG(23 + name_px <= 104, "%s does not fit the header", d.name);
+    }
+    METRIC("%d values formatted: all <= 7 characters; the widest, with its unit, %d px of 77", checked, worst_px);
+}
+
+TEST(ui_input_clicks_holds_and_both)
+{
+    ui::InputModel m;
+    ui::Event      ev[ui::InputModel::kMaxEvents];
+    ui::RawInput   in;
+    auto           poll = [&](uint32_t t) { return m.Poll(t, in, ev); };
+
+    in.right_down = true;
+    CHECK(poll(0) == 0);
+    in.right_down = false;
+    CHECK(poll(300) == 1 && ev[0].type == Ev::kClickRight);
+
+    in.left_down = true;
+    CHECK(poll(1000) == 0);
+    CHECK(poll(1799) == 0);
+    CHECK(poll(1800) == 1 && ev[0].type == Ev::kHoldLeft); // at 0.8 s
+    CHECK(poll(2500) == 0);                                  // once
+    in.left_down = false;
+    CHECK(poll(2600) == 0); // no click after a hold
+
+    // both: no clicks or holds, BOTH_HOLD once at 3 s
+    in.left_down = in.right_down = true;
+    CHECK(poll(5000) == 0);
+    CHECK(poll(5900) == 0);
+    CHECK(poll(7999) == 0);
+    CHECK(poll(8000) == 1 && ev[0].type == Ev::kBothHold);
+    CHECK(poll(9000) == 0);
+    in.left_down = false;
+    CHECK(poll(9100) == 0);
+    in.right_down = false;
+    CHECK(poll(9200) == 0); // the last one released: still nothing
+
+    in.left_steps  = 2;
+    in.right_steps = -1;
+    CHECK(poll(9300) == 2 && ev[0].type == Ev::kTurnLeft && ev[0].steps == 2 && ev[1].steps == -1);
+}
+
+TEST(ui_pages_and_edits)
+{
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    uint32_t     t = 1000;
+    auto         go = [&](Ev e, int steps = 0) { u.Input({e, steps}, t += 10); };
+
+    CHECK(u.CurrentPage() == core::Page::kHome);
+    // the ring skips pages with nothing on them yet, and wraps
+    go(Ev::kTurnLeft, 1);
+    CHECK(u.CurrentPage() == core::Page::kEq);
+    go(Ev::kTurnLeft, -2);
+    CHECK(u.CurrentPage() == core::Page::kSystem);
+    go(Ev::kHoldLeft);
+    CHECK(u.CurrentPage() == core::Page::kHome);
+    CHECK(!u.Enabled(core::Page::kScope) && !u.Enabled(core::Page::kGlitch));
+
+    // EQ: left click switches the block; right turns edit and mark the preset edited
+    go(Ev::kTurnLeft, 1);
+    go(Ev::kClickLeft);
+    CHECK(s.Get(ParamId::kEqOn) == 0);
+    go(Ev::kClickLeft);
+    CHECK(s.Get(ParamId::kEqOn) == 1);
+    CHECK(u.CurrentItem().id == ParamId::kHpf); // the block switch is not an item
+    go(Ev::kClickRight);
+    go(Ev::kClickRight);
+    CHECK(u.CurrentItem().id == ParamId::kLowGain);
+    s.Set(ParamId::kUiEdited, 0);
+    go(Ev::kTurnRight, 1);
+    go(Ev::kTurnRight, 1);
+    CHECK(s.Physical(ParamId::kLowGain) == 0.2f && s.Get(ParamId::kUiEdited) == 1);
+    go(Ev::kTurnRight, 3); // fast: accelerated (240 steps / 48 = x5)
+    CHECK(s.Get(ParamId::kLowGain) == 17);
+    go(Ev::kHoldRight);
+    CHECK(s.Get(ParamId::kLowGain) == 0); // back to its default
+    // pages stay where you left them
+    go(Ev::kTurnLeft, 1);
+    go(Ev::kTurnLeft, -1);
+    CHECK(u.CurrentItem().id == ParamId::kLowGain);
+
+    // COMP: BAND first; the band chooses which id an edit touches; ALL moves all three
+    go(Ev::kTurnLeft, 1);
+    CHECK(u.CurrentPage() == core::Page::kComp && u.CurrentItem().action == ui::Action::kBand);
+    CHECK(u.ItemCount(core::Page::kComp) == 14);
+    go(Ev::kTurnRight, -1); // MD -> LO
+    go(Ev::kClickRight);
+    go(Ev::kClickRight);
+    CHECK(u.CurrentItem().id == ParamId::kCompThresh);
+    for(int i = 0; i < 10; ++i)
+        go(Ev::kTurnRight, -1); // ten slow detents
+    CHECK(s.Physical(core::BandId(ParamId::kCompThresh, 0)) == -13.0f);
+    CHECK(s.Physical(core::BandId(ParamId::kCompThresh, 1)) == -12.0f);
+    go(Ev::kClickLeft); // COMP has a block: left click switches it
+    CHECK(s.Get(ParamId::kCompOn) == 0);
+    go(Ev::kClickLeft);
+    go(Ev::kClickRight); // wraps through to BAND
+    for(int i = 0; i < 11; ++i)
+        go(Ev::kClickRight);
+    CHECK(u.CurrentItem().action == ui::Action::kBand);
+    go(Ev::kTurnRight, -1); // LO -> ALL (wraps)
+    CHECK(u.Band() == 3);
+    go(Ev::kClickRight);
+    go(Ev::kClickRight);
+    go(Ev::kTurnRight, -1);
+    go(Ev::kTurnRight, -1);
+    CHECK(s.Physical(core::BandId(ParamId::kCompThresh, 0)) == -13.2f);
+    CHECK(s.Physical(core::BandId(ParamId::kCompThresh, 1)) == -12.2f);
+    CHECK(s.Physical(core::BandId(ParamId::kCompThresh, 2)) == -12.2f);
+
+    // SYSTEM: INIT ALL takes three turns; back off and nothing happens
+    go(Ev::kHoldLeft);
+    go(Ev::kTurnLeft, -1);
+    while(u.CurrentItem().action != ui::Action::kInitAll)
+        go(Ev::kClickRight);
+    go(Ev::kTurnRight, 1);
+    go(Ev::kTurnRight, 1);
+    CHECK(u.ConfirmStep() == 2 && h.init == 0);
+    go(Ev::kTurnRight, -1);
+    go(Ev::kClickRight); // leaving the item resets it
+    while(u.CurrentItem().action != ui::Action::kInitAll)
+        go(Ev::kClickRight);
+    CHECK(u.ConfirmStep() == 0);
+    go(Ev::kTurnRight, 1);
+    go(Ev::kTurnRight, 1);
+    go(Ev::kTurnRight, 1);
+    CHECK(h.init == 1 && u.ConfirmStep() == 0);
+
+    // both encoders held: the UPDATE confirm, never straight into the bootloader
+    go(Ev::kHoldLeft);
+    go(Ev::kBothHold);
+    CHECK(u.CurrentPage() == core::Page::kSystem && u.CurrentItem().action == ui::Action::kUpdate);
+    CHECK(h.boot == 0);
+    go(Ev::kTurnRight, 3);
+    CHECK(h.boot == 1);
+}
+
+TEST(ui_draws_every_item_and_times_out_notices)
+{
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    core::Meters m;
+    ui::Canvas   c, before;
+    uint32_t     t     = 5000;
+    int          drawn = 0;
+    for(int page = 0; page < ui::kRingSize; ++page)
+    {
+        for(int i = 0; i < 16; ++i)
+        {
+            u.Draw(c, m, t);
+            ++drawn;
+            u.Input({Ev::kClickRight, 0}, t += 10);
+        }
+        u.Input({Ev::kTurnLeft, 1}, t += 10);
+    }
+    u.Input({Ev::kHoldLeft, 0}, t);
+    u.Draw(before, m, t);
+    u.Notice("U3 SAVED", t);
+    u.Draw(c, m, t + 1499);
+    CHECK(c != before);
+    u.Draw(c, m, t + 1500);
+    CHECK(c == before);
+    METRIC("%d page and item screens drawn without a fault; the notice shows for 1.5 s", drawn);
+}

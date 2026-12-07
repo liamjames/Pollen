@@ -1,0 +1,227 @@
+// Pollen host: every page drawn by the real ui/ code, to PNG.
+//
+//   screens [out_dir]      (default build/screens)
+//
+// Each screen is reached the way a player would get there: input events into ui::Ui,
+// with illustrative meter values. Writes one PNG per screen (5x, the OLED's look, as the
+// mock-ups in docs/ux) and all.png with every screen and its caption.
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+#include "core/params.h"
+#include "host/png.h"
+#include "ui/ui.h"
+
+using namespace pollen;
+using ui::Ev;
+
+namespace
+{
+constexpr int     kScale = 5;
+constexpr uint8_t kOn[3] = {236, 244, 255}, kOff[3] = {14, 16, 22}, kGap[3] = {6, 7, 10},
+                  kBg[3] = {30, 32, 38}, kCaption[3] = {200, 204, 212};
+
+struct NullHost : ui::UiHost
+{
+    void InitAll() override {}
+    void EnterBootloader() override {}
+};
+
+host::Image Panel(const ui::Canvas& c)
+{
+    host::Image img((ui::kWidth + 2) * kScale, (ui::kHeight + 2) * kScale, kGap[0], kGap[1], kGap[2]);
+    for(int y = 0; y < ui::kHeight; ++y)
+        for(int x = 0; x < ui::kWidth; ++x)
+        {
+            const int x0 = (x + 1) * kScale, y0 = (y + 1) * kScale;
+            img.Fill(x0, y0, x0 + kScale - 2, y0 + kScale - 2, c.Get(x, y) ? kOn : kOff);
+        }
+    return img;
+}
+
+void Blit(host::Image& dst, const host::Image& src, int x0, int y0)
+{
+    for(int y = 0; y < src.h; ++y)
+        for(int x = 0; x < src.w; ++x)
+            dst.Put(x0 + x, y0 + y, &src.rgb[(size_t(y) * size_t(src.w) + size_t(x)) * 3]);
+}
+
+// Caption text in the 6x8 font, 2x.
+void Caption(host::Image& img, int x, int y, const char* s)
+{
+    const ui::Font& f = ui::kFont6x8;
+    for(; *s; ++s, x += f.width * 2)
+    {
+        const int c = static_cast<unsigned char>(*s);
+        if(c < 32 || c > 126)
+            continue;
+        const uint16_t* g = f.data + (c - 32) * f.height;
+        for(int i = 0; i < f.height; ++i)
+            for(int j = 0; j < f.width; ++j)
+                if((g[i] << j) & 0x8000)
+                    img.Fill(x + j * 2, y + i * 2, x + j * 2 + 1, y + i * 2 + 1, kCaption);
+    }
+}
+
+struct Screen
+{
+    std::string name, caption;
+    ui::Canvas  canvas;
+};
+
+class Rig
+{
+  public:
+    Rig() : ui_(store_, host_)
+    {
+        store_.Defaults();
+        meters_.band_gr_db[0] = 4.5f;
+        meters_.band_gr_db[1] = 2.0f;
+        meters_.band_gr_db[2] = 6.0f;
+        meters_.limiter_gr_db = 1.5f;
+        meters_.out_peak[0]   = 0.5f;
+        meters_.out_peak[1]   = 0.42f;
+        meters_.cpu           = 0.41f;
+        meters_.cpu_peak      = 0.56f;
+    }
+
+    void Do(Ev type, int steps = 0) { ui_.Input({type, steps}, now_ += 10); }
+    // Slow detents, one at a time (no acceleration).
+    void Turn(int detents)
+    {
+        for(int i = 0; i < (detents > 0 ? detents : -detents); ++i)
+            Do(Ev::kTurnRight, detents > 0 ? 1 : -1);
+    }
+    void Page(core::Page p)
+    {
+        Do(Ev::kHoldLeft);
+        for(int i = 0; i < 20 && ui_.CurrentPage() != p; ++i)
+            Do(Ev::kTurnLeft, 1);
+    }
+    // Clicks right until the item shows the parameter (any band) or action.
+    void Item(ui::Action a, core::ParamId id = core::ParamId::kCount)
+    {
+        for(int i = 0; i < 20; ++i)
+        {
+            const ui::Item it = ui_.CurrentItem();
+            if(it.action == a && (a != ui::Action::kParam || it.id == id))
+                return;
+            Do(Ev::kClickRight);
+        }
+    }
+    void Band(int b)
+    {
+        Item(ui::Action::kBand);
+        while(ui_.Band() != b)
+            Do(Ev::kTurnRight, 1);
+    }
+    void Shot(const char* name, const char* caption)
+    {
+        Screen s;
+        s.name    = name;
+        s.caption = caption;
+        ui_.Draw(s.canvas, meters_, now_);
+        shots_.push_back(s);
+    }
+
+    core::ParamStore     store_;
+    core::Meters         meters_;
+    NullHost             host_;
+    ui::Ui               ui_;
+    uint32_t             now_ = 100000;
+    std::vector<Screen>  shots_;
+};
+} // namespace
+
+int main(int argc, char** argv)
+{
+    const std::string out = argc > 1 ? argv[1] : "build/screens";
+    static Rig        r;
+    using P = core::ParamId;
+
+    r.store_.Set(P::kUiPreset, 3); // F3 PUNCH, edited
+    r.store_.Set(P::kUiEdited, 1);
+    r.Shot("home", "HOME, METERS (tempo and glitch arrive in M5/M6)");
+    r.Do(Ev::kTurnRight, 1);
+    r.Shot("home-big", "HOME, BIG view");
+    r.Do(Ev::kTurnRight, -1);
+    r.store_.Set(P::kBypass, 1);
+    r.Shot("home-bypass", "HOME with BYPASS on");
+    r.store_.Set(P::kBypass, 0);
+
+    r.store_.Set(core::BandId(P::kCompChar, 1), 1); // MD FET
+    r.store_.Set(core::BandId(P::kCompChar, 2), 2); // HI OPTO
+    r.Page(core::Page::kComp);
+    r.Band(1);
+    r.Item(ui::Action::kParam, P::kCompThresh);
+    r.Turn(-60); // -12 -> -18 dB
+    r.meters_.band_gr_db[0] = 4.0f;
+    r.meters_.band_gr_db[1] = 7.0f;
+    r.meters_.band_gr_db[2] = 2.0f;
+    r.Shot("comp", "COMP: mid band threshold; GR and character per band");
+    r.Band(0);
+    r.Item(ui::Action::kParam, P::kCompThresh);
+    r.Turn(-100); // LO -22 dB
+    r.Item(ui::Action::kParam, P::kCompChar);
+    r.Do(Ev::kTurnRight, 2); // LO: VCA -> OPTO
+    r.Shot("comp-char", "COMP: low band CHARACTER set to OPTO");
+    r.store_.Set(core::BandId(P::kCompChar, 0), 0); // LO back to VCA
+    const float attack[3] = {20.0f, 12.0f, 5.0f};
+    for(int b = 0; b < 3; ++b)
+        r.store_.Set(core::BandId(P::kCompAttack, b), core::ToRaw(core::BandId(P::kCompAttack, b), attack[b]));
+    r.Band(3);
+    r.Item(ui::Action::kParam, P::kCompAttack);
+    r.Shot("comp-all", "COMP: BAND = ALL moves every band together");
+    r.Do(Ev::kClickLeft);
+    r.Shot("comp-off", "COMP switched off (left click)");
+    r.Do(Ev::kClickLeft);
+
+    r.Page(core::Page::kEq);
+    r.Item(ui::Action::kParam, P::kLowGain);
+    r.Turn(35); // +3.5 dB
+    r.Shot("eq", "EQ, generic page (the plot page comes in M3)");
+
+    r.Page(core::Page::kSat);
+    r.Item(ui::Action::kParam, P::kSatDrive);
+    r.Do(Ev::kTurnRight, 3); // a fast turn: accelerated, 3 detents x 5 steps
+    r.Turn(105);              // then slowly, to 12 dB
+    r.Do(Ev::kClickLeft);
+    r.Shot("sat-off", "SAT switched off: tag outlined, OFF in the panel");
+    r.Do(Ev::kClickLeft);
+
+    r.Page(core::Page::kLimit);
+    r.Item(ui::Action::kParam, P::kCeiling);
+    r.Shot("limit", "LIMIT: ceiling");
+
+    r.Page(core::Page::kSystem);
+    r.Item(ui::Action::kParam, P::kBrightness);
+    r.Shot("system", "SYSTEM: brightness; CPU now and peak in the panel");
+    r.Item(ui::Action::kInitAll);
+    r.Do(Ev::kTurnRight, 2);
+    r.Shot("system-init", "SYSTEM: INIT ALL, two turns of three");
+    r.Do(Ev::kTurnRight, -2);
+    r.Item(ui::Action::kVersion);
+    r.Shot("system-version", "SYSTEM: version");
+
+    r.Page(core::Page::kHome);
+    r.ui_.Notice("U3 SAVED", r.now_);
+    r.Shot("notice", "A notice over HOME");
+
+    const int   cell_w = (ui::kWidth + 2) * kScale + 20, cell_h = (ui::kHeight + 2) * kScale + 40;
+    const int   rows   = int(r.shots_.size() + 1) / 2;
+    host::Image all(2 * cell_w + 20, rows * cell_h + 20, kBg[0], kBg[1], kBg[2]);
+    int written        = 0;
+    for(size_t i = 0; i < r.shots_.size(); ++i)
+    {
+        const Screen& s   = r.shots_[i];
+        host::Image   img = Panel(s.canvas);
+        written += host::WritePng((out + "/" + s.name + ".png").c_str(), img) ? 1 : 0;
+        const int x = 20 + int(i % 2) * cell_w, y = 20 + int(i / 2) * cell_h;
+        Blit(all, img, x, y);
+        Caption(all, x, y + img.h + 6, s.caption.c_str());
+    }
+    written += host::WritePng((out + "/all.png").c_str(), all) ? 1 : 0;
+    std::printf("wrote %d screens to %s\n", written, out.c_str());
+    return written == int(r.shots_.size()) + 1 ? 0 : 1;
+}

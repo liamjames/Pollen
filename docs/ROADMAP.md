@@ -124,7 +124,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 - The engine in the audio callback.
 - Knob mapping for K6 COMP, K7 SAT, K8 LIMIT, mini L TILT, mini R OUTPUT, with CV BASE.
 - Pages: HOME (meters, loaded preset), EQ (the plot page: response, band handles and the compressor's crossover splits; the spectrum and target join in M4), COMP (BAND LO/MD/HI/ALL; per band CHARACTER, THRESHOLD, RATIO, KNEE, ATTACK, RELEASE, MAKEUP, SOLO, MUTE), SAT, LIMIT, PRESETS (load), SYSTEM (with BYPASS).
-- The 8 factory whole-mix presets (F1-F8), tuned by ear on host renders first, loaded with the three-turn confirm through the Command queue.
+- The 8 factory whole-mix presets (F1-F8, drafts until M9), loaded with the three-turn confirm through the Command queue.
 - Block on/off on left click.
 - Overload response steps.
 - **Measured CPU per stage** (DWT) for worst-case settings, written into SCOPE.md in place of the estimates.
@@ -252,6 +252,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 
 **Deliverables:**
 
+- **Factory preset tuning:** F1-F8 tuned by ear on the module, on real material, once every hardware optimisation is in (so they're tuned on the sound that ships). Decided 2026-12-07.
 - README manual: install, every page, every control.
 - A one-page quick reference: the controls table, the page ring, the HOME layout.
 - A panel overlay graphic for the knob labels.

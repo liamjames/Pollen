@@ -141,7 +141,7 @@ Each of the three bands has its own **CHARACTER, THRESHOLD, RATIO, KNEE, ATTACK,
 | **OPTO** | `OPT` (panel), `OPTO` (value) | Slow and soft: a light cell that grabs deep peaks quickly, lets go in two stages and remembers long compression; a little tube warmth. Levelling |
 
 - **BAND** is the first parameter: `LO`, `MD`, `HI` or `ALL`. The other parameters show and edit the chosen band; the header names it (`MD THRESH`). Changing BAND keeps you on the same parameter, so comparing three thresholds is click, turn, turn.
-- **ALL** moves every band at once: a turn steps each band's value by the same number of steps, so their differences stay. The big value is the mid band's; the footer shows the other two (`LO 20MS HI 8MS`). For CHARACTER, SOLO and MUTE, ALL sets all three to the value chosen.
+- **ALL** moves every band at once: a turn steps each band's value by the same number of steps, so their differences stay. The big value is the mid band's; the footer shows the other two (`LO 20MS HI 5.0MS`). For CHARACTER, SOLO and MUTE, ALL sets all three to the value chosen.
 - **Panel:** a gain reduction bar per band (0-12 dB, hanging from the top), the band's character under it, and a line under the band(s) being edited.
 - XOVER LO, XOVER HI, STEREO and SC HPF come after the band parameters and ignore BAND.
 
@@ -234,7 +234,7 @@ Left click on GLITCH, EQ, COMP, SAT and LIMIT switches that block on or off, wit
 
 | Kind | Slots | What they are |
 |---|---|---|
-| **Factory** | `F1`-`F8` | Whole-mix starting points, built into the firmware and read-only. Candidates (names and settings settle at the M7 listening check): **CLEAN** (a light VCA, the limiter only catching), **GLUE** (VCA 2:1, slow attack, all bands), **PUNCH** (FET, slower attack so transients come through, fast release), **WARM** (OPTO, tube colour, tape saturation), **BRIGHT** (a high shelf, FET on the high band), **LOUD** (more compression, limiter driven), **SPLIT** (OPTO low, VCA mid, FET high), **LIVE** (GLUE with auto-glitch CHANCE up) |
+| **Factory** | `F1`-`F8` | Whole-mix starting points, built into the firmware and read-only. Candidates (drafts now; names and settings are tuned by ear at the very end, in M9, after the hardware optimisations): **CLEAN** (a light VCA, the limiter only catching), **GLUE** (VCA 2:1, slow attack, all bands), **PUNCH** (FET, slower attack so transients come through, fast release), **WARM** (OPTO, tube colour, tape saturation), **BRIGHT** (a high shelf, FET on the high band), **LOUD** (more compression, limiter driven), **SPLIT** (OPTO low, VCA mid, FET high), **LIVE** (GLUE with auto-glitch CHANCE up) |
 | **User** | `U1`-`U16` | Your own, in QSPI (D6). A used slot is labelled by the preset it started from with a `+` (`U2 GLUE+`), or `USER` if it started from INIT; an empty one shows `-`. Typed names are not in v1.0 |
 
 **What a preset holds:** the sound. Glitch settings, EQ, every COMP band (character and all six settings, SOLO and MUTE), crossovers, STEREO, SC HPF, SAT, LIMIT, each block's on/off, and the knobs' BASE values. **Not** in a preset: SYSTEM settings, CLOCK setup, CV output routing, KNOB POP, SCOPE settings and the reference traces. Those belong to the rig, not the sound, so loading a preset never breaks a patch.
@@ -314,7 +314,7 @@ At power-up:
 ## How the UX gets checked
 
 1. **Mock-ups now:** `python3 tools/ux_mock.py` regenerates every image here. Change a layout there first.
-2. **Real renders later:** once `ui/` exists, `make screens` draws every page with the real code to PNG, in CI on every push, replacing the mock-ups.
+2. **Real renders:** `make screens` draws the pages that exist with the real `ui/` code to PNG, in CI on every push, and `tools/compare_screens.py` checks them against the mock-ups that share their data (COMP and SAT match pixel for pixel). The mock-ups are retired page by page as the real pages land.
 3. **On the module, per milestone:**
    - Every page read at arm's length in dim light.
    - Every control's turn, click and hold checked against the controls table.

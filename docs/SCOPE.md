@@ -260,7 +260,7 @@ The fix is a burst transport in `kali.h` that sends each 128-byte page as one I2
 
 | | |
 |---|---|
-| **Factory presets** | 8 whole-mix starting points in the firmware, read-only (F1-F8): the mastering chain, glitch settings, block on/off and knob BASEs. Candidates CLEAN, GLUE, PUNCH, WARM, BRIGHT, LOUD, SPLIT (a different character per band), LIVE; settled by listening in M7 |
+| **Factory presets** | 8 whole-mix starting points in the firmware, read-only (F1-F8): the mastering chain, glitch settings, block on/off and knob BASEs. Candidates CLEAN, GLUE, PUNCH, WARM, BRIGHT, LOUD, SPLIT (a different character per band), LIVE; tuned by ear at the very end (M9), after the hardware optimisations |
 | **User presets** | 16 slots in QSPI (U1-U16), saved and loaded from the PRESETS page with the three-turn confirm. No typed names in v1.0 |
 | **What a preset holds** | The sound only. Not SYSTEM, CLOCK setup, CV out routing or the scope's settings and references, so a preset never breaks the patch around it |
 | **Loading** | One command between blocks: values glide, switched settings crossfade. Knobs add to the preset's BASE values, so nothing jumps |

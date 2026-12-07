@@ -4,8 +4,8 @@
 // converted to raw steps when loaded (ToRaw), through the same path as a user preset:
 // every value a preset holds starts at its default, then the preset's own values.
 //
-// These are first drafts, to be tuned by ear on host renders (`render --preset punch`)
-// and settled at the M7 listening check. LIVE's auto-glitch (CHANCE) joins in M6.
+// These are first drafts, playable now (`render --preset punch`), tuned by ear at the very
+// end (ROADMAP M9), after the hardware optimisations. LIVE's auto-glitch (CHANCE) joins in M6.
 #pragma once
 #include "core/params.h"
 #include "core/settings.h"

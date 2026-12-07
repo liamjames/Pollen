@@ -1,0 +1,578 @@
+// Pollen UI: the page ring, input -> edits, drawing, overlays. Platform-free.
+//
+// UX.md is the specification. What is here in M1:
+//   - the page ring on the left encoder (pages with nothing to show yet are skipped),
+//     left click switches the page's block on/off, left hold goes HOME;
+//   - the right encoder: turn edits (switches wrap, numbers stop), click moves to the
+//     next item, hold resets it to its default;
+//   - generic edit pages built from the parameter table (header, focus value, footer,
+//     panel); COMP's BAND (LO/MD/HI/ALL) in front of the per-band settings, with the
+//     band GR panel;
+//   - SYSTEM with the CPU panel and the UPDATE and INIT ALL three-turn confirms;
+//   - HOME (METERS and BIG views), notices, both encoders held for UPDATE.
+// The page plots (EQ, SCOPE), PRESETS, the touch view and the rest come with their
+// milestones (ROADMAP M3, M4, M7).
+#pragma once
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include "core/meters.h"
+#include "core/params.h"
+#include "core/presets.h"
+#include "ui/canvas.h"
+#include "ui/format.h"
+#include "ui/input.h"
+#include "ui/widgets.h"
+
+#ifndef POLLEN_VERSION
+#define POLLEN_VERSION "0.0-M1"
+#endif
+
+namespace pollen::ui
+{
+using core::Page;
+using core::ParamId;
+
+// What the UI asks of the rest of the firmware.
+class UiHost
+{
+  public:
+    virtual void InitAll()         = 0; // every parameter to its default (a Command)
+    virtual void EnterBootloader() = 0;
+
+  protected:
+    ~UiHost() = default;
+};
+
+enum class Action : uint8_t
+{
+    kParam,
+    kBand,
+    kUpdate,
+    kInitAll,
+    kVersion,
+};
+
+struct Item
+{
+    Action  action = Action::kParam;
+    ParamId id     = ParamId::kCount;
+};
+
+inline constexpr Page kRing[] = {Page::kHome, Page::kScope, Page::kGlitch, Page::kClock,   Page::kEq,
+                                 Page::kComp, Page::kSat,   Page::kLimit,  Page::kCv,      Page::kKnobs,
+                                 Page::kPresets, Page::kSystem};
+constexpr int kRingSize = static_cast<int>(sizeof(kRing) / sizeof(kRing[0]));
+
+inline const char* PageTag(Page p)
+{
+    switch(p)
+    {
+        case Page::kGlitch: return "GLT";
+        case Page::kClock: return "CLK";
+        case Page::kEq: return "EQ";
+        case Page::kComp: return "CMP";
+        case Page::kSat: return "SAT";
+        case Page::kLimit: return "LIM";
+        case Page::kCv: return "CV";
+        case Page::kKnobs: return "KNB";
+        case Page::kPresets: return "PRE";
+        case Page::kSystem: return "SYS";
+        default: break;
+    }
+    return "";
+}
+
+// The parameter a left click switches on and off, if the page has a block.
+inline bool BlockParam(Page p, ParamId& id)
+{
+    switch(p)
+    {
+        case Page::kEq: id = ParamId::kEqOn; return true;
+        case Page::kComp: id = ParamId::kCompOn; return true;
+        case Page::kSat: id = ParamId::kSatOn; return true;
+        case Page::kLimit: id = ParamId::kLimOn; return true;
+        default: break;
+    }
+    return false;
+}
+
+class Ui
+{
+  public:
+    static constexpr int      kMaxItems  = 16;
+    static constexpr uint32_t kNoticeMs  = 1500;
+    static constexpr uint32_t kClipMs    = 1000;
+    static constexpr int      kBandAll   = 3;
+    static constexpr int      kFastTurn  = 3; // detents in one poll that count as fast
+
+    Ui(core::ParamStore& store, UiHost& host) : store_(store), host_(host) { BuildItems(); }
+
+    Page CurrentPage() const
+    {
+        const Page p = static_cast<Page>(store_.Get(ParamId::kUiPage));
+        return Enabled(p) ? p : Page::kHome;
+    }
+    int  ItemIndex() const { return item_[Index(CurrentPage())]; }
+    int  ItemCount(Page p) const { return count_[Index(p)]; }
+    Item CurrentItem() const { return items_[Index(CurrentPage())][ItemIndex()]; }
+    int  Band() const { return band_; }
+    int  ConfirmStep() const { return confirm_; }
+    bool Enabled(Page p) const { return p == Page::kHome || count_[Index(p)] > 0; }
+
+    void Notice(const char* text, uint32_t now)
+    {
+        std::strncpy(notice_, text, sizeof(notice_) - 1);
+        notice_[sizeof(notice_) - 1] = '\0';
+        notice_until_                = now + kNoticeMs;
+    }
+
+    void Input(const Event& e, uint32_t now)
+    {
+        const Page p = CurrentPage();
+        switch(e.type)
+        {
+            case Ev::kTurnLeft: GoTo(Step(p, e.steps)); break;
+            case Ev::kHoldLeft: GoTo(Page::kHome); break;
+            case Ev::kClickLeft:
+            {
+                ParamId block;
+                if(BlockParam(p, block))
+                    store_.Edit(block, store_.Get(block) ? 0 : 1);
+                else
+                    SetItem(p, 0);
+                break;
+            }
+            case Ev::kTurnRight:
+                if(p == Page::kHome)
+                    store_.Step(ParamId::kUiHomeView, e.steps > 0 ? 1 : -1);
+                else
+                    Turn(e.steps, now);
+                break;
+            case Ev::kClickRight:
+                if(p != Page::kHome && count_[Index(p)] > 0)
+                    SetItem(p, (ItemIndex() + 1) % count_[Index(p)]);
+                break;
+            case Ev::kHoldRight:
+                if(p != Page::kHome)
+                    ResetItem();
+                break;
+            case Ev::kBothHold:
+                GoTo(Page::kSystem);
+                for(int i = 0; i < count_[Index(Page::kSystem)]; ++i)
+                    if(items_[Index(Page::kSystem)][i].action == Action::kUpdate)
+                        SetItem(Page::kSystem, i);
+                break;
+        }
+    }
+
+    void Draw(Canvas& c, const core::Meters& m, uint32_t now)
+    {
+        c.Clear();
+        if(m.clips != last_clips_)
+        {
+            last_clips_ = m.clips;
+            clip_until_ = now + kClipMs;
+        }
+        const Page p = CurrentPage();
+        if(p == Page::kHome)
+        {
+            if(store_.Get(ParamId::kUiHomeView) == 1)
+                DrawHomeBig(c);
+            else
+                DrawHome(c, m, now); // SCOPE MINI arrives with the scope (M4)
+        }
+        else
+            DrawEdit(c, p, m);
+        if(static_cast<int32_t>(notice_until_ - now) > 0)
+            ::pollen::ui::Notice(c, notice_);
+    }
+
+  private:
+    static int Index(Page p) { return static_cast<int>(p); }
+
+    void BuildItems()
+    {
+        for(int pi = 0; pi < core::kNumPages; ++pi)
+        {
+            const Page p = static_cast<Page>(pi);
+            int        n = 0;
+            if(p == Page::kComp)
+                items_[pi][n++] = {Action::kBand, ParamId::kCount};
+            for(int order = 0; order < 32; ++order)
+                for(int i = 0; i < core::kNumParams && n < kMaxItems; ++i)
+                {
+                    const core::ParamDef& d = core::Def(i);
+                    ParamId               block;
+                    if(d.page != p || d.order != order || p == Page::kHome || p == Page::kNone)
+                        continue;
+                    if(BlockParam(p, block) && block == d.id)
+                        continue;
+                    if((d.flags & core::flag::kBand) && (core::Def(i - 1).flags & core::flag::kBand)
+                       && core::Def(i - 1).order == d.order)
+                        continue; // bands 1 and 2: shown through BAND
+                    items_[pi][n++] = {Action::kParam, d.id};
+                }
+            if(p == Page::kSystem)
+            {
+                items_[pi][n++] = {Action::kUpdate, ParamId::kCount};
+                items_[pi][n++] = {Action::kInitAll, ParamId::kCount};
+                items_[pi][n++] = {Action::kVersion, ParamId::kCount};
+            }
+            count_[pi] = n;
+            item_[pi]  = 0;
+        }
+    }
+
+    Page Step(Page from, int steps) const
+    {
+        int at = 0;
+        for(int i = 0; i < kRingSize; ++i)
+            if(kRing[i] == from)
+                at = i;
+        const int dir = steps > 0 ? 1 : -1;
+        for(int k = 0; k < (steps > 0 ? steps : -steps); ++k)
+            do
+                at = (at + dir + kRingSize) % kRingSize;
+            while(!Enabled(kRing[at]));
+        return kRing[at];
+    }
+
+    void GoTo(Page p)
+    {
+        confirm_ = 0;
+        store_.Edit(ParamId::kUiPage, Index(p));
+    }
+    void SetItem(Page p, int i)
+    {
+        item_[Index(p)] = i;
+        confirm_        = 0;
+    }
+
+    // The ids an edit of `first` touches: the selected band, or all three.
+    template <typename F>
+    void ForBands(ParamId first, F f)
+    {
+        if(!(core::Def(first).flags & core::flag::kBand))
+            f(first);
+        else if(band_ == kBandAll)
+            for(int b = 0; b < core::kNumBands; ++b)
+                f(core::BandId(first, b));
+        else
+            f(core::BandId(first, band_));
+    }
+
+    void Turn(int steps, uint32_t now)
+    {
+        const Item it = CurrentItem();
+        switch(it.action)
+        {
+            case Action::kBand: band_ = ((band_ + steps) % 4 + 4) % 4; break;
+            case Action::kParam:
+            {
+                const core::ParamDef& d    = core::Def(it.id);
+                int                   s    = steps;
+                const int             span = d.max - d.min;
+                if(d.curve != core::Curve::kEnum && (steps >= kFastTurn || steps <= -kFastTurn) && span > 48)
+                    s *= span / 48; // acceleration: a fast turn crosses the range in ~48 detents
+                if(d.curve == core::Curve::kEnum && band_ == kBandAll && (d.flags & core::flag::kBand))
+                {
+                    // ALL sets every band to the shown band's next value
+                    const int32_t n = d.max - d.min + 1;
+                    const int32_t v = ((store_.Get(core::BandId(it.id, 1)) - d.min + s) % n + n) % n + d.min;
+                    ForBands(it.id, [&](ParamId id) { store_.Edit(id, v); });
+                }
+                else
+                    ForBands(it.id, [&](ParamId id) { store_.Step(id, s); });
+                break;
+            }
+            case Action::kUpdate:
+            case Action::kInitAll:
+                confirm_ += steps;
+                confirm_ = confirm_ < 0 ? 0 : confirm_ > 3 ? 3 : confirm_;
+                if(confirm_ == 3)
+                {
+                    confirm_ = 0;
+                    if(it.action == Action::kInitAll)
+                    {
+                        host_.InitAll();
+                        Notice("ALL AT DEFAULTS", now);
+                    }
+                    else
+                        host_.EnterBootloader();
+                }
+                break;
+            case Action::kVersion: break;
+        }
+    }
+
+    void ResetItem()
+    {
+        const Item it = CurrentItem();
+        if(it.action == Action::kParam)
+            ForBands(it.id, [&](ParamId id) { store_.Edit(id, core::Def(id).def); });
+        else if(it.action == Action::kBand)
+            band_ = 1;
+        confirm_ = 0;
+    }
+
+    // ---- drawing
+
+    // The value an item shows: for a band parameter, the selected band's (the mid band's
+    // under ALL).
+    ParamId Shown(ParamId first) const
+    {
+        if(!(core::Def(first).flags & core::flag::kBand))
+            return first;
+        return core::BandId(first, band_ == kBandAll ? 1 : band_);
+    }
+
+    static const char* BandName(int b)
+    {
+        static const char* const k[] = {"LO", "MD", "HI", "ALL"};
+        return k[b];
+    }
+
+    // "NAME VALUE UNIT" for the footer, in 4x6 capitals.
+    void ItemSummary(const Item& it, char* out, int cap) const
+    {
+        char v[kValueChars];
+        out[0] = '\0';
+        switch(it.action)
+        {
+            case Action::kBand: Join(out, cap, "BAND", BandName(band_), ""); return;
+            case Action::kUpdate: Join(out, cap, "UPDATE", "", ""); return;
+            case Action::kInitAll: Join(out, cap, "INIT ALL", "", ""); return;
+            case Action::kVersion: Join(out, cap, "VERSION", "", ""); return;
+            case Action::kParam: break;
+        }
+        const ParamId id  = Shown(it.id);
+        const int32_t raw = store_.Get(id);
+        FormatValue(id, raw, v);
+        Join(out, cap, core::Def(id).name, v, UnitText(id, raw, false));
+    }
+    static void Join(char* out, int cap, const char* a, const char* b, const char* unit)
+    {
+        int n = 0;
+        for(const char* s = a; *s && n < cap - 1; ++s)
+            out[n++] = *s;
+        if(*b && n < cap - 1)
+            out[n++] = ' ';
+        for(const char* s = b; *s && n < cap - 1; ++s)
+            out[n++] = *s;
+        for(const char* s = unit; *s && n < cap - 1; ++s)
+            out[n++] = *s;
+        out[n] = '\0';
+    }
+
+    void DrawEdit(Canvas& c, Page p, const core::Meters& m)
+    {
+        ParamId    block;
+        const bool has_block = BlockParam(p, block);
+        const bool on        = !has_block || store_.Get(block) != 0;
+        const Item it        = CurrentItem();
+        const int  n         = count_[Index(p)];
+
+        char name[24], v[kValueChars];
+        name[0] = '\0';
+        switch(it.action)
+        {
+            case Action::kParam:
+                if(core::Def(it.id).flags & core::flag::kBand)
+                    Join(name, sizeof(name), BandName(band_), core::Def(it.id).name, "");
+                else
+                    Join(name, sizeof(name), core::Def(it.id).name, "", "");
+                break;
+            case Action::kBand: Join(name, sizeof(name), "BAND", "", ""); break;
+            case Action::kUpdate: Join(name, sizeof(name), "UPDATE", "", ""); break;
+            case Action::kInitAll: Join(name, sizeof(name), "INIT ALL", "", ""); break;
+            case Action::kVersion: Join(name, sizeof(name), "VERSION", "", ""); break;
+        }
+        Header(c, PageTag(p), name, on, Beat::kNone, 0);
+
+        switch(it.action)
+        {
+            case Action::kParam:
+            {
+                const ParamId id  = Shown(it.id);
+                const int32_t raw = store_.Get(id);
+                FormatValue(id, raw, v);
+                FocusValue(c, v, UnitText(id, raw, true));
+                break;
+            }
+            case Action::kBand: FocusValue(c, BandName(band_), ""); break;
+            case Action::kVersion:
+                FocusValue(c, POLLEN_VERSION, "");
+                break;
+            case Action::kUpdate:
+            case Action::kInitAll:
+            {
+                FocusValue(c, ConfirmText(confirm_), "");
+                const char* what = it.action == Action::kUpdate ? "UPDATE" : "INIT ALL";
+                c.Text(28, 13, confirm_ == 2 ? "ONE MORE" : "3 TURNS:", kFont4x6, true, layout::kFocusRight);
+                c.Text(28, 19, what, kFont4x6, true, layout::kFocusRight);
+                break;
+            }
+        }
+
+        char next[40];
+        if(it.action == Action::kParam && band_ == kBandAll && (core::Def(it.id).flags & core::flag::kBand)
+           && core::Def(it.id).curve != core::Curve::kEnum)
+        {
+            // ALL: the footer shows the other two bands (the big value is the mid band's)
+            char lo[kValueChars], hi[kValueChars];
+            const ParamId l = core::BandId(it.id, 0), h = core::BandId(it.id, 2);
+            FormatValue(l, store_.Get(l), lo);
+            FormatValue(h, store_.Get(h), hi);
+            char a[16], b[16];
+            Join(a, sizeof(a), "LO", lo, UnitText(l, store_.Get(l), false));
+            Join(b, sizeof(b), "HI", hi, UnitText(h, store_.Get(h), false));
+            Join(next, sizeof(next), a, b, "");
+            c.Text(0, layout::kFooterY, next, kFont4x6, true, layout::kFocusRight);
+        }
+        else
+        {
+            ItemSummary(items_[Index(p)][(ItemIndex() + 1) % n], next, sizeof(next));
+            Footer(c, ItemIndex(), n, next);
+        }
+
+        Panel(c);
+        if(!on)
+            PanelOff(c);
+        else if(p == Page::kComp)
+            DrawCompPanel(c, m);
+        else if(p == Page::kSystem)
+            DrawCpuPanel(c, m);
+    }
+
+    // Per band: GR bar hanging from the top (0-12 dB), the band's character under it, a
+    // line under the band(s) being edited.
+    void DrawCompPanel(Canvas& c, const core::Meters& m) const
+    {
+        static const char* const kChar[] = {"VCA", "FET", "OPT"};
+        for(int b = 0; b < core::kNumBands; ++b)
+        {
+            const int x  = 81 + b * 16;
+            float     gr = m.band_gr_db[b];
+            gr           = gr < 0.0f ? 0.0f : gr > 12.0f ? 12.0f : gr;
+            const int n  = static_cast<int>(std::lround(gr / 12.0f * 11.0f));
+            c.Rect(x + 2, 11, x + 10, 22);
+            c.Rect(x + 2, 11, x + 10, 11 + n, true);
+            c.Text(x, 24, kChar[store_.Get(core::BandId(ParamId::kCompChar, b))], kFont4x6);
+            if(band_ == kBandAll || band_ == b)
+                c.HLine(x, x + 11, 31);
+        }
+    }
+
+    void DrawCpuPanel(Canvas& c, const core::Meters& m) const
+    {
+        char v[12], *p;
+        c.Text(82, 12, "CPU", kFont4x6);
+        p    = fmt::Fixed(v, fmt::Round(m.cpu * 100.0f), 0, false);
+        p[0] = '%';
+        p[1] = '\0';
+        c.Text(82, 19, v, kFont7x10);
+        p = fmt::Fixed(v, fmt::Round(m.cpu_peak * 100.0f), 0, false);
+        std::strcpy(p, "% PK");
+        c.Text(82, 26 + 0, v, kFont4x6);
+    }
+
+    // The loaded preset's label for HOME: factory name, or U1-U16; * once edited.
+    void PresetLabel(char* out, int cap) const
+    {
+        const int32_t slot = store_.Get(ParamId::kUiPreset);
+        out[0]             = '\0';
+        if(slot <= 0)
+            return;
+        const char* name = slot <= core::kFactoryPresets ? core::kFactory[slot - 1].name
+                                                         : core::Def(ParamId::kUiPreset).names[slot];
+        Join(out, cap, name, "", store_.Get(ParamId::kUiEdited) ? "*" : "");
+    }
+
+    void DrawHome(Canvas& c, const core::Meters& m, uint32_t now) const
+    {
+        c.Text(0, 0, "---.-", kFont6x8); // tempo: the clock tracker arrives in M5
+        c.Text(31, 1, "BPM", kFont4x6);
+        char label[12];
+        PresetLabel(label, sizeof(label));
+        c.Text(76, 1, label, kFont4x6, true, layout::kNameRight);
+        BeatPips(c, Beat::kNone, 0);
+
+        static const char* const kRows[] = {"LO", "MD", "HI", "LM"};
+        for(int i = 0; i < 4; ++i)
+        {
+            const int y  = 8 + i * 6;
+            float     gr = i < 3 ? m.band_gr_db[i] : m.limiter_gr_db;
+            gr           = gr < 0.0f ? 0.0f : gr > 12.0f ? 12.0f : gr;
+            c.Text(0, y, kRows[i], kFont4x6);
+            const int n = static_cast<int>(std::lround(gr / 12.0f * 48.0f));
+            if(n > 0)
+                c.Rect(10, y + 1, 10 + n, y + 3, true);
+            c.Set(58, y + 2);
+            char v[kValueChars];
+            fmt::Fixed(v, fmt::Round(gr * 10.0f), 1, false);
+            c.Text(62, y, v, kFont4x6, true, 78);
+        }
+        // output, L and R: -36..0 dBFS over 22 px; a clip fills to the tick and holds 1 s
+        const bool clip = static_cast<int32_t>(clip_until_ - now) > 0;
+        for(int ch = 0; ch < 2; ++ch)
+        {
+            const int   x  = 79 + ch * 5;
+            const float pk = m.out_peak[ch];
+            int         n  = 0;
+            if(clip)
+                n = 22;
+            else if(pk > 0.0f)
+            {
+                const float db = 20.0f * std::log10(pk);
+                n              = db <= -36.0f ? 0 : static_cast<int>(std::lround((db + 36.0f) / 36.0f * 21.0f));
+                n              = n > 21 ? 21 : n;
+            }
+            if(n > 0)
+                c.Rect(x, 32 - n, x + 3, 31, true);
+        }
+        c.HLine(78, 88, 9, 2);
+        DrawStatusBox(c, 92, 8, false);
+    }
+
+    void DrawHomeBig(Canvas& c) const
+    {
+        c.Text(0, 0, "---", kFont11x18);
+        c.Text(34, 2, ".-", kFont6x8);
+        c.Text(34, 11, "BPM", kFont4x6);
+        BeatPips(c, Beat::kNone, 0);
+        DrawStatusBox(c, 60, 8, true);
+    }
+
+    // The right box: BYP when bypassed, else the glitch (M6), idle for now.
+    void DrawStatusBox(Canvas& c, int x0, int y0, bool big) const
+    {
+        if(store_.Get(ParamId::kBypass))
+        {
+            c.Rect(x0, y0, 127, 31, true);
+            if(big)
+                c.Text(x0 + 3, y0 + 2, "BYP", kFont11x18, false);
+            else
+                c.Text(x0 + 6, y0 + 7, "BYP", kFont6x8, false);
+        }
+        else
+        {
+            c.Rect(x0, y0, 127, 31);
+            c.Text((x0 + 127) / 2 - 5, y0 + 8, "--", kFont6x8);
+        }
+    }
+
+    core::ParamStore& store_;
+    UiHost&           host_;
+    Item              items_[core::kNumPages][kMaxItems];
+    int               count_[core::kNumPages] = {};
+    int               item_[core::kNumPages]  = {};
+    int               band_                   = 1;
+    int               confirm_                = 0;
+    char              notice_[24]             = {};
+    uint32_t          notice_until_           = 0;
+    uint32_t          last_clips_             = 0;
+    uint32_t          clip_until_             = 0;
+};
+
+} // namespace pollen::ui

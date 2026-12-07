@@ -118,3 +118,49 @@ pollen::EngineParams StrictCheckCore(uint32_t now_ms)
     storage.LoadPreset(0, set);
     return ToEngine(set, KnobInputs{});
 }
+
+#include "core/meters.h"
+#include "core/scope_ring.h"
+#include "ui/ui.h"
+
+namespace
+{
+struct StrictHost final : pollen::ui::UiHost
+{
+    int  n = 0;
+    void InitAll() override { ++n; }
+    void EnterBootloader() override { ++n; }
+};
+} // namespace
+
+const uint8_t* StrictCheckUi(uint32_t now, bool l, bool r, int ls, int rs, const pollen::EngineMeters& em,
+                             const float* mono)
+{
+    using namespace pollen;
+    static core::ParamStore                store;
+    static StrictHost                      host;
+    static ui::Ui                          u(store, host);
+    static ui::InputModel                  input;
+    static ui::Canvas                      canvas;
+    static core::Seqlock<core::Meters>     meters;
+    static core::MeterPublisher            pub;
+    static core::ScopeRing<4096>           ring;
+    static float                           fft[512];
+    pub.Init(0.001f);
+    pub.Block(em, 0.5f, meters);
+    ring.Push(mono, 48);
+    ring.Pop(fft, 512);
+    ui::Event ev[ui::InputModel::kMaxEvents];
+    ui::RawInput raw;
+    raw.left_down   = l;
+    raw.right_down  = r;
+    raw.left_steps  = ls;
+    raw.right_steps = rs;
+    const int n     = input.Poll(now, raw, ev);
+    for(int i = 0; i < n; ++i)
+        u.Input(ev[i], now);
+    core::Meters m;
+    meters.Read(m);
+    u.Draw(canvas, m, now);
+    return canvas.Data();
+}

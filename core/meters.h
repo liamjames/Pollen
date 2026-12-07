@@ -1,0 +1,105 @@
+// Pollen core: what the audio callback shows the main loop. Platform-free.
+//
+// Meters: a small struct behind a sequence counter (a seqlock). The writer (the
+// callback, once a block) makes the counter odd, writes, makes it even; the reader
+// (the main loop, once a frame) copies and retries if the counter moved or was odd. The
+// writer never waits, and the reader never sees a half-written struct. On the module
+// the writer is an interrupt that can pre-empt the reader, never the other way round.
+//
+// The screen reads at most 30 times a second, the callback writes 1000 times, so peaks
+// are published with meter ballistics (instant rise, a 20 dB/s fall): a peak between two
+// frames still shows, at most ~0.7 dB down. Clips are counted, never missed.
+#pragma once
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include "dsp/engine.h"
+
+namespace pollen::core
+{
+struct Meters
+{
+    float    in_peak[2]    = {};  // linear, before TRIM
+    float    out_peak[2]   = {};  // linear
+    float    band_gr_db[3] = {};  // LO, MD, HI
+    float    limiter_gr_db = 0.0f;
+    float    cpu           = 0.0f; // this block's share of the block time
+    float    cpu_peak      = 0.0f; // the most since the last ResetCpuPeak
+    uint32_t blocks        = 0;    // blocks processed
+    uint32_t clips         = 0;    // blocks with a sample at or over full scale, in or out
+};
+
+template <typename T>
+class Seqlock
+{
+  public:
+    Seqlock() {}
+
+    void Write(const T& v)
+    {
+        const uint32_t s = seq_.load(std::memory_order_relaxed);
+        seq_.store(s + 1, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+        std::memcpy(&data_, &v, sizeof(T));
+        std::atomic_thread_fence(std::memory_order_release);
+        seq_.store(s + 2, std::memory_order_relaxed);
+    }
+
+    // False if a write kept getting in the way (try again next frame).
+    bool Read(T& out, int tries = 8) const
+    {
+        for(int i = 0; i < tries; ++i)
+        {
+            const uint32_t a = seq_.load(std::memory_order_acquire);
+            if(a & 1u)
+                continue;
+            std::memcpy(&out, &data_, sizeof(T));
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if(seq_.load(std::memory_order_relaxed) == a)
+                return true;
+        }
+        return false;
+    }
+
+  private:
+    std::atomic<uint32_t> seq_{0};
+    T                     data_{};
+};
+
+// Callback side: folds each block's figures into the published Meters.
+class MeterPublisher
+{
+  public:
+    static constexpr float kFallDbPerSec = 20.0f;
+
+    MeterPublisher() {}
+
+    void Init(float block_seconds) { fall_ = std::pow(10.0f, -kFallDbPerSec * block_seconds / 20.0f); }
+
+    void Block(const EngineMeters& e, float cpu, Seqlock<Meters>& out)
+    {
+        bool clip = false;
+        for(int c = 0; c < 2; ++c)
+        {
+            m_.in_peak[c]  = std::fmax(e.in_peak[c], m_.in_peak[c] * fall_);
+            m_.out_peak[c] = std::fmax(e.out_peak[c], m_.out_peak[c] * fall_);
+            clip           = clip || e.in_peak[c] >= 1.0f || e.out_peak[c] >= 1.0f;
+        }
+        for(int b = 0; b < 3; ++b)
+            m_.band_gr_db[b] = e.band_gr_db[b];
+        m_.limiter_gr_db = e.limiter_gr_db;
+        m_.cpu           = cpu;
+        m_.cpu_peak      = std::fmax(m_.cpu_peak, cpu);
+        m_.blocks += 1;
+        m_.clips += clip ? 1u : 0u;
+        out.Write(m_);
+    }
+    void ResetCpuPeak() { m_.cpu_peak = 0.0f; }
+
+  private:
+    Meters m_;
+    float  fall_ = 1.0f;
+};
+
+} // namespace pollen::core

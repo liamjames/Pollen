@@ -5,6 +5,7 @@
 #   make strict                  compile the DSP headers with the firmware's warning set
 #   make arm-check               the same with arm-none-eabi-g++ for the Cortex-M7 (toolchain on PATH)
 #   make render                  build/host/render: WAV in -> Pollen -> WAV out (render --list for presets)
+#   make screens                 every page drawn by the real ui/ code -> build/screens/*.png
 #   make renders                 the listening corpus (tools/make_corpus.py) through every preset -> build/renders
 #   make cpu-host                time each block on this computer (a sanity check, not the module)
 #   make cpu-emu                 count instructions per block on a Cortex-M7 in Unicorn (pip install unicorn)
@@ -16,15 +17,15 @@ CXX       ?= c++
 BUILD     := build/host
 WARN      := -Wall -Wextra -Wpedantic -Werror
 SANITIZE  ?= -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-HOST_FLAGS = -std=c++17 -O2 -g $(WARN) -I. $(SANITIZE)
+HOST_FLAGS = -std=c++17 -O2 -g $(WARN) -I. $(SANITIZE) -pthread
 STRICT_FLAGS = -std=c++17 -O2 $(WARN) -Wdouble-promotion -Wfloat-conversion -Wshadow \
                -fno-exceptions -fno-rtti -I.
 
 TEST_SRC  := $(wildcard host/tests/*.cpp)
 TEST_SRC  := $(filter-out host/tests/strict_check.cpp,$(TEST_SRC))
-HEADERS   := $(wildcard dsp/*.h dsp/*/*.h core/*.h host/tests/*.h host/*.h)
+HEADERS   := $(wildcard dsp/*.h dsp/*/*.h core/*.h ui/*.h host/tests/*.h host/*.h)
 
-.PHONY: host-test strict arm-check render renders cpu-host cpu-emu clean
+.PHONY: host-test strict arm-check render renders screens cpu-host cpu-emu clean
 
 host-test: $(BUILD)/tests strict
 	$(BUILD)/tests
@@ -65,6 +66,14 @@ renders: $(BUILD)/render
 	@mkdir -p build/renders
 	@for f in $(CORPUS)/*.wav; do b=$$(basename $$f .wav); \
 	  for p in $(PRESETS); do $(BUILD)/render $$f build/renders/$$b-$$p.wav --preset $$p --pcm24 || exit 1; done; done
+
+screens: $(BUILD)/screens
+	@mkdir -p build/screens
+	$(BUILD)/screens build/screens
+
+$(BUILD)/screens: host/screens.cpp $(HEADERS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(TOOL_FLAGS) -o $@ host/screens.cpp -lm
 
 cpu-host: $(BUILD)/cpu_host
 	$(BUILD)/cpu_host

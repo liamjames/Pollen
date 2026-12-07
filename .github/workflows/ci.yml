@@ -86,3 +86,24 @@ jobs:
             grep -v '^arm-none-eabi\|^python3\|^  -mcpu' cpu.log || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  screens:
+    name: Screens
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Draw every page with the real ui/ code
+        run: make screens
+
+      - name: Compare with the mock-ups that share their data
+        run: |
+          pip install --quiet pillow
+          python3 tools/compare_screens.py build/screens docs/ux comp comp-char comp-all sat-off
+
+      - name: Upload the screens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: build/screens/*.png
