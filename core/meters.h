@@ -26,12 +26,15 @@ struct Meters
     float    out_peak[2]   = {};  // linear
     float    band_gr_db[3] = {};  // LO, MD, HI
     float    limiter_gr_db = 0.0f;
+    float    limiter_gr_hold = 0.0f; // the same, rising at once and falling kGrFallDbPerSec (LIMIT's history)
     float    cpu           = 0.0f; // this block's share of the block time
     float    cpu_peak      = 0.0f; // the most since the last ResetCpuPeak
     uint32_t blocks        = 0;    // blocks processed
     uint32_t clips         = 0;    // blocks with a sample at or over full scale, in or out
     uint32_t in_clips      = 0;    // blocks with an input sample at full scale (the converter's)
     uint32_t out_clips     = 0;    // blocks with an output sample at or over full scale
+    uint32_t hot_blocks    = 0;    // blocks over kCpuHot of the block time (the overload response)
+    uint32_t warm_blocks   = 0;    // blocks over kCpuWarm
     float    knob[kKnobs]  = {0.0f, 0.0f, 0.0f, 0.0f, 0.5f}; // positions 0..1, core::kKnobSlots order (K1 K6 K7 K8, mini L at its centre)
 };
 
@@ -76,11 +79,17 @@ class Seqlock
 class MeterPublisher
 {
   public:
-    static constexpr float kFallDbPerSec = 20.0f;
+    static constexpr float kFallDbPerSec   = 20.0f;
+    static constexpr float kGrFallDbPerSec = 20.0f;
+    static constexpr float kCpuHot = 0.85f, kCpuWarm = 0.75f; // core/overload.h
 
     MeterPublisher() {}
 
-    void Init(float block_seconds) { fall_ = std::pow(10.0f, -kFallDbPerSec * block_seconds / 20.0f); }
+    void Init(float block_seconds)
+    {
+        fall_    = std::pow(10.0f, -kFallDbPerSec * block_seconds / 20.0f);
+        gr_fall_ = kGrFallDbPerSec * block_seconds;
+    }
 
     void Block(const EngineMeters& e, float cpu, Seqlock<Meters>& out)
     {
@@ -96,13 +105,16 @@ class MeterPublisher
         const bool clip = in_clip || out_clip;
         for(int b = 0; b < 3; ++b)
             m_.band_gr_db[b] = e.band_gr_db[b];
-        m_.limiter_gr_db = e.limiter_gr_db;
+        m_.limiter_gr_db   = e.limiter_gr_db;
+        m_.limiter_gr_hold = std::fmax(e.limiter_gr_db, m_.limiter_gr_hold - gr_fall_);
         m_.cpu           = cpu;
         m_.cpu_peak      = std::fmax(m_.cpu_peak, cpu);
         m_.blocks += 1;
         m_.clips += clip ? 1u : 0u;
         m_.in_clips += in_clip ? 1u : 0u;
         m_.out_clips += out_clip ? 1u : 0u;
+        m_.hot_blocks += cpu > kCpuHot ? 1u : 0u;
+        m_.warm_blocks += cpu > kCpuWarm ? 1u : 0u;
         out.Write(m_);
     }
     void ResetCpuPeak() { m_.cpu_peak = 0.0f; }
@@ -115,7 +127,7 @@ class MeterPublisher
 
   private:
     Meters m_;
-    float  fall_ = 1.0f;
+    float  fall_ = 1.0f, gr_fall_ = 0.0f;
 };
 
 } // namespace pollen::core

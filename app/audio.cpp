@@ -41,6 +41,18 @@ namespace
 
     bool Moved(float a, float b) { return std::fabs(a - b) >= kKnobStep; }
 
+    uint8_t level_applied = 0; // the overload level the engine last saw
+
+    // The settings, less what the overload response has turned off.
+    void Apply()
+    {
+        level_applied = overload_level;
+        auto e        = core::ToEngine(live, knobs_applied);
+        if(level_applied >= core::OverloadGuard::kTruePeakOff)
+            e.limiter.true_peak = dsp::TruePeak::kOff;
+        engine.Set(e);
+    }
+
     // Rebuild the engine's settings if the store or a knob moved.
     void Follow(bool commanded)
     {
@@ -51,13 +63,13 @@ namespace
         const bool knob = Moved(k.trim, knobs_applied.trim) || Moved(k.comp, knobs_applied.comp) || Moved(k.sat, knobs_applied.sat)
                           || Moved(k.limit, knobs_applied.limit) || Moved(k.tilt, knobs_applied.tilt);
         const uint32_t edits = store.Edits();
-        if(!knob && !commanded && edits == edits_seen)
+        if(!knob && !commanded && edits == edits_seen && overload_level == level_applied)
             return;
         if(knob)
             knobs_applied = k;
         edits_seen = edits;
         store.Snapshot(live);
-        engine.Set(core::ToEngine(live, knobs_applied));
+        Apply();
     }
 
     void Callback(daisy::AudioHandle::InputBuffer in, daisy::AudioHandle::OutputBuffer out, size_t size)
@@ -105,7 +117,7 @@ void StartAudio()
     knobs_applied = ReadKnobs();
     edits_seen    = store.Edits();
     store.Snapshot(live);
-    engine.Set(core::ToEngine(live, knobs_applied));
+    Apply();
     engine.Snap();
     hw.StartAudio(Callback);
 }

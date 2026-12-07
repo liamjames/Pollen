@@ -219,6 +219,7 @@ class Ui
     void Draw(Canvas& c, const core::Meters& m, uint32_t now)
     {
         c.Clear();
+        TrackLimiter(m, now);
         if(m.in_clips != last_in_clips_)
         {
             last_in_clips_ = m.in_clips;
@@ -733,6 +734,10 @@ class Ui
             DrawCompPanel(c, m);
         else if(p == Page::kSystem)
             DrawCpuPanel(c, m);
+        else if(p == Page::kSat)
+            DrawSatPanel(c, m);
+        else if(p == Page::kLimit)
+            DrawLimitPanel(c);
         else if(p == Page::kPresets)
             DrawPresetPanel(c);
     }
@@ -796,6 +801,58 @@ class Ui
             if(band_ == kBandAll || band_ == b)
                 c.HLine(x, x + 11, 31);
         }
+    }
+
+    // SAT: the TYPE's curve at the DRIVE playing now (BASE plus K7), input -1..1 across,
+    // output -1..1 up (dsp::sat::StaticCurve); the axes dotted.
+    void DrawSatPanel(Canvas& c, const core::Meters& m) const
+    {
+        constexpr int x0 = 82, x1 = 126, y0 = 10, y1 = 31;
+        const int32_t drive = core::KnobRaw(ParamId::kSatDrive, store_.Get(ParamId::kSatDrive), m.knob[2]);
+        const float   db    = core::ToPhysical(ParamId::kSatDrive, drive);
+        const auto    type  = static_cast<dsp::SatType>(store_.Get(ParamId::kSatType));
+        c.HLine(x0, x1, (y0 + y1) / 2, 3);
+        c.VLine((x0 + x1) / 2, y0, y1, 3);
+        int px = 0, py = 0;
+        for(int x = x0; x <= x1; ++x)
+        {
+            const float v = static_cast<float>(x - x0) / static_cast<float>(x1 - x0) * 2.0f - 1.0f;
+            float       o = dsp::sat::StaticCurve(type, v, db);
+            o             = o < -1.0f ? -1.0f : o > 1.0f ? 1.0f : o;
+            const int y   = static_cast<int>(std::lround((y0 + y1) / 2.0f - o * static_cast<float>(y1 - y0) / 2.0f));
+            if(x > x0)
+                c.Line(px, py, x, y);
+            px = x;
+            py = y;
+        }
+    }
+
+    // LIMIT: gain reduction over the last ~5 s, newest at the right, hanging from the
+    // top: 0-12 dB over 20 rows, as the COMP bars.
+    void DrawLimitPanel(Canvas& c) const
+    {
+        for(int i = 0; i < kLimHist; ++i)
+        {
+            float     gr = lim_hist_[(lim_head_ + 1 + i) % kLimHist];
+            gr           = gr < 0.0f ? 0.0f : gr > 12.0f ? 12.0f : gr;
+            const int n  = static_cast<int>(std::lround(gr / 12.0f * 19.0f));
+            c.VLine(80 + i, 12, 12 + n);
+        }
+    }
+    // Every frame, on every page: LIMIT's history goes on while the page isn't shown.
+    // Each column holds the most GR of its kLimColMs.
+    void TrackLimiter(const core::Meters& m, uint32_t now)
+    {
+        // A fixed cadence (frames of 33 ms don't divide 104), with a restart after a stall
+        if(static_cast<int32_t>(now - lim_col_start_) >= static_cast<int32_t>(kLimHist * kLimColMs))
+            lim_col_start_ = now - kLimColMs;
+        while(static_cast<int32_t>(now - lim_col_start_) >= static_cast<int32_t>(kLimColMs))
+        {
+            lim_head_            = (lim_head_ + 1) % kLimHist;
+            lim_hist_[lim_head_] = 0.0f;
+            lim_col_start_ += kLimColMs;
+        }
+        lim_hist_[lim_head_] = std::fmax(lim_hist_[lim_head_], m.limiter_gr_hold);
     }
 
     void DrawCpuPanel(Canvas& c, const core::Meters& m) const
@@ -929,6 +986,11 @@ class Ui
     uint32_t          out_clip_until_         = 0;
     KnobWatch<core::Meters::kKnobs> watch_;
     core::ParamSet    plot_set_;
+    static constexpr int      kLimHist  = 48;  // columns x 80-127
+    static constexpr uint32_t kLimColMs = 104; // 48 columns: 5 s
+    float             lim_hist_[kLimHist] = {};
+    int               lim_head_           = 0;
+    uint32_t          lim_col_start_      = 0;
     int               touch_knob_             = 0;
     uint32_t          touch_until_            = 0;
 };

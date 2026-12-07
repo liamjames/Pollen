@@ -225,8 +225,8 @@ The order follows a set, roughly: watch, glitch, then shape the sound, then setu
 | CLOCK | CLK | Tempo, jitter, pulses | PPQN, BAR LEN, CLK OUT (DIV), CLK OUT DELAY, TAP/INT BPM |
 | EQ | EQ | (whole-screen plot: spectrum, target, response, handles, band splits) | HPF, HPF SLOPE, LOW GAIN, LOW FREQ, BELL GAIN, BELL FREQ, BELL Q, HIGH GAIN, HIGH FREQ |
 | COMP | CMP | GR and character per band, edited band underlined | BAND (LO/MD/HI/ALL), then for that band: CHARACTER (VCA/FET/OPTO), THRESHOLD, RATIO, KNEE, ATTACK, RELEASE, MAKEUP, SOLO, MUTE; then XOVER LO, XOVER HI, STEREO, SC HPF |
-| SAT | SAT | Transfer curve | TYPE, DRIVE base, MIX, OUTPUT |
-| LIMIT | LIM | GR history (~5 s) | CEILING, LIMIT base, LOOKAHEAD, RELEASE, TRUE PEAK |
+| SAT | SAT | Transfer curve: the TYPE's curve at the DRIVE playing now (BASE plus K7), input across, output up | TYPE, DRIVE base, MIX, OUTPUT |
+| LIMIT | LIM | GR history (5 s, newest at the right, 0-12 dB as COMP's bars; short peaks held so none fall between frames) | CEILING, LIMIT base, LOOKAHEAD, RELEASE, TRUE PEAK |
 | CV | CV | Six output bars | OUT 1-6: SOURCE, POLARITY, OFFSET (18), then CLOCK L, CLOCK R |
 | KNOBS | KNB | Knob positions | CV BASE for K1-K8, KNOB POP |
 | MIDI | MID | Last message received | CHANNEL, LEARN, CLEAR LEARN (3 turns), PROG CHANGE, CLOCK SOURCE (M7; see below) |
@@ -235,6 +235,13 @@ The order follows a set, roughly: watch, glitch, then shape the sound, then setu
 
 ![SAT](ux/sat.png)
 ![LIMIT](ux/limit.png)
+
+As built in M3 (TAPE, TRANSFORMER and TUBE at 12 dB; LIMIT's history):
+
+![SAT TAPE](ux/sat-tape.png)
+![SAT TRANSFORMER](ux/sat-xfmr.png)
+![SAT TUBE](ux/sat-tube.png)
+![LIMIT history](ux/limit-hist.png)
 ![GLITCH](ux/glitch.png)
 ![CLOCK](ux/clock.png)
 ![CV](ux/cvout.png)

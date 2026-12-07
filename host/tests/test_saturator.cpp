@@ -316,3 +316,52 @@ TEST(saturator_past_24_db_is_gain_into_a_ceiling)
     METRIC("drive past 24 dB: small-signal gain within %.2f dB of DRIVE - 24; output peak at most %+.1f dBFS (bound %+.0f)",
            worst_gain, worst_peak, ceiling);
 }
+
+TEST(saturator_static_curve_is_what_the_panel_should_draw)
+{
+    // Small signals at unity up to 24 dB, a ceiling of K / g24 past it; TAPE odd, the others
+    // asymmetric.
+    for(int t = 0; t < kNumSatTypes; ++t)
+        for(float db : {0.0f, 12.0f, 24.0f})
+        {
+            const float slope = sat::StaticCurve(SatType(t), 1e-4f, db) / 1e-4f;
+            CHECK(std::fabs(slope - 1.0f) < 1e-3f);
+        }
+    const float odd  = sat::StaticCurve(SatType::kTape, 0.8f, 12.0f) + sat::StaticCurve(SatType::kTape, -0.8f, 12.0f);
+    const float even = sat::StaticCurve(SatType::kTransformer, 0.8f, 12.0f)
+                       + sat::StaticCurve(SatType::kTransformer, -0.8f, 12.0f);
+    CHECK(std::fabs(odd) < 1e-6f && std::fabs(even) > 0.05f);
+
+    // Never past the ceiling K / g (K / g24 beyond 24 dB)
+    for(int t = 0; t < kNumSatTypes; ++t)
+        for(float db : {0.0f, 12.0f, 24.0f, 48.0f})
+            for(float x : {-1.0f, -0.5f, 0.5f, 1.0f})
+            {
+                const float lv = DbToGain(std::min(db, 24.0f));
+                CHECK(std::fabs(sat::StaticCurve(SatType(t), x, db)) <= sat::kHeadroom / lv * 1.5f);
+            }
+
+    // Against the running saturator: TAPE, a 25 Hz sine at gentle drive, where the filters
+    // after the curve (head bump +2 dB at 70 Hz) barely shape the peaks. At heavy drive
+    // they lift the square-ish wave's harmonics, so the running peaks exceed the curve's
+    // (by up to 1.6 dB at 24 dB): the panel shows the curve itself.
+    double worst = 0.0;
+    for(float db : {0.0f, 6.0f, 12.0f})
+        for(double amp : {0.25, 0.5})
+        {
+            Saturator s = Make(SatType::kTape, db);
+            auto      l = measure::Sine(25.0, amp, 48000), r = l;
+            Run(s, l, r);
+            float hi = 0.0f, lo = 0.0f;
+            for(size_t i = 24000; i < l.size(); ++i)
+            {
+                hi = std::max(hi, l[i]);
+                lo = std::min(lo, l[i]);
+            }
+            const float a = static_cast<float>(amp);
+            worst = std::max(worst, std::fabs(Db(hi / sat::StaticCurve(SatType::kTape, a, db))));
+            worst = std::max(worst, std::fabs(Db(lo / sat::StaticCurve(SatType::kTape, -a, db))));
+        }
+    METRIC("SAT panel: TAPE's static curve vs the running saturator at 25 Hz (0-12 dB, 0.25-0.5 peak): worst %.2f dB", worst);
+    CHECK(worst < 0.5);
+}

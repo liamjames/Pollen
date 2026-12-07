@@ -22,6 +22,7 @@ kali::Kali                  hw;
 core::ParamStore            store;
 core::CommandQueue<4>       commands;
 core::Seqlock<core::Meters> meters;
+volatile uint8_t            overload_level = 0;
 
 namespace
 {
@@ -319,7 +320,8 @@ int main()
     if(boot.notice != nullptr)
         ui.Notice(boot.notice, System::GetNow());
 
-    uint32_t     last_frame = System::GetNow() - kFrameMs;
+    uint32_t           last_frame = System::GetNow() - kFrameMs;
+    core::OverloadGuard overload;
     core::Meters m;
     for(;;)
     {
@@ -340,6 +342,9 @@ int main()
             last_frame = now;
             meters.Read(m); // on a miss, last frame's figures
             ui.Knobs(m.knob, now); // the touch view, KNOB POP
+            if(const char* step = overload.Update(now, m.hot_blocks, m.warm_blocks, store.Get(ParamId::kTruePeak)))
+                ui.Notice(step, now);
+            overload_level = overload.Get();
             ui.Draw(canvas, m, now);
             ShowFrame(canvas);
             const int32_t b = store.Get(ParamId::kBrightness);

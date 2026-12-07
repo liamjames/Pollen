@@ -12,6 +12,7 @@
 #include <cstdint>
 #include "core/commands.h"
 #include "core/meters.h"
+#include "core/overload.h"
 #include "core/params.h"
 #include "kali/kali.h"
 #include "ui/canvas.h"
@@ -22,6 +23,8 @@ extern kali::Kali                  hw;
 extern core::ParamStore            store;
 extern core::CommandQueue<4>       commands;
 extern core::Seqlock<core::Meters> meters;
+// The overload response's level (core/overload.h), set by the main loop, read by the callback.
+extern volatile uint8_t overload_level;
 
 // audio.cpp: starts the callback. The output is silent until the first block, then fades
 // in over kFadeInMs (ARCHITECTURE.md, Power-up): the store must hold the boot state first.

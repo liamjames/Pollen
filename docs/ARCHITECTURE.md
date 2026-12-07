@@ -114,6 +114,8 @@ The callback measures itself every block. If its peak passes 85% of the block fo
 
 A notice says what happened: `CPU: TRUE PEAK OFF`. Audio is never what gets cut.
 
+As built (M3, `core/overload.h`): the callback counts its blocks over 85% and over 75% (`Meters::hot_blocks`, `warm_blocks`); the main loop steps when every frame for over 100 ms had a block over 85%. A step overrides what the engine gets for the session (the stored setting is untouched) and is undone when the player sets that setting again. A step that would turn off nothing (TRUE PEAK already OFF) isn't taken. M3 has only step 2; steps 1 and 3 join with the scope and per-band saturation.
+
 ## Data flow between contexts
 
 ```

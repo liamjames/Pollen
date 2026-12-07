@@ -8,6 +8,7 @@
 // is not drawn at all (nor anything after it). Text() adds a right edge (UX.md: every
 // text region has one), and InvText() the 1 px lit margin inverse text needs.
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include "ui/fonts.h"
@@ -61,6 +62,18 @@ class Canvas
     {
         for(int y = y0; y <= y1; y += step)
             Set(x, y, on);
+    }
+
+    // A straight line, both ends included (the mock-ups' line, with C rounding).
+    void Line(int x0, int y0, int x1, int y1, bool on = true)
+    {
+        const int dx = x1 - x0, dy = y1 - y0;
+        int       n  = dx < 0 ? -dx : dx;
+        n            = (dy < 0 ? -dy : dy) > n ? (dy < 0 ? -dy : dy) : n;
+        n            = n < 1 ? 1 : n;
+        for(int i = 0; i <= n; ++i)
+            Set(static_cast<int>(std::lround(x0 + static_cast<double>(dx) * i / n)),
+                static_cast<int>(std::lround(y0 + static_cast<double>(dy) * i / n)), on);
     }
 
     static int Width(const char* s, const Font& f) { return static_cast<int>(std::strlen(s)) * f.width; }

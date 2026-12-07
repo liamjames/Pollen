@@ -5,6 +5,7 @@
 // Each screen is reached the way a player would get there: input events into ui::Ui,
 // with illustrative meter values. Writes one PNG per screen (5x, the OLED's look, as the
 // mock-ups in docs/ux) and all.png with every screen and its caption.
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -125,6 +126,17 @@ class Rig
         while(ui_.Band() != b)
             Do(Ev::kTurnRight, 1);
     }
+    // 48 columns of LIMIT's history (5 s), as the mock-up draws them.
+    void LimiterHistory()
+    {
+        for(int i = 0; i < 48; ++i)
+        {
+            const double sn         = std::sin(i * 0.55);
+            meters_.limiter_gr_hold = static_cast<float>(1.2 + 3.0 * std::pow(sn, 8) + (i % 12 == 3 || i % 12 == 4 ? 2.5 : 0.0));
+            ui::Canvas c;
+            ui_.Draw(c, meters_, now_ += 104);
+        }
+    }
     void Knobs() { ui_.Knobs(meters_.knob, now_ += 33); }
     void Shot(const char* name, const char* caption)
     {
@@ -213,13 +225,20 @@ int main(int argc, char** argv)
     r.Item(ui::Action::kParam, P::kSatDrive);
     r.Do(Ev::kTurnRight, 3); // a fast turn: accelerated, 3 detents x 10 steps (0..48 dB)
     r.Turn(90);               // then slowly, to 12 dB
+    r.Shot("sat-tape", "SAT: TAPE at 12 dB, its curve in the panel");
+    r.store_.Set(P::kSatType, 1);
+    r.Shot("sat-xfmr", "SAT: TRANSFORMER at 12 dB (asymmetric: even harmonics)");
+    r.store_.Set(P::kSatType, 2);
+    r.Shot("sat-tube", "SAT: TUBE at 12 dB");
+    r.store_.Set(P::kSatType, 0);
     r.Do(Ev::kClickLeft);
     r.Shot("sat-off", "SAT switched off: tag outlined, OFF in the panel");
     r.Do(Ev::kClickLeft);
 
     r.Page(core::Page::kLimit);
     r.Item(ui::Action::kParam, P::kCeiling);
-    r.Shot("limit", "LIMIT: ceiling");
+    r.LimiterHistory();
+    r.Shot("limit-hist", "LIMIT: ceiling; the last 5 s of gain reduction in the panel");
 
     r.Page(core::Page::kPresets);
     r.Item(ui::Action::kSlot);

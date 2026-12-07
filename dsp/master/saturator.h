@@ -89,6 +89,25 @@ namespace sat
         return q * std::sqrt(q);
     }
 
+    // Type t's curve at drive_db for a slowly moving input x, as the SAT page's panel
+    // draws it: the same normalisation as the running curve (small signals at unity up
+    // to kLevelledDb). TRANSFORMER shows its low branch (which carries DC), TUBE its
+    // resting bias. Not used by the audio path.
+    inline float StaticCurve(SatType t, float x, float drive_db)
+    {
+        const float K  = kHeadroom;
+        const float g  = DbToGain(drive_db);
+        const float lv = DbToGain(drive_db < kLevelledDb ? drive_db : kLevelledDb);
+        switch(t)
+        {
+            case SatType::kTape: return (K / lv) * S(g * x / K);
+            case SatType::kTransformer:
+                return (K / (lv * kXfLoGain)) * (S(g * kXfLoGain * x / K + kXfBias) - S(kXfBias)) * InvSlope(kXfBias);
+            case SatType::kTube:
+            default: return (K / lv) * (S(g * x / K + kTubeBias) - S(kTubeBias)) * InvSlope(kTubeBias);
+        }
+    }
+
     // First-order ADAA of S: one sqrt per sample.
     struct Adaa
     {

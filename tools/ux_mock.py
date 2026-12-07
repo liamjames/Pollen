@@ -655,6 +655,71 @@ def eq_off():
     return eq(1, "LOW GAIN", "+5.0", on=False)
 
 
+def sat_curve(t, x, drive_db):
+    """dsp::sat::StaticCurve: type t's curve for a slow input x (TRANSFORMER's low branch, TUBE at rest)."""
+    k = 4.0
+    g = 10 ** (drive_db / 20)
+    lv = 10 ** (min(drive_db, 24.0) / 20)
+
+    def S(v):
+        return v / math.sqrt(1 + v * v)
+
+    def inv_slope(b):
+        return (1 + b * b) ** 1.5
+
+    if t == "TAPE":
+        return k / lv * S(g * x / k)
+    if t == "TRANSFORMER":
+        return k / (lv * 2.0) * (S(g * 2.0 * x / k + 0.3) - S(0.3)) * inv_slope(0.3)
+    return k / lv * (S(g * x / k + 0.15) - S(0.15)) * inv_slope(0.15)
+
+
+def c_line(s, x0, y0, x1, y1):
+    """Canvas::Line: the mock's line, rounding as C does."""
+    n = max(abs(x1 - x0), abs(y1 - y0), 1)
+    for i in range(n + 1):
+        s.set(lround(x0 + (x1 - x0) * i / n), lround(y0 + (y1 - y0) * i / n))
+
+
+def sat_panel(t="TAPE"):
+    """M3's SAT page as built: DRIVE 12 dB, the TYPE's curve in the panel (input across, output up)."""
+    s = Screen()
+    header(s, "SAT", "DRIVE")
+    for xx in range(116, 121):  # no clock: the dash
+        s.set(xx, 2)
+    focus_value(s, "12", "dB")
+    footer(s, 1, 4, "MIX 100%")
+    panel(s)
+    x0, x1, y0, y1 = 82, 126, 10, 31
+    s.hline(x0, x1, (y0 + y1) // 2, step=3)
+    s.vline((x0 + x1) // 2, y0, y1, step=3)
+    prev = None
+    for x in range(x0, x1 + 1):
+        v = (x - x0) / (x1 - x0) * 2 - 1
+        o = max(-1.0, min(1.0, sat_curve(t, v, 12.0)))
+        y = lround((y0 + y1) / 2 - o * (y1 - y0) / 2)
+        if prev:
+            c_line(s, prev[0], prev[1], x, y)
+        prev = (x, y)
+    return s
+
+
+def limit_panel():
+    """M3's LIMIT page as built: the last 5 s of gain reduction, newest at the right, 0-12 dB over 20 rows."""
+    s = Screen()
+    header(s, "LIM", "CEILING")
+    for xx in range(116, 121):
+        s.set(xx, 2)
+    focus_value(s, "-0.3", "dB")
+    footer(s, 0, 6, "LIMIT 0DB")
+    panel(s)
+    for i in range(48):
+        gr = 1.2 + 3.0 * math.sin(i * 0.55) ** 8 + (2.5 if i % 12 in (3, 4) else 0)
+        n = lround(min(12, gr) / 12 * 19)
+        s.vline(80 + i, 12, 12 + n)
+    return s
+
+
 def sat_off():
     """A panel page whose block is off: tag outlined, OFF in the panel; values still editable."""
     s = Screen()
@@ -696,6 +761,10 @@ SCREENS = [
     ("home-tempo", "HOME, BIG view: tempo, grid, glitch", home_tempo),
     ("eq-off", "EQ with the block switched off", eq_off),
     ("sat-off", "SAT with the block switched off", sat_off),
+    ("sat-tape", "SAT as built in M3: TAPE's curve at 12 dB", lambda: sat_panel("TAPE")),
+    ("sat-xfmr", "SAT as built in M3: TRANSFORMER's curve at 12 dB (asymmetric)", lambda: sat_panel("TRANSFORMER")),
+    ("sat-tube", "SAT as built in M3: TUBE's curve at 12 dB", lambda: sat_panel("TUBE")),
+    ("limit-hist", "LIMIT as built in M3: 5 s of gain reduction, 0-12 dB", limit_panel),
 ]
 
 

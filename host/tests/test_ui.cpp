@@ -1,5 +1,6 @@
 // UI: canvas rules, value formatting, the input model and the page logic.
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include "core/params.h"
 #include "test.h"
@@ -529,4 +530,53 @@ TEST(ui_eq_plot_draws_what_the_eq_does)
     }
     METRIC("EQ plot: %d of %d items show a filled handle (TILT has none)", filled, u.ItemCount(core::Page::kEq));
     CHECK(filled == u.ItemCount(core::Page::kEq) - 1);
+}
+
+TEST(ui_limit_history_keeps_5_s_and_catches_short_peaks)
+{
+    // A 1 ms, 9 dB burst of gain reduction between two frames still reaches the history
+    // (the publisher's hold), and scrolls out after 5 s.
+    EngineMeters              e;
+    core::MeterPublisher      pub;
+    pub.Init(48.0f / 48000.0f);
+    core::Seqlock<core::Meters> out;
+    core::Meters                m;
+    static core::ParamStore     st;
+    st.Defaults();
+    CountingHost h;
+    ui::Ui       u(st, h);
+    while(u.CurrentPage() != core::Page::kLimit)
+        u.Input({Ev::kTurnLeft, 1}, 1000);
+    uint32_t   t = 2000;
+    ui::Canvas c;
+    auto       frame = [&](int blocks, float gr_db) {
+        for(int b = 0; b < blocks; ++b)
+        {
+            e.limiter_gr_db = b == 0 ? gr_db : 0.0f;
+            pub.Block(e, 0.5f, out);
+        }
+        out.Read(m);
+        u.Draw(c, m, t += 33);
+    };
+    for(int i = 0; i < 10; ++i)
+        frame(33, 0.0f);
+    frame(33, 9.0f); // one block of 9 dB, 32 blocks of none before the frame
+    int tallest = 0;
+    for(int x = 80; x < 128; ++x)
+    {
+        int n = 0;
+        while(c.Get(x, 12 + n + 1))
+            ++n;
+        tallest = n > tallest ? n : tallest;
+    }
+    METRIC("LIMIT history: a 1 ms, 9 dB burst shows as %d of 19 rows (%.1f dB after the hold's fall)", tallest,
+           tallest / 19.0 * 12.0);
+    CHECK(tallest >= 13); // 9 dB less 33 ms of 20 dB/s fall is 8.3 dB: 13 rows
+    for(int i = 0; i < 180; ++i) // 5.9 s later: 5 s of history, and the hold's 450 ms fall from 9 dB
+        frame(33, 0.0f);
+    int lit = 0;
+    for(int x = 80; x < 128; ++x)
+        for(int y = 13; y < 32; ++y)
+            lit += c.Get(x, y) ? 1 : 0;
+    CHECK(lit == 0);
 }
