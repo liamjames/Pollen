@@ -26,12 +26,14 @@ Keep Eurorack power **off** while the USB cable is plugged in. USB powers the Pa
    which is
 
    ```sh
-   dfu-util -a 0 -s 0x08000000:leave -D lib/libDaisy/core/dsy_bootloader_v6_4-intdfu-2000ms.bin -d ,0483:df11
+   dfu-util -a 0 -s 0x08000000:leave -D lib/libDaisy/core/dsy_bootloader_v6_4-intdfu-2000ms.bin -d 0483:df11
    ```
 
    With the Web Programmer instead: Connect, pick "DFU in FS Mode", choose the bootloader `.bin` as the file and Program. This is the same route the stock firmware's own update instructions use for `Kali.bin`, so it writes to internal flash.
 
-`dfu-util` may end with `Error during download get_status` after `:leave`: that is the chip resetting, not a failure.
+`dfu-util` may end with `Error during download get_status` after `:leave`: that is the chip resetting, not a failure. It should first print `Download done.`; if it doesn't, nothing was written, and the stock firmware still starts on the next reset.
+
+In PowerShell, `-d ,0483:df11` (libDaisy's Makefile form, with the leading comma) fails with `Missing argument in parameter list`: the comma is PowerShell's array operator. Write `-d 0483:df11` as above, or quote it (`-d ",0483:df11"`). `dfu-util -l` lists the DFU devices it can see; if it shows none, the driver isn't WinUSB yet (Zadig).
 
 ## 2. Upload Pollen
 
@@ -47,7 +49,7 @@ Keep Eurorack power **off** while the USB cable is plugged in. USB powers the Pa
    which builds and then runs
 
    ```sh
-   dfu-util -a 0 -s 0x90040000:leave -D build/firmware/Pollen.bin -d ,0483:df11
+   dfu-util -a 0 -s 0x90040000:leave -D build/firmware/Pollen.bin -d 0483:df11
    ```
 
    With the Web Programmer: Connect, pick the Daisy bootloader device, choose `Pollen.bin`, Program. If the module doesn't start Pollen afterwards, use dfu-util, which names the QSPI address explicitly.
