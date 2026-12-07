@@ -55,7 +55,7 @@ In PowerShell, `-d ,0483:df11` (libDaisy's Makefile form, with the leading comma
    With the Web Programmer: Connect, pick the Daisy bootloader device, choose `Pollen.bin`, Program. If the module doesn't start Pollen afterwards, use dfu-util, which names the QSPI address explicitly.
 3. Unplug USB, power the rack. Pollen starts about 2 s after power-up (the bootloader's window), with the boot screen and a 100 ms fade-in.
 
-Settings and user presets live in the last 64 KB of QSPI (`0x7F0000`), which neither step writes, so updates keep them. To start from defaults, hold the left encoder at power-up (safe boot), or SYSTEM → INIT ALL.
+Settings and user presets live in 64 KB of QSPI at `0x7E0000`, which neither step writes, so updates keep them. To start from defaults, hold the left encoder at power-up (safe boot), or SYSTEM → INIT ALL.
 
 ## Back to the stock firmware
 

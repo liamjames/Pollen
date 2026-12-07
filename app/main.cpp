@@ -150,11 +150,11 @@ namespace
             Stage(label, false, t, 1000);
         };
         Stage("S1 BYTE", false, "READING", 500);
-        show("S1 BYTE", *reinterpret_cast<volatile const uint8_t*>(0x907F0000u));
+        show("S1 BYTE", *reinterpret_cast<volatile const uint8_t*>(0x90000000u + QspiFlash::kBase));
         Stage("S2 HALF", false, "READING", 500);
-        show("S2 HALF", *reinterpret_cast<volatile const uint16_t*>(0x907F0004u));
+        show("S2 HALF", *reinterpret_cast<volatile const uint16_t*>(0x90000004u + QspiFlash::kBase));
         Stage("S3 WORD", false, "READING", 500);
-        show("S3 WORD", *reinterpret_cast<volatile const uint32_t*>(0x907F0008u));
+        show("S3 WORD", *reinterpret_cast<volatile const uint32_t*>(0x90000008u + QspiFlash::kBase));
         Stage("S4 IMAGE", false, "READING", 500);
         show("S4 IMAGE", *reinterpret_cast<volatile const uint32_t*>(0x90040000u));
         Stage("S5 DEFLT", false, "DEFAULTS", 500);
