@@ -20,7 +20,7 @@ namespace pollen::core
 {
 struct Meters
 {
-    static constexpr int kKnobs = 5;
+    static constexpr int kKnobs = 6;
     float    in_peak[2]    = {};  // linear, before TRIM
     float    trim_peak[2]  = {};  // linear, after TRIM (HOME's IN meters)
     float    out_peak[2]   = {};  // linear
@@ -35,7 +35,8 @@ struct Meters
     uint32_t out_clips     = 0;    // blocks with an output sample at or over full scale
     uint32_t hot_blocks    = 0;    // blocks over kCpuHot of the block time (the overload response)
     uint32_t warm_blocks   = 0;    // blocks over kCpuWarm
-    float    knob[kKnobs]  = {0.0f, 0.0f, 0.0f, 0.0f, 0.5f}; // positions 0..1, core::kKnobSlots order (K1 K6 K7 K8, mini L at its centre)
+    float    knob[kKnobs]  = {0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 1.0f}; // positions 0..1, core::kKnobSlots order (K1 K6 K7 K8,
+                                                                 // mini L at its centre, mini R fully up: the BASEs)
 };
 
 template <typename T>

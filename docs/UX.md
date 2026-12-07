@@ -178,7 +178,7 @@ Turning a knob (by hand, not CV) shows its parameter over the whole screen for *
 | Small text | `KNOB 55%` / `NOW 42%`: the knob position, and the value after CV |
 | Bottom bar | Filled to the knob position; a notch marks where the CV has taken it right now |
 
-**As built in M3** (the knobs with a parameter: K1 IN TRIM, K6 COMP, K7 SAT DRIVE, K8 LIMIT, and the left mini as `ML` TILT, whose bar fills from the centre):
+**As built in M3** (the knobs with a parameter: K1 IN TRIM, K6 COMP, K7 SAT DRIVE, K8 LIMIT, the left mini as `ML` TILT, whose bar fills from the centre, and the right mini as `MR` OUTPUT, fully clockwise at its BASE):
 
 ![Touch view, M3](ux/touch-knob.png)
 
@@ -228,7 +228,7 @@ The order follows a set, roughly: watch, glitch, then shape the sound, then setu
 | SAT | SAT | Transfer curve: the TYPE's curve at the DRIVE playing now (BASE plus K7), input across, output up | TYPE, DRIVE base, MIX, OUTPUT |
 | LIMIT | LIM | GR history (5 s, newest at the right, 0-12 dB as COMP's bars; short peaks held so none fall between frames) | CEILING, LIMIT base, LOOKAHEAD, RELEASE, TRUE PEAK |
 | CV | CV | Six output bars | OUT 1-6: SOURCE, POLARITY, OFFSET (18), then CLOCK L, CLOCK R |
-| KNOBS | KNB | Knob positions | CV BASE for K1-K8, KNOB POP |
+| KNOBS | KNB | Knob positions: a bar per knob (TILT's from the centre), the edited knob's number inverted | CV BASE for each knob, in panel order and named by the knob (`K7 SAT DRIVE`): the same values as on the blocks' pages. M3 has K1, K6, K7, K8, mini L and mini R (OUTPUT, -60..0 dB, saved with the rig, not in a preset); then KNOB POP |
 | MIDI | MID | Last message received | CHANNEL, LEARN, CLEAR LEARN (3 turns), PROG CHANGE, CLOCK SOURCE (M7; see below) |
 | PRESETS | PRE | Slot list | SLOT (F1-F8, U1-U16), LOAD (3 turns), SAVE (3 turns) |
 | SYSTEM | SYS | CPU now / peak | BYPASS, IN TRIM base (K1 adds to it), BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), DEBUG PAGE, INIT ALL (3 turns), version |
@@ -245,6 +245,7 @@ As built in M3 (TAPE, TRANSFORMER and TUBE at 12 dB; LIMIT's history):
 ![GLITCH](ux/glitch.png)
 ![CLOCK](ux/clock.png)
 ![CV](ux/cvout.png)
+![KNOBS, M3](ux/knobs.png)
 
 ### Blocks on and off
 
@@ -268,7 +269,7 @@ Left click on GLITCH, EQ, COMP, SAT and LIMIT switches that block on or off, wit
 | **Factory** | `F1`-`F8` | Whole-mix starting points, built into the firmware and read-only. Candidates (drafts now; names and settings are tuned by ear at the very end, in M9, after the hardware optimisations): **CLEAN** (a light VCA, the limiter only catching), **GLUE** (VCA 2:1, slow attack, all bands), **PUNCH** (FET, slower attack so transients come through, fast release), **WARM** (OPTO, tube colour, tape saturation), **BRIGHT** (a high shelf, FET on the high band), **LOUD** (more compression, limiter driven), **SPLIT** (OPTO low, VCA mid, FET high), **LIVE** (GLUE with auto-glitch CHANCE up) |
 | **User** | `U1`-`U16` | Your own, in QSPI (D6). A used slot is labelled by the preset it started from with a `+` (`U2 GLUE+`), or `USER` if it started from INIT; an empty one shows `-`. Typed names are not in v1.0 |
 
-**What a preset holds:** the sound. Glitch settings, EQ, every COMP band (character and all six settings, SOLO and MUTE), crossovers, STEREO, SC HPF, SAT, LIMIT, each block's on/off, and the knobs' BASE values. **Not** in a preset: SYSTEM settings, CLOCK setup, CV output routing, KNOB POP, SCOPE settings and the reference traces. Those belong to the rig, not the sound, so loading a preset never breaks a patch.
+**What a preset holds:** the sound. Glitch settings, EQ, every COMP band (character and all six settings, SOLO and MUTE), crossovers, STEREO, SC HPF, SAT, LIMIT, each block's on/off, and the knobs' BASE values. **Not** in a preset: SYSTEM settings, CLOCK setup, CV output routing, KNOB POP, OUTPUT (mini R's BASE), SCOPE settings and the reference traces. Those belong to the rig, not the sound, so loading a preset never breaks a patch.
 
 **Knobs:** a knob adds to its parameter's BASE, which is what a preset stores. With every knob fully left you hear exactly what was saved; a turned knob pushes the loaded preset just as it pushed the last one. So nothing jumps or needs picking up when a preset loads.
 

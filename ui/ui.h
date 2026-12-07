@@ -280,6 +280,9 @@ class Ui
             int        n = 0;
             if(p == Page::kComp)
                 items_[pi][n++] = {Action::kBand, ParamId::kCount};
+            if(p == Page::kKnobs) // CV BASE: every knob's BASE, wherever its own page is
+                for(const core::KnobSlot& s : core::kKnobSlots)
+                    items_[pi][n++] = {Action::kParam, s.id};
             for(int order = 0; order < 32; ++order)
                 for(int i = 0; i < core::kNumParams && n < kMaxItems; ++i)
                 {
@@ -289,6 +292,8 @@ class Ui
                         continue;
                     if(BlockParam(p, block) && block == d.id)
                         continue;
+                    if(p == Page::kKnobs && KnobSlotOf(d.id) >= 0)
+                        continue; // already there, in knob order
                     if((d.flags & core::flag::kBand) && (core::Def(i - 1).flags & core::flag::kBand)
                        && core::Def(i - 1).order == d.order)
                         continue; // bands 1 and 2: shown through BAND
@@ -428,6 +433,43 @@ class Ui
         }
     }
 
+    // The knob slot (core::kKnobSlots) that moves id, or -1.
+    static int KnobSlotOf(ParamId id)
+    {
+        for(int k = 0; k < core::kNumKnobSlots; ++k)
+            if(core::kKnobSlots[k].id == id)
+                return k;
+        return -1;
+    }
+
+    // KNOBS: each knob's position, a bar per knob (from the centre for TILT), its number
+    // under it; the knob being edited has its number inverted.
+    void DrawKnobsPanel(Canvas& c, const core::Meters& m) const
+    {
+        static const char* const kNum[] = {"1", "6", "7", "8", "L", "R"};
+        const Item               it     = CurrentItem();
+        const int                sel    = it.action == Action::kParam ? KnobSlotOf(it.id) : -1;
+        for(int k = 0; k < core::kNumKnobSlots; ++k)
+        {
+            const int x   = 80 + k * 8;
+            float     pos = m.knob[k];
+            pos           = pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos;
+            c.Rect(x + 1, 11, x + 5, 23);
+            const int top = 22 - static_cast<int>(std::lround(pos * 10.0f));
+            if(core::kKnobSlots[k].offset == -0.5f)
+            {
+                if(top != 17)
+                    c.Rect(x + 2, top < 17 ? top : 17, x + 4, top < 17 ? 17 : top, true);
+                c.Set(x, 17);
+            }
+            else if(top < 22 || pos > 0.0f)
+                c.Rect(x + 2, top, x + 4, 22, true);
+            if(k == sel)
+                c.Rect(x + 1, 25, x + 5, 31, true);
+            c.Text(x + 2, 26, kNum[k], kFont4x6, k != sel);
+        }
+    }
+
     // KNOB POP PAGE: the parameter's page, at its item.
     void Reveal(ParamId id)
     {
@@ -450,7 +492,7 @@ class Ui
         const core::KnobSlot& s   = core::kKnobSlots[touch_knob_];
         float                 pos = m.knob[touch_knob_];
         pos                       = pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos;
-        const int32_t raw         = core::KnobRaw(s.id, store_.Get(s.id), s.centre ? pos - 0.5f : pos);
+        const int32_t raw         = core::KnobRaw(s.id, store_.Get(s.id), pos + s.offset);
         Header(c, s.tag, s.label, true, Beat::kNone, 0);
         char v[kValueChars];
         FormatValue(s.id, raw, v);
@@ -461,10 +503,11 @@ class Ui
         c.Text(82, 13, line, kFont4x6);
         c.Rect(0, 28, 127, 31);
         const int x = 1 + static_cast<int>(std::lround(pos * 125.0f));
-        const int from = s.centre ? 63 : 1;
+        const bool centre = s.offset == -0.5f;
+        const int  from   = centre ? 63 : 1;
         if(x != from)
             c.Rect(x < from ? x : from, 29, x < from ? from : x, 30, true);
-        if(s.centre)
+        if(centre)
             c.VLine(63, 26, 27);
     }
 
@@ -638,6 +681,9 @@ class Ui
             case Action::kParam:
                 if(core::Def(it.id).flags & core::flag::kBand)
                     Join(name, sizeof(name), BandName(band_), core::Def(it.id).name, "");
+                else if(p == Page::kKnobs && KnobSlotOf(it.id) >= 0) // "K7 SAT DRIVE": the knob's BASE
+                    Join(name, sizeof(name), core::kKnobSlots[KnobSlotOf(it.id)].tag,
+                         core::kKnobSlots[KnobSlotOf(it.id)].label, "");
                 else
                     Join(name, sizeof(name), core::Def(it.id).name, "", "");
                 break;
@@ -738,6 +784,8 @@ class Ui
             DrawSatPanel(c, m);
         else if(p == Page::kLimit)
             DrawLimitPanel(c);
+        else if(p == Page::kKnobs)
+            DrawKnobsPanel(c, m);
         else if(p == Page::kPresets)
             DrawPresetPanel(c);
     }

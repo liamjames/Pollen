@@ -720,6 +720,33 @@ def limit_panel():
     return s
 
 
+def knobs_page():
+    """M3's KNOBS page (CV BASE) as built: K7's BASE; every knob's position in the panel, the
+    edited one's number inverted. TILT's bar runs from the centre; OUTPUT (R) is fully up."""
+    s = Screen()
+    header(s, "KNB", "K7 SAT DRIVE")
+    for xx in range(116, 121):
+        s.set(xx, 2)
+    focus_value(s, "12", "dB")
+    footer(s, 2, 7, "LIMIT 0DB")
+    panel(s)
+    for k, (num, pos) in enumerate(zip("1678LR", (0.5, 0.3, 0.55, 0.8, 0.65, 1.0))):
+        x = 80 + k * 8
+        s.rect(x + 1, 11, x + 5, 23)
+        top = 22 - lround(pos * 10)
+        if num == "L":
+            if top != 17:
+                s.rect(x + 2, min(top, 17), x + 4, max(top, 17), fill=True)
+            s.set(x, 17)
+        elif top < 22 or pos > 0:
+            s.rect(x + 2, top, x + 4, 22, fill=True)
+        sel = k == 2
+        if sel:
+            s.rect(x + 1, 25, x + 5, 31, fill=True)
+        s.text(x + 2, 26, num, F4, on=not sel)
+    return s
+
+
 def sat_off():
     """A panel page whose block is off: tag outlined, OFF in the panel; values still editable."""
     s = Screen()
@@ -765,6 +792,7 @@ SCREENS = [
     ("sat-xfmr", "SAT as built in M3: TRANSFORMER's curve at 12 dB (asymmetric)", lambda: sat_panel("TRANSFORMER")),
     ("sat-tube", "SAT as built in M3: TUBE's curve at 12 dB", lambda: sat_panel("TUBE")),
     ("limit-hist", "LIMIT as built in M3: 5 s of gain reduction, 0-12 dB", limit_panel),
+    ("knobs", "KNOBS as built in M3: every knob's BASE; positions in the panel", knobs_page),
 ]
 
 

@@ -36,6 +36,7 @@ namespace
         k.sat   = hw.GetKnob(kali::KNOB_7);
         k.limit = hw.GetKnob(kali::KNOB_8);
         k.tilt  = hw.GetMini(kali::MINI_LEFT) - 0.5f;
+        k.output = hw.GetMini(kali::MINI_RIGHT) - 1.0f;
         return k;
     }
 
@@ -61,7 +62,8 @@ namespace
         core::KnobPositions(k, pos);
         publisher.Knobs(pos); // for the touch view
         const bool knob = Moved(k.trim, knobs_applied.trim) || Moved(k.comp, knobs_applied.comp) || Moved(k.sat, knobs_applied.sat)
-                          || Moved(k.limit, knobs_applied.limit) || Moved(k.tilt, knobs_applied.tilt);
+                          || Moved(k.limit, knobs_applied.limit) || Moved(k.tilt, knobs_applied.tilt)
+                          || Moved(k.output, knobs_applied.output);
         const uint32_t edits = store.Edits();
         if(!knob && !commanded && edits == edits_seen && overload_level == level_applied)
             return;

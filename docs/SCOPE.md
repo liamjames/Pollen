@@ -286,7 +286,7 @@ The 8 big knobs carry CV, so they get the performance controls. The minis have n
 | K7 | **SATURATION** drive | 0-48 dB |
 | K8 | **LIMIT**: drive into the limiter | 0-30 dB |
 | Mini L | **TILT** EQ | ±12 dB about the BASE (centre = BASE) |
-| Mini R | **OUTPUT** level | |
+| Mini R | **OUTPUT** level, after the limiter (BYPASS isn't cut) | Cuts 0-60 dB from the BASE (KNOBS page, -60..0 dB); fully anticlockwise is silent |
 | FREEZE + gate | **GLITCH** trigger | |
 | SYNC + gate | **CLOCK** in (tap tempo only with nothing patched) | |
 | Left encoder | Pages | |

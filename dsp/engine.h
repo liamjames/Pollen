@@ -1,6 +1,6 @@
 // Pollen DSP: the whole mastering chain, one Process call. Platform-free.
 //
-//   in -> TRIM -> [glitch engine: M6] -> Eq -> Multiband -> Saturator -> Limiter -> out
+//   in -> TRIM -> [glitch engine: M6] -> Eq -> Multiband -> Saturator -> Limiter -> OUTPUT -> out
 //   in -----------------------------------> delayed by Latency() ----------------> BYPASS
 //
 // Latency() = Saturator::Latency() (40) + Limiter::Latency() (lookahead + 8), in
@@ -34,6 +34,7 @@ namespace pollen
 struct EngineParams
 {
     float                  trim_db = 0.0f; // -24..24 (BASE + K1)
+    float                  out_db  = 0.0f; // OUTPUT, -60..0 after the limiter (BASE + mini R); -60: silent
     dsp::EqSettings        eq;
     dsp::MultibandSettings comp;
     dsp::SaturatorSettings sat;
@@ -168,6 +169,7 @@ class Engine
     void Set(const EngineParams& p)
     {
         trim_t_ = dsp::DbToGain(dsp::Clamp(p.trim_db, -24.0f, 24.0f));
+        out_t_  = p.out_db <= -59.95f ? 0.0f : dsp::DbToGain(p.out_db > 0.0f ? 0.0f : p.out_db);
         eq_.SetTarget(p.eq);
         comp_.SetTarget(p.comp);
         sat_.Set(p.sat);
@@ -187,6 +189,7 @@ class Engine
         sat_.Snap();
         lim_.Snap();
         trim_.Snap(trim_t_);
+        out_.Snap(out_t_);
         for(engine::Xfade* x : {&bypass_, &eq_x_, &comp_x_, &sat_x_, &lim_x_})
             x->Snap(x->target);
         dry_.Reset(Latency());
@@ -310,6 +313,19 @@ class Engine
         lim_.Process(l, r, n);
         Blend(lim_x_, l, r, d_[0], d_[1], n);
 
+        // OUTPUT: a cut after the limiter, so the ceiling holds. Not on the bypass path,
+        // so BYPASS can be compared at a matched level. Skipped at rest on 0 dB.
+        if(!out_.Settled(1.0f) || out_t_ != 1.0f)
+        {
+            for(int i = 0; i < n; ++i)
+            {
+                const float g = out_.Next(out_t_, k_trim_);
+                l[i] *= g;
+                r[i] *= g;
+            }
+            out_.Settle(out_t_, 1e-4f); // float stalls ~1e-5 short of 1.0 at this k: snap the last 0.001 dB
+        }
+
         // Global bypass: the raw input, delayed by the whole latency
         dry_.SetLength(Latency());
         const bool fading = !bypass_.Still(), bypassed = bypass_.Still() && bypass_.target;
@@ -352,7 +368,8 @@ class Engine
     dsp::Limiter        lim_;
     engine::FadedDelay  dry_, lim_dry_;
     engine::Xfade       bypass_, eq_x_, comp_x_, sat_x_, lim_x_;
-    dsp::Smooth2        trim_;
+    dsp::Smooth2        trim_, out_;
+    float               out_t_ = 1.0f;
     float               trim_t_ = 0.0f, k_trim_ = 0.0f;
     float               sat_dry_[2][kSatRing];
     uint32_t            sat_pos_ = 0;

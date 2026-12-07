@@ -240,6 +240,20 @@ int main(int argc, char** argv)
     r.LimiterHistory();
     r.Shot("limit-hist", "LIMIT: ceiling; the last 5 s of gain reduction in the panel");
 
+    r.Page(core::Page::kKnobs);
+    r.Item(ui::Action::kParam, P::kSatDrive);
+    {
+        const float pos[] = {0.5f, 0.3f, 0.55f, 0.8f, 0.65f, 1.0f};
+        for(int k = 0; k < core::Meters::kKnobs; ++k)
+            r.meters_.knob[k] = pos[k];
+    }
+    r.Shot("knobs", "KNOBS: K7's BASE; every knob's position in the panel, the edited one underlined");
+    {
+        const core::Meters defaults;
+        for(int k = 0; k < core::Meters::kKnobs; ++k)
+            r.meters_.knob[k] = defaults.knob[k];
+    }
+
     r.Page(core::Page::kPresets);
     r.Item(ui::Action::kSlot);
     r.Shot("preset-load", "PRESETS: slot F3, the current preset");

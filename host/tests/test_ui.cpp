@@ -580,3 +580,53 @@ TEST(ui_limit_history_keeps_5_s_and_catches_short_peaks)
             lit += c.Get(x, y) ? 1 : 0;
     CHECK(lit == 0);
 }
+
+TEST(ui_knobs_page_holds_every_knobs_base)
+{
+    // CV BASE: the KNOBS page lists each knob's BASE in panel order (K1, K6, K7, K8, mini L,
+    // mini R), then KNOB POP; the header names the knob; the panel bars follow the knobs.
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    uint32_t     t = 1000;
+    for(int i = 0; i < 16 && u.CurrentPage() != core::Page::kKnobs; ++i)
+        u.Input({Ev::kTurnLeft, 1}, t += 10);
+    CHECK(u.CurrentPage() == core::Page::kKnobs);
+    const ParamId want[] = {ParamId::kInTrim, ParamId::kCompDrive, ParamId::kSatDrive, ParamId::kLimDrive,
+                            ParamId::kTilt,   ParamId::kOutput,    ParamId::kKnobPop};
+    CHECK(u.ItemCount(core::Page::kKnobs) == 7);
+    int in_order = 0;
+    for(ParamId id : want)
+    {
+        in_order += u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == id;
+        u.Input({Ev::kClickRight, 1}, t += 10);
+    }
+    METRIC("KNOBS page: %d of 7 items in panel order", in_order);
+    CHECK(in_order == 7);
+
+    // a turn edits the BASE, as on the block's own page: OUTPUT from 0 dB down
+    for(int i = 0; i < 5; ++i)
+        u.Input({Ev::kClickRight, 1}, t += 10); // KNOB POP -> ... -> OUTPUT
+    CHECK(u.CurrentItem().id == ParamId::kOutput);
+    u.Input({Ev::kTurnRight, -3}, t += 10);
+    CHECK(s.Get(ParamId::kOutput) < 0);
+    CHECK(!(core::Def(ParamId::kOutput).flags & core::flag::kPreset)); // the rig's level, not in a preset
+
+    // the panel: moving a knob changes it, and only the panel
+    core::Meters m;
+    ui::Canvas   a, b;
+    u.Draw(a, m, t);
+    m.knob[3] = 0.9f;
+    u.Draw(b, m, t);
+    int diff = 0, outside = 0;
+    for(int y = 0; y < ui::kHeight; ++y)
+        for(int x = 0; x < ui::kWidth; ++x)
+            if(a.Get(x, y) != b.Get(x, y))
+            {
+                ++diff;
+                outside += x < 80;
+            }
+    METRIC("K8 0 -> 90%%: %d pixels change, %d outside the panel", diff, outside);
+    CHECK(diff > 0 && outside == 0);
+}

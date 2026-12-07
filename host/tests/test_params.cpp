@@ -135,6 +135,18 @@ TEST(params_knobs_add_to_their_base)
     k = {};
     k.trim = 0.5f;
     CHECK(Near(ToEngine(d, k).trim_db, 6.0f, 1e-6f)); // K1 adds to IN TRIM's BASE
+
+    // Mini R cuts from OUTPUT's BASE: fully clockwise (0) is the BASE, fully anticlockwise
+    // (-1) is 60 dB below it, which the engine takes as silence
+    k = {};
+    CHECK(ToEngine(d, k).out_db == 0.0f);
+    k.output = -0.5f;
+    CHECK(Near(ToEngine(d, k).out_db, -30.0f, 1e-6f));
+    d.SetPhysical(ParamId::kOutput, -12.0f);
+    CHECK(Near(ToEngine(d, k).out_db, -42.0f, 1e-6f));
+    k.output = -1.0f;
+    CHECK(ToEngine(d, k).out_db == -60.0f);
+    CHECK(!(Def(ParamId::kOutput).flags & flag::kPreset) && (Def(ParamId::kOutput).flags & flag::kSaved));
 }
 
 TEST(params_store_edits)
