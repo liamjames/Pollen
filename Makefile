@@ -115,6 +115,7 @@ libdaisy:
 	$(MAKE) -C $(LIBDAISY)
 
 firmware: libdaisy
+	@mkdir -p $(FW_BUILD) # libDaisy's Makefile makes only the last level
 	$(MAKE) -C app BUILD_DIR=../$(FW_BUILD)
 	@size=$$(wc -c < $(FW_BUILD)/Pollen.bin); \
 	 echo "Pollen.bin: $$size bytes of $(strip $(FW_LIMIT))"; \
