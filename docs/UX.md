@@ -99,11 +99,20 @@ The right encoder on HOME switches between **HOME views**:
 
 SCOPE's settings are edited without leaving the plot:
 
-- Turning or clicking the right encoder turns the header into an **edit line** for 2 seconds: `>TILT 4.5 DB/OCT  4/10`.
+- Turning or clicking the right encoder turns the header into an **edit line** for 2 seconds: `>TILT 4.5DB/OCT  5/9`. A turn edits at once; the first click only shows the line, the next ones move on.
 - A solid rule under it means "editing".
 - The plot keeps running.
+- **Hold right** freezes the plot (`FROZEN` at the header's right) and again lets it run. It doesn't reset the setting, as it would on other pages.
 
 ![SCOPE edit](ux/scope-edit.png)
+
+As built (M4): the plot's top row is 0 dB and its bottom -RANGE; the levels read as the analyser gives them (pink noise of RMS R reads 20 log R at TILT 3 dB/oct). The header's right shows the SOURCE and CHANNEL unless they are OUT and MONO. With an empty slot the header has no band differences and DIFF says `R1 EMPTY`. AVG:
+
+![SCOPE avg](ux/scope-avg.png)
+
+HOME's SCOPE MINI as built: the band differences (when the slot holds a reference) under HOME's top row, and the live trace at half height, filled 50% under it.
+
+![HOME, SCOPE MINI](ux/home-scope.png)
 
 ### EQ
 
@@ -116,7 +125,7 @@ EQ is a plot page, like SCOPE: the curve is drawn over the music it shapes, agai
 |---|---|
 | Header (6x8, y 0-8) | `EQ` tag, the parameter name, its value inverse at the right (≤ 4 characters: `1.0K`, `+5.0`, `0.7`), beat pips |
 | Plot (y 10-31, 22 px x 128 columns) | 20 Hz-20 kHz, log scale, the same columns as SCOPE |
-| Output spectrum | 25% dither area: SCOPE's live trace of the output (after its TILT), so the EQ's effect shows up in it |
+| Output spectrum | 25% dither area: SCOPE's live trace of the output (after its TILT), so the EQ's effect shows up in it. As built (M4): SCOPE's SOURCE and CHANNEL, 0 dB at the plot's top and SCOPE's RANGE down to its bottom |
 | Target | Dashed line (2 on, 2 off) that inverts what it crosses: the reference trace in SCOPE's current SLOT. None if the slot is empty |
 | EQ response | Solid line with a 1 px cleared halo, 0 dB at the middle row, ±12 dB over the plot: the sum of HPF, LOW, BELL, HIGH and TILT as set (TILT with the mini knob), drawn from the analog shapes the filters are held to (within 0.21 dB of the digital EQ: never more than a pixel) |
 | Band handles | A 3 x 3 box on the curve at each band's frequency, in a cleared 5 x 5: hollow, or **filled** for the band being edited, with a dotted line down from it |

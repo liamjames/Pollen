@@ -304,6 +304,7 @@ int main()
     store.Apply(boot_set);
     autosave.Reset(store.Edits()); // nothing to save until something is edited
 
+    InitScope(hw.AudioSampleRate());
     StartAudio(); // silent first, then a 100 ms fade-in
     Stage("E AUDIO");
 
@@ -336,6 +337,8 @@ int main()
         const int n = input.Poll(now, in, events);
         for(int i = 0; i < n; ++i)
             ui.Input(events[i], now);
+
+        RunScope(ui); // whatever the callback has pushed, 512 samples at a time
 
         if(now - last_frame >= kFrameMs)
         {

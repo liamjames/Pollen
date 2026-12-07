@@ -9,6 +9,7 @@
 #include <cmath>
 #include "app/app.h"
 #include "core/engine_map.h"
+#include "core/scope.h"
 #include "dsp/engine.h"
 
 namespace pollen::app
@@ -19,6 +20,7 @@ namespace
     // the ADC's last bits flicker. The widest knob range (SAT, 480 raw steps) then moves
     // in 0.2 dB steps, which the engine's smoothing glides across.
     constexpr float kKnobStep = 1.0f / 256.0f;
+    constexpr int   kMaxBlock = 256; // the scope's mono mix, on the stack
 
     Engine               engine;          // 37 KB, in DTCM with the rest of .bss
     core::ParamSet       live;            // the store as the engine last saw it
@@ -94,8 +96,18 @@ namespace
                 out[1][i] *= g;
             }
 
-        const float cpu = static_cast<float>(kali::Cycles::Now() - t0) / cycles_block;
-        publisher.Block(m, cpu, meters);
+        // SCOPE: OUT is what leaves the jacks, IN the converters
+        const bool    src_in = store.Get(core::ParamId::kScopeSource) == 1;
+        const int32_t ch     = store.Get(core::ParamId::kScopeChannel);
+        float         mono[kMaxBlock];
+        const int     n = static_cast<int>(size) < kMaxBlock ? static_cast<int>(size) : kMaxBlock;
+        for(int i = 0; i < n; ++i)
+            mono[i] = src_in ? core::ScopeMix(ch, in[0][i], in[1][i]) : core::ScopeMix(ch, out[0][i], out[1][i]);
+        scope_ring.Push(mono, n);
+
+        const uint32_t spent = kali::Cycles::Now() - t0;
+        callback_cycles      = callback_cycles + spent;
+        publisher.Block(m, static_cast<float>(spent) / cycles_block, meters);
     }
 } // namespace
 

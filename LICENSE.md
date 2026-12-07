@@ -12,6 +12,7 @@ Pollen is licensed under the PolyForm Noncommercial License 1.0.0 (full text at 
 
   None of the code in this repository is derived from KALI SMASH yet. The plan to reuse some of it is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Reuse map).
 - **libDaisy** (`lib/libDaisy`, a submodule) is Electrosmith's, MIT licensed, with the STM32 HAL and CMSIS parts under their own licences. Its notices go with every firmware image.
+- **CMSIS-DSP** (`lib/libDaisy/Drivers/CMSIS-DSP`, Arm, Apache 2.0): its real FFT and tables are compiled into the firmware for the spectrum scope, unmodified. Its licence goes with every firmware image (`LICENSE-CMSIS-DSP.txt` in a release).
 
 ## In plain English
 

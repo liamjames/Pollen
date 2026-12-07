@@ -12,6 +12,7 @@ Needs Pillow. The data on the screens is illustrative.
 import math
 import os
 import re
+import struct
 import sys
 
 from PIL import Image, ImageDraw
@@ -201,47 +202,119 @@ def home(bypass=False, glitch=True):
     return s
 
 
-def scope(mode="OVERLAY"):
+def f32(x):
+    """x rounded to a C float: single-precision arithmetic, one operation at a time."""
+    return struct.unpack("f", struct.pack("f", x))[0]
+
+
+SC_TILT, SC_RANGE = 4.5, 36.0  # SCOPE's defaults
+SC_Y0, SC_Y1 = 7, 31  # plot rows
+
+
+def sc_hz(c):
+    return 20.0 * math.pow(1000.0, c / 127.0)
+
+
+def sc_shapes(c):
+    """Illustrative live, average and reference spectra, 0..1 of the plot height after TILT."""
+    f = c / 127
+    hump = 0.62 + 0.25 * math.exp(-math.pow((f - 0.18) / 0.10, 2)) - 0.18 * f
+    live = hump + 0.035 * math.sin(c * 0.31) + 0.02 * math.sin(c * 0.77)
+    ref = 0.60 + 0.20 * math.exp(-math.pow((f - 0.2) / 0.12, 2)) - 0.10 * f
+    return live, hump, ref
+
+
+def sc_data():
+    """The analyser's frame as host/screens.cpp makes it: untilted dB, the reference in 0.5 dB steps."""
+    live, avg, ref, octs = [], [], [], []
+    for c in range(W):
+        oct_d = math.log2(sc_hz(c) / 1000.0)
+        lv, av, rf = sc_shapes(c)
+        live.append(f32((lv - 1.0) * 36.0 - 4.5 * oct_d))
+        avg.append(f32((av - 1.0) * 36.0 - 4.5 * oct_d))
+        ref.append(lround(((rf - 1.0) * 36.0 - 4.5 * oct_d) * 2.0))
+        octs.append(f32(oct_d))
+    return live, avg, ref, octs
+
+
+def sc_row(db, y0=SC_Y0, y1=SC_Y1, rng=SC_RANGE):
+    """ui::Ui::LevelRow: 0 dB at y0, -RANGE at y1."""
+    y = y0 + lround(f32(f32(-db / rng) * (y1 - y0)))
+    return min(max(y, y0), y1)
+
+
+def sc_tilted(db, oct_f):
+    return f32(db + f32(SC_TILT * oct_f))
+
+
+def sc_trace(s, tr, octs, y0=SC_Y0, y1=SC_Y1):
+    """A solid line with a 1 px cleared halo either side, so it reads over a dither area."""
+    pts = [sc_row(sc_tilted(tr[c], octs[c]), y0, y1) for c in range(W)]
+    for c in range(W):
+        a, b = sorted((pts[c], pts[c - 1] if c else pts[c]))
+        for y in range(a - 1, b + 2):
+            if y0 <= y <= y1:
+                s.set(c, y, False)
+    for c in range(W):
+        a, b = sorted((pts[c], pts[c - 1] if c else pts[c]))
+        s.vline(c, a, b)
+
+
+def sc_band_diffs(live, ref):
+    """Live minus the reference over each compressor band's columns (XOVER LO and HI at their defaults)."""
+    xo = (f32(log_param(86)), f32(log_param(192)))
+    sums, ns = [0.0, 0.0, 0.0], [0, 0, 0]
+    for c in range(W):
+        hz = sc_hz(c)
+        b = 0 if hz < xo[0] else 1 if hz < xo[1] else 2
+        sums[b] = f32(sums[b] + f32(live[c] - 0.5 * ref[c]))
+        ns[b] += 1
+    out = []
+    for tag, sm, n in zip("LMH", sums, ns):
+        v = lround(f32(f32(sm / n) * 10.0))
+        out.append("%s%s%d.%d" % (tag, "-" if v < 0 else "+", abs(v) // 10, abs(v) % 10))
+    return " ".join(out)
+
+
+def scope(mode="OVERLAY", head=True):
+    """SCOPE as built in M4: R2 holds a reference; TILT 4.5 dB/oct, RANGE 36 dB; the crossovers tick the top."""
     s = Screen()
-    head = "R2 " + ("OVR" if mode == "OVERLAY" else mode[:4]) + "  L+1.5 M-0.5 H-2.0"
-    s.text(0, 0, head, F4)
-    y0, y1 = 7, 31  # plot rows
-    hgt = y1 - y0 + 1
+    live, avg, ref, octs = sc_data()
+    if mode == "DIFF":  # live minus reference about a dotted centre line, +-RANGE/4
+        mid, half = (SC_Y0 + SC_Y1) // 2, (SC_Y1 - SC_Y0) // 2
+        s.hline(0, W - 1, mid, step=2)
+        for c in range(W):
+            d = f32(f32(live[c] - 0.5 * ref[c]) / f32(SC_RANGE * 0.25))
+            n = lround(f32(min(max(d, -1.0), 1.0) * half))
+            s.vline(c, mid - n if n > 0 else mid, mid if n > 0 else mid - n)
+    else:  # the reference a 50% dither area, the trace over it
+        for c in range(W):
+            for y in range(sc_row(sc_tilted(0.5 * ref[c], octs[c])), SC_Y1 + 1):
+                if (c + y) % 2 == 0:
+                    s.set(c, y)
+        sc_trace(s, avg if mode == "AVG" else live, octs)
+    for xo in (log_param(86), log_param(192)):
+        c = lround(math.log10(xo / 20) / 3 * 127)
+        s.vline(c, SC_Y0, SC_Y0 + 1)
+    if head:
+        view = {"OVERLAY": "OVR", "DIFF": "DIFF", "AVG": "AVG"}[mode]
+        s.text(0, 0, "R2 " + view + "  " + sc_band_diffs(live, ref), F4)
+    return s
 
-    def live(col):
-        f = col / 127
-        return (0.62 + 0.25 * math.exp(-((f - 0.18) / 0.10) ** 2) - 0.18 * f
-                + 0.035 * math.sin(col * 0.31) + 0.02 * math.sin(col * 0.77))
 
-    def ref(col):
-        f = col / 127
-        return 0.60 + 0.20 * math.exp(-((f - 0.2) / 0.12) ** 2) - 0.10 * f
-
-    if mode == "OVERLAY":
-        tops = [y1 - round(max(0, min(1, live(c))) * (hgt - 1)) for c in range(W)]
-        for col in range(W):  # reference: 50% dither area
-            rtop = y1 - round(ref(col) * (hgt - 1))
-            for y in range(rtop, y1 + 1):
-                if (col + y) % 2 == 0:
-                    s.set(col, y)
-        for col in range(W):  # live: solid line, cleared 1 px either side so it reads over the dither
-            a, b = sorted((tops[col], tops[col - 1] if col else tops[col]))
-            for y in range(a - 1, b + 2):
-                if y0 <= y <= y1:
-                    s.set(col, y, False)
-        for col in range(W):
-            a, b = sorted((tops[col], tops[col - 1] if col else tops[col]))
-            s.vline(col, a, b)
-    else:  # DIFF: live minus reference around the centre line, +-6 dB over the plot
-        mid = (y0 + y1) // 2
-        s.hline(0, W - 1, mid, step=4)
-        for col in range(W):
-            d = (live(col) - ref(col)) * 24  # pretend dB
-            n = round(max(-6, min(6, d)) / 6 * (hgt // 2))
-            s.vline(col, min(mid, mid - n), max(mid, mid - n))
-        # crossover marks: the compressor's band edges
-    for xo in (38, 86):
-        s.vline(xo, y0, y0 + 1)
+def home_scope():
+    """HOME, SCOPE MINI as built in M4: HOME's top row, the band differences, the live trace at half height."""
+    s = Screen()
+    live, avg, ref, octs = sc_data()
+    s.text(0, 0, "---.-", F6)
+    s.text(31, 1, "BPM", F4)
+    s.text(76, 1, "PUNCH*", F4, right=104)
+    s.text(0, 9, sc_band_diffs(live, ref), F4)
+    for c in range(W):
+        for y in range(sc_row(sc_tilted(live[c], octs[c]), 16, SC_Y1) + 1, SC_Y1 + 1):
+            if (c + y) % 2 == 0:
+                s.set(c, y)
+    sc_trace(s, live, octs, 16, SC_Y1)
     return s
 
 
@@ -626,12 +699,11 @@ def message():
 
 
 def scope_edit():
-    """Turning the right encoder on SCOPE: the header becomes the edit line for 2 s; the plot stays."""
-    s = scope("OVERLAY")
-    s.rect(0, 0, 127, 6, fill=True, on=False)
+    """Turning the right encoder on SCOPE: the header becomes the edit line for 2 s; the plot runs on."""
+    s = scope("OVERLAY", head=False)
     s.text(0, 0, ">TILT", F4)
-    s.text(24, 0, "4.5 DB/OCT", F4)
-    s.text(112, 0, "4/10", F4)
+    s.text(24, 0, "4.5DB/OCT", F4)
+    s.text(128 - s.width("5/9", F4), 0, "5/9", F4)
     s.hline(0, 127, 6)  # solid rule: "editing", vs the plain header when not
     return s
 
@@ -764,8 +836,10 @@ def sat_off():
 SCREENS = [
     ("home", "HOME: tempo, grid, glitch; band and limiter GR; output; repeat count", home),
     ("home-bypass", "HOME with BYPASS on", lambda: home(bypass=True, glitch=False)),
-    ("scope-overlay", "SCOPE, OVERLAY: live filled, reference dotted", lambda: scope("OVERLAY")),
-    ("scope-diff", "SCOPE, DIFF: live minus reference", lambda: scope("DIFF")),
+    ("scope-overlay", "SCOPE, OVERLAY: the reference dithered, the live trace over it; band differences", scope),
+    ("scope-diff", "SCOPE, DIFF: live minus the reference, +-RANGE/4", lambda: scope("DIFF")),
+    ("scope-avg", "SCOPE, AVG: the long-term average over the reference", lambda: scope("AVG")),
+    ("home-scope", "HOME, SCOPE MINI: band differences, the live spectrum at half height", home_scope),
     ("touch", "Knob touched: name, value, knob vs CV", touch),
     ("touch-knob", "Knob touched, M3: name, value, knob position (CV not told apart yet)", touch_knob),
     ("eq", "EQ: output spectrum vs target, EQ curve, band handles, crossover splits", eq),

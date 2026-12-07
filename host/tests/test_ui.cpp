@@ -172,18 +172,20 @@ TEST(ui_pages_and_edits)
     CHECK(u.CurrentPage() == core::Page::kHome);
     // the ring skips pages with nothing on them yet, and wraps
     go(Ev::kTurnLeft, 1);
+    CHECK(u.CurrentPage() == core::Page::kScope);
+    go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kEq);
-    go(Ev::kTurnLeft, -2);
+    go(Ev::kTurnLeft, -3);
     CHECK(u.CurrentPage() == core::Page::kSystem);
     go(Ev::kTurnLeft, -1);
     CHECK(u.CurrentPage() == core::Page::kPresets); // just before SYSTEM
     go(Ev::kTurnLeft, 1);
     go(Ev::kHoldLeft);
     CHECK(u.CurrentPage() == core::Page::kHome);
-    CHECK(!u.Enabled(core::Page::kScope) && !u.Enabled(core::Page::kGlitch));
+    CHECK(u.Enabled(core::Page::kScope) && !u.Enabled(core::Page::kGlitch));
 
     // EQ: left click switches the block; right turns edit and mark the preset edited
-    go(Ev::kTurnLeft, 1);
+    go(Ev::kTurnLeft, 2);
     go(Ev::kClickLeft);
     CHECK(s.Get(ParamId::kEqOn) == 0);
     go(Ev::kClickLeft);
@@ -629,4 +631,151 @@ TEST(ui_knobs_page_holds_every_knobs_base)
             }
     METRIC("K8 0 -> 90%%: %d pixels change, %d outside the panel", diff, outside);
     CHECK(diff > 0 && outside == 0);
+}
+
+namespace
+{
+// The topmost lit row of column x between y0 and y1, or -1.
+int TopRow(const ui::Canvas& c, int x, int y0, int y1)
+{
+    for(int y = y0; y <= y1; ++y)
+        if(c.Get(x, y))
+            return y;
+    return -1;
+}
+bool SameRows(const ui::Canvas& a, const ui::Canvas& b, int y0, int y1)
+{
+    for(int y = y0; y <= y1; ++y)
+        for(int x = 0; x < ui::kWidth; ++x)
+            if(a.Get(x, y) != b.Get(x, y))
+                return false;
+    return true;
+}
+} // namespace
+
+TEST(ui_scope_page_draws_the_spectrum_with_tilt_and_range)
+{
+    // UX.md, SCOPE: 0 dB at the top of the plot (y 7), -RANGE at the bottom (y 31); TILT
+    // adds its slope about 1 kHz, so pink noise (which the analyser reads 3 dB/oct down)
+    // draws flat at TILT 3.
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    static ui::Ui u(s, h);
+    uint32_t      t = 1000;
+    u.Input({Ev::kTurnLeft, 1}, t += 10);
+    CHECK(u.CurrentPage() == core::Page::kScope);
+    CHECK(u.ItemCount(core::Page::kScope) == 9); // CAPTURE joins with the reference slots
+    core::Meters m;
+    ui::Canvas   c;
+
+    static core::ScopeData d;
+    for(int col = 0; col < core::ScopeData::kColumns; ++col) // pink at -18 dB
+        d.live[col] = -18.0f - 3.0f * float(std::log2(core::ScopeColumnHz(col) / 1000.0));
+    d.frames = 1;
+    u.Scope(d);
+    s.Edit(ParamId::kScopeTilt, 6); // 3 dB/oct
+    s.Edit(ParamId::kScopeRange, 3); // 36 dB
+    t += 3000;
+    u.Draw(c, m, t);
+    const int want = 7 + int(std::lround(18.0 / 36.0 * 24.0));
+    int       flat = 0;
+    for(int x = 0; x < ui::kWidth; ++x)
+        flat += TopRow(c, x, 9, 31) == want; // under the crossover ticks
+    METRIC("SCOPE: pink -18 dB at TILT 3 dB/oct, RANGE 36: %d of 128 columns on row %d", flat, want);
+    CHECK(flat == ui::kWidth);
+
+    // TILT 4.5: 20 Hz rises 1.5 x 5.6 octaves under 1 kHz, 20 kHz falls... the other way
+    s.Edit(ParamId::kScopeTilt, 9);
+    u.Draw(c, m, t);
+    const int lo = TopRow(c, 0, 9, 31), hi = TopRow(c, 127, 9, 31);
+    METRIC("SCOPE: the same at TILT 4.5: 20 Hz on row %d, 20 kHz on row %d", lo, hi);
+    CHECK(lo > want && hi < want);
+
+    // RANGE 24: the same level lower down
+    s.Edit(ParamId::kScopeTilt, 6);
+    s.Edit(ParamId::kScopeRange, 2);
+    u.Draw(c, m, t);
+    CHECK(TopRow(c, 64, 9, 31) == 7 + int(std::lround(18.0 / 24.0 * 24.0)));
+
+    // AVG draws the average, not the live trace
+    s.Edit(ParamId::kScopeView, 2);
+    for(int col = 0; col < core::ScopeData::kColumns; ++col)
+        d.avg[col] = d.live[col] - 6.0f;
+    u.Scope(d);
+    u.Draw(c, m, t);
+    CHECK(TopRow(c, 64, 9, 31) == 7 + int(std::lround(24.0 / 24.0 * 24.0)));
+    s.Edit(ParamId::kScopeView, 0);
+}
+
+TEST(ui_scope_edit_line_freeze_and_band_differences)
+{
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    static ui::Ui u(s, h);
+    uint32_t      t = 1000;
+    u.Input({Ev::kTurnLeft, 1}, t += 10);
+    core::Meters m;
+    ui::Canvas   c, want;
+
+    // the edit line: the first click shows it without moving on; then clicks move on;
+    // a turn edits; 2 s later the header is back
+    u.Input({Ev::kClickRight, 1}, t += 10);
+    CHECK(u.Editing(t) && u.ItemIndex() == 0);
+    u.Input({Ev::kClickRight, 1}, t += 10);
+    u.Input({Ev::kClickRight, 1}, t += 10);
+    u.Input({Ev::kClickRight, 1}, t += 10);
+    u.Input({Ev::kClickRight, 1}, t += 10);
+    CHECK(u.CurrentItem().id == ParamId::kScopeTilt);
+    u.Input({Ev::kTurnRight, -1}, t += 10);
+    CHECK(s.Get(ParamId::kScopeTilt) == 8);
+    u.Draw(c, m, t);
+    want.Text(0, 0, ">TILT", ui::kFont4x6);
+    want.Text(24, 0, "4DB/OCT", ui::kFont4x6); // whole values drop the .0, as every dB value
+    want.Text(128 - 12, 0, "5/9", ui::kFont4x6);
+    want.HLine(0, 127, 6);
+    CHECK(SameRows(c, want, 0, 6));
+    t += ui::Ui::kEditMs;
+    CHECK(!u.Editing(t));
+    u.Draw(c, m, t);
+    want.Clear();
+    want.Text(0, 0, "R1 OVR", ui::kFont4x6);
+    CHECK(SameRows(c, want, 0, 6));
+
+    // the band differences: live minus the reference over each compressor band's columns
+    static core::ScopeData d;
+    const float            xlo = s.Physical(ParamId::kXoverLo), xhi = s.Physical(ParamId::kXoverHi);
+    for(int col = 0; col < core::ScopeData::kColumns; ++col)
+    {
+        const double hz = core::ScopeColumnHz(col);
+        d.ref[0][col]   = int8_t(-40 + col / 8); // -20 dB, rising
+        d.live[col]     = 0.5f * float(d.ref[0][col]) + (hz < double(xlo) ? 1.5f : hz < double(xhi) ? -0.5f : -2.0f);
+    }
+    d.ref_valid[0] = true;
+    d.frames       = 10;
+    u.Scope(d);
+    u.Draw(c, m, t);
+    want.Clear();
+    want.Text(0, 0, "R1 OVR  L+1.5 M-0.5 H-2.0", ui::kFont4x6);
+    CHECK(SameRows(c, want, 0, 5));
+
+    // freeze: hold right; new frames don't move the traces; FROZEN in the header
+    ui::Canvas before;
+    u.Draw(before, m, t);
+    u.Input({Ev::kHoldRight, 0}, t += 10);
+    CHECK(u.Frozen() && s.Get(ParamId::kScopeTilt) == 8); // not a reset
+    for(float& v : d.live)
+        v -= 10.0f;
+    d.frames = 11;
+    u.Scope(d);
+    u.Draw(c, m, t);
+    CHECK(SameRows(c, before, 7, 31));
+    CHECK(c.Get(127 - 1, 3) || c.Get(127 - 2, 3)); // the inverse box
+    u.Input({Ev::kHoldRight, 0}, t += 10);
+    CHECK(!u.Frozen());
+    u.Scope(d);
+    u.Draw(c, m, t);
+    CHECK(!SameRows(c, before, 7, 31));
+    METRIC("SCOPE: edit line 2 s, first click shows it; band differences L+1.5 M-0.5 H-2.0; freeze holds the plot");
 }

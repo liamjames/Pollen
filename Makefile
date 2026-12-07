@@ -139,6 +139,7 @@ clean:
 LIBDAISY   := lib/libDaisy
 FW_BUILD   := build/firmware
 FW_LIMIT   := 460800 # 450 KB: the SRAM the Daisy bootloader leaves an app, with room to spare
+DTCM_LIMIT := 114688 # 112 KB of DTCM's 128 for .data and .bss: 16 KB stay for the stacks
 
 libdaisy:
 	$(MAKE) -C $(LIBDAISY)
@@ -149,6 +150,9 @@ firmware: libdaisy
 	@size=$$(wc -c < $(FW_BUILD)/Pollen.bin); \
 	 echo "Pollen.bin: $$size bytes of $(strip $(FW_LIMIT))"; \
 	 test $$size -le $(FW_LIMIT) || { echo "firmware over the 450 KB limit"; exit 1; }
+	@dtcm=$$(arm-none-eabi-size -A $(FW_BUILD)/Pollen.elf | awk '$$1 == ".data" || $$1 == ".bss" || $$1 == ".dtcmram_bss" { n += $$2 } END { print n }'); \
+	 echo "DTCM: $$dtcm bytes of $(strip $(DTCM_LIMIT)) (.data and .bss; the rest is the stack)"; \
+	 test $$dtcm -le $(DTCM_LIMIT) || { echo "DTCM over its limit: the stack would have under 16 KB"; exit 1; }
 
 flash: firmware
 	$(MAKE) -C app BUILD_DIR=../$(FW_BUILD) program-dfu

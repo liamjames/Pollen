@@ -138,6 +138,28 @@ class Rig
         }
     }
     void Knobs() { ui_.Knobs(meters_.knob, now_ += 33); }
+    void Wait(uint32_t ms) { now_ += ms; }
+    // A spectrum, an average and a reference in R2, drawn at TILT 4.5 dB/oct and RANGE
+    // 36 dB as tools/ux_mock.py's scope_live() and scope_ref() (0..1 of the plot height).
+    void ScopeFrames(bool on)
+    {
+        static core::ScopeData d;
+        for(int col = 0; col < core::ScopeData::kColumns; ++col)
+        {
+            const double f   = col / 127.0;
+            const double oct = std::log2(core::ScopeColumnHz(col) / 1000.0);
+            const double live = 0.62 + 0.25 * std::exp(-std::pow((f - 0.18) / 0.10, 2)) - 0.18 * f
+                              + 0.035 * std::sin(col * 0.31) + 0.02 * std::sin(col * 0.77);
+            const double avg = 0.62 + 0.25 * std::exp(-std::pow((f - 0.18) / 0.10, 2)) - 0.18 * f;
+            const double ref = 0.60 + 0.20 * std::exp(-std::pow((f - 0.2) / 0.12, 2)) - 0.10 * f;
+            d.live[col]      = static_cast<float>((live - 1.0) * 36.0 - 4.5 * oct);
+            d.avg[col]       = static_cast<float>((avg - 1.0) * 36.0 - 4.5 * oct);
+            d.ref[1][col]    = static_cast<int8_t>(std::lround(((ref - 1.0) * 36.0 - 4.5 * oct) * 2.0));
+        }
+        d.ref_valid[1] = on;
+        d.frames       = on ? 100 : 0;
+        ui_.Scope(d);
+    }
     void Shot(const char* name, const char* caption)
     {
         Screen s;
@@ -177,8 +199,29 @@ int main(int argc, char** argv)
     r.Do(Ev::kTurnRight, 1);
     r.Shot("home-big", "HOME, BIG view");
     r.Do(Ev::kTurnRight, 1);
-    r.Shot("home-scope", "HOME, SCOPE view: a placeholder until the analyser (M4)");
+    r.store_.Set(P::kScopeSlot, 1); // R2
+    r.ScopeFrames(true);
+    r.Shot("home-scope", "HOME, SCOPE MINI: the band differences against R2 and the live spectrum");
     r.Do(Ev::kTurnRight, -2);
+
+    r.Page(core::Page::kScope);
+    r.Wait(ui::Ui::kEditMs);
+    r.Shot("scope-overlay", "SCOPE, OVERLAY: R2 dithered, the live trace over it; band differences in the header");
+    r.store_.Set(P::kScopeView, 1);
+    r.Shot("scope-diff", "SCOPE, DIFF: live minus R2, +-9 dB (RANGE / 4)");
+    r.store_.Set(P::kScopeView, 2);
+    r.Shot("scope-avg", "SCOPE, AVG: the long-term average over R2");
+    r.store_.Set(P::kScopeView, 0);
+    r.Item(ui::Action::kParam, P::kScopeTilt);
+    r.Shot("scope-edit", "SCOPE: the edit line for 2 s after the right encoder moves; the plot runs on");
+    r.Wait(ui::Ui::kEditMs);
+    r.Do(Ev::kHoldRight);
+    r.store_.Set(P::kScopeSource, 1);
+    r.Shot("scope-frozen", "SCOPE frozen (hold right); SOURCE IN");
+    r.Do(Ev::kHoldRight);
+    r.store_.Set(P::kScopeSource, 0);
+    r.Wait(ui::Ui::kEditMs);
+    r.ScopeFrames(false); // the EQ shots before eq-scope are M3's, without the spectrum
     r.store_.Set(P::kBypass, 1);
     r.Shot("home-bypass", "HOME with BYPASS on");
     r.store_.Set(P::kBypass, 0);
@@ -220,6 +263,9 @@ int main(int argc, char** argv)
     r.Do(Ev::kClickLeft);
     r.Shot("eq-plot-off", "EQ switched off: tag outlined, the response dotted");
     r.Do(Ev::kClickLeft);
+    r.ScopeFrames(true);
+    r.Shot("eq-scope", "EQ over SCOPE's live spectrum (25% dither)");
+    r.ScopeFrames(false);
 
     r.Page(core::Page::kSat);
     r.Item(ui::Action::kParam, P::kSatDrive);

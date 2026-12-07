@@ -133,7 +133,7 @@ As built (M3, `core/overload.h`): the callback counts its blocks over 85% and ov
 - **ParamStore**: `int32_t` raw values (steps), one per `ParamId`, read and written as single words. A single edit is atomic by nature.
 - **Commands** change many parameters at once (load preset, init all, load reference). The UI never writes them field by field while audio runs. It posts a command, and the callback applies it between blocks under a short crossfade, so a preset change never plays half-old, half-new settings.
 - **Meters** (band and limiter gain reduction, in/out peaks, glitch state, tempo, beat phase) are a small struct behind a sequence counter: the writer bumps it before and after writing, and the reader retries if it changed. The writer never waits.
-- **ScopeRing** carries post-limiter mono (or the chosen channel) to the spectrum analyser, 1 s deep. A slow main loop drops old samples rather than ever blocking audio.
+- **ScopeRing** carries SCOPE's SOURCE and CHANNEL, mixed to mono, to the spectrum analyser. As built (M4, `app/scope.cpp`): 2048 samples (43 ms; the main loop takes 512 at a time), in D2's `.sram1_bss`. A slow main loop drops whole blocks rather than ever blocking audio: an autosave's sector erase skips a little of the scope.
 
 ## Parameters
 
@@ -215,9 +215,9 @@ dry (bypass) ─> latency-matched delay ─────────────�
 
 | Region | Size | Holds |
 |---|---|---|
-| DTCM | 128 KB | Stack, engine hot state (filter states, detectors, voices) via a section attribute |
+| DTCM | 128 KB | Stack, and .data and .bss: as built the engine (37 KB) and the spectrum analyser (49 KB), 111 KB in all. `make firmware` fails past 112 KB, so the stacks keep 16 KB |
 | AXI SRAM | 480 KB usable under BOOT_SRAM | Code and most data (the app is copied here by the Daisy bootloader) |
-| D2 SRAM | 288 KB | Audio DMA buffers (libDaisy), ScopeRing, FFT work areas (~20 KB) |
+| D2 SRAM | 288 KB | Audio DMA buffers (libDaisy) and the ScopeRing (8 KB) in the first 32 KB (`.sram1_bss`, 25 KB used) |
 | SDRAM | 64 MB | Glitch recorder 11.5 MB (30 s stereo float); limiter and oversampler lines if DTCM gets tight. **Not zeroed at boot**: the engine clears what it uses |
 | QSPI flash | 8 MB | Daisy bootloader's area, the app image (from `0x90040000`), Pollen's storage in the 64 KB at `0x7E0000`, below the last 64 KB (below) |
 

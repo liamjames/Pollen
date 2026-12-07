@@ -4,6 +4,7 @@
 //   audio.cpp          the audio callback (M1: passthrough with IN TRIM, BYPASS and meters)
 //   storage_qspi.cpp   core::Storage's flash: 64 KB of the QSPI chip, below its last 64 KB
 //   display.cpp        canvas -> OLED, brightness
+//   scope.cpp          the spectrum scope: the analyser in the main loop
 //
 // Threads: the audio callback (SAI DMA interrupt) and the main loop. The callback only
 // reads the ParamStore and drains the CommandQueue; the main loop edits the store, posts
@@ -14,8 +15,14 @@
 #include "core/meters.h"
 #include "core/overload.h"
 #include "core/params.h"
+#include "core/scope_ring.h"
 #include "kali/kali.h"
 #include "ui/canvas.h"
+
+namespace pollen::ui
+{
+class Ui;
+}
 
 namespace pollen::app
 {
@@ -47,6 +54,17 @@ class QspiFlash
     bool           Erase(int sector);
     bool           Write(int sector, int offset, const uint8_t* data, int n);
 };
+
+// scope.cpp: the callback pushes SCOPE's SOURCE and CHANNEL, mixed to mono, into
+// scope_ring (43 ms at 48 kHz); the main loop's RunScope analyses it and hands frames to
+// the UI (true if one arrived). callback_cycles: the callback's own cycles, summed, so the
+// scope's cost can leave them out.
+constexpr int                          kScopeRing = 2048;
+extern core::ScopeRing<kScopeRing>     scope_ring;
+extern volatile uint32_t               callback_cycles;
+void                                   InitScope(float sample_rate);
+bool                                   RunScope(ui::Ui& ui);
+float                                  ScopeCpu(); // the analyser's share of the CPU, over the last second
 
 // display.cpp
 void ShowFrame(const ui::Canvas& c); // skipped by the driver if nothing changed

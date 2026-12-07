@@ -1,7 +1,7 @@
 # Pollen firmware (BOOT_SRAM: stored in QSPI by the Daisy bootloader, run from SRAM).
 # Build from the top level with `make firmware`, which builds libDaisy first.
 TARGET = Pollen
-CPP_SOURCES = main.cpp audio.cpp storage_qspi.cpp display.cpp
+CPP_SOURCES = main.cpp audio.cpp storage_qspi.cpp display.cpp scope.cpp
 
 # libDaisy is a git submodule, pinned to v9.0.0
 LIBDAISY_DIR ?= ../lib/libDaisy
@@ -19,6 +19,16 @@ endif
 ifdef POLLEN_DIAG
 C_DEFS += -DPOLLEN_DIAG
 endif
+
+# CMSIS-DSP's real FFT for the spectrum scope (app/cmsis_fft.h): only the 1024-point
+# tables, as the top-level Makefile's CMSIS_FFT_* build it for the bench and QEMU.
+CMSIS_DSP = $(LIBDAISY_DIR)/Drivers/CMSIS-DSP
+C_SOURCES += $(addprefix $(CMSIS_DSP)/Source/TransformFunctions/,arm_rfft_fast_f32.c arm_rfft_fast_init_f32.c \
+               arm_cfft_f32.c arm_cfft_init_f32.c arm_cfft_radix8_f32.c arm_bitreversal2.c) \
+             $(addprefix $(CMSIS_DSP)/Source/CommonTables/,arm_common_tables.c arm_const_structs.c)
+C_DEFS += -DARM_DSP_CONFIG_TABLES -DARM_FFT_ALLOW_TABLES -DARM_TABLE_TWIDDLECOEF_F32_512 \
+          -DARM_TABLE_BITREVIDX_FLT_512 -DARM_TABLE_TWIDDLECOEF_RFFT_F32_1024
+C_INCLUDES += -I$(CMSIS_DSP)/PrivateInclude
 
 SYSTEM_FILES_DIR = $(LIBDAISY_DIR)/core
 include $(SYSTEM_FILES_DIR)/Makefile

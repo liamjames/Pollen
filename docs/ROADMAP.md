@@ -30,7 +30,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 | ID | Found | Symptom | Cause | Fix | Status |
 |---|---|---|---|---|---|
 | F1 | 2026-12-07, M3 build | SYSTEM → UPDATE crashes the module: after GO the screen freezes and the audio stops | Probably not a crash. UPDATE resets the chip into the Daisy bootloader, which waits for USB with no timeout; it can't draw, so the OLED kept the last frame, and nothing said what was happening M3: UPDATE removed from the UI (the user, 2026-12-07: too easy to reach by accident in a performance). The bootloader is reached with the Patch SM's RESET and BOOT buttons only (FLASHING.md); holding both encoders does nothing | Closed (removed) |
-| F2 | 2026-12-07, M3 build | The frequency spectrum (FFT) isn't working: HOME's SCOPE view shows the meters, and there is no SCOPE page | Not built yet: the analyser, the SCOPE page and HOME's SCOPE MINI view are M4 | M4, straight after M3. Meanwhile HOME's SCOPE view says so | Open (M4) |
+| F2 | 2026-12-07, M3 build | The frequency spectrum (FFT) isn't working: HOME's SCOPE view shows the meters, and there is no SCOPE page | Not built yet: the analyser, the SCOPE page and HOME's SCOPE MINI view are M4 | M4, straight after M3. Built (analyser, SCOPE page, SCOPE MINI, EQ's spectrum); to check on the module | Built, to check |
 
 **Sizes** are relative effort: **S** about 1-3 focused days, **M** about 1-2 weeks, **L** about 2-4 weeks. They are estimates to plan with, not promises. Each milestone ends with a tagged build from CI and, from M3 on, a hardware check.
 

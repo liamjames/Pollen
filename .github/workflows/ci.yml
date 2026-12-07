@@ -110,7 +110,7 @@ jobs:
       - name: Compare with the mock-ups that share their data
         run: |
           pip install --quiet pillow
-          python3 tools/compare_screens.py build/screens docs/ux comp comp-char comp-all sat-off preset-load preset-save touch-knob eq-plot eq-plot-off sat-tape sat-xfmr sat-tube limit-hist knobs
+          python3 tools/compare_screens.py build/screens docs/ux comp comp-char comp-all sat-off preset-load preset-save touch-knob eq-plot eq-plot-off sat-tape sat-xfmr sat-tube limit-hist knobs scope-overlay scope-diff scope-avg scope-edit home-scope
 
       - name: Upload the screens
         if: always()
@@ -197,7 +197,7 @@ jobs:
       - name: Check out (for the licences)
         uses: actions/checkout@v7
         with:
-          submodules: true
+          submodules: recursive
 
       - name: Download the build
         uses: actions/download-artifact@v8
@@ -212,6 +212,8 @@ jobs:
           # libDaisy (MIT, with ST and Arm parts) is linked into the image, so its licence goes with it
           cp LICENSE.md dist/LICENSE.md
           cp lib/libDaisy/LICENSE dist/LICENSE-libDaisy.txt
+          # CMSIS-DSP's FFT (Apache 2.0) is compiled in for the spectrum scope
+          cp lib/libDaisy/Drivers/CMSIS-DSP/LICENSE.txt dist/LICENSE-CMSIS-DSP.txt
           (cd dist && sha256sum Pollen.bin > SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" dist/Pollen.bin dist/LICENSE.md dist/LICENSE-libDaisy.txt \
-            dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+            dist/LICENSE-CMSIS-DSP.txt dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

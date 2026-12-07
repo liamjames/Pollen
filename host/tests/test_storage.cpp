@@ -130,7 +130,8 @@ TEST(storage_settings_survive_a_power_cut_anywhere)
     FakeFlash&     f = Flash();
     const ParamSet a = State(3), b = State(4);
     int            trials = 0, got_a = 0, got_b = 0, bad = 0;
-    for(long cut = 0; cut <= 4096 + 600; cut += (cut < 4096 ? 61 : 1), ++trials)
+    for(long cut = 0; cut <= kSector + kHeaderBytes + kNumParams * kPairBytes + 64;
+         cut += (cut < kSector ? 61 : 1), ++trials)
     {
         f = FakeFlash();
         {

@@ -38,6 +38,9 @@ enum class Unit : uint8_t
     kPct,
     kRatio,
     kMin,
+    kSec,
+    kDbOct, // dB per octave
+    kDbSec, // dB per second
 };
 enum class Page : uint8_t
 {
@@ -127,6 +130,16 @@ enum class ParamId : uint16_t
     kLimRelMode,
     kTruePeak,
     kOutput, // M3: the mini R OUTPUT level (appended: ids are storage keys)
+    // SCOPE (M4)
+    kScopeView,
+    kScopeSlot,
+    kScopeSource,
+    kScopeAvg,
+    kScopeTilt,
+    kScopeRange,
+    kScopeChannel,
+    kScopeNorm,
+    kScopeFall,
 
     kCount
 };
@@ -170,6 +183,10 @@ namespace names
     inline constexpr const char* kSatType[]   = {"TAPE", "XFORMER", "TUBE"};
     inline constexpr const char* kRelMode[]   = {"FIXED", "AUTO"};
     inline constexpr const char* kTruePeak[]  = {"OFF", "2X", "4X"};
+    inline constexpr const char* kScopeView[] = {"OVERLAY", "DIFF", "AVG"};
+    inline constexpr const char* kScopeSlot[] = {"R1", "R2", "R3", "R4"};
+    inline constexpr const char* kScopeSrc[]  = {"OUT", "IN"};
+    inline constexpr const char* kScopeChan[] = {"MONO", "L", "R", "SIDE"};
 } // namespace names
 
 // Character raw values, in the UI's order.
@@ -272,6 +289,18 @@ namespace detail
         // The rig's output level, not the sound: saved, never in a preset. Mini R cuts from
         // this BASE (fully clockwise) by up to 60 dB; at -60 dB the engine is silent.
         Lin(ParamId::kOutput, "OUTPUT", -600, 0, 0, 0.1f, Unit::kDb, Page::kKnobs, 7, kSaved | kSmooth | kKnob, 600),
+
+        // SCOPE (SCOPE.md, Spectrum scope): the rig's, saved, never in a preset. Order 2 is
+        // CAPTURE (a UI action).
+        Enum(ParamId::kScopeView, "VIEW", names::kScopeView, 0, Page::kScope, 0, kSaved),
+        Enum(ParamId::kScopeSlot, "SLOT", names::kScopeSlot, 0, Page::kScope, 1, kSaved),
+        Enum(ParamId::kScopeSource, "SOURCE", names::kScopeSrc, 0, Page::kScope, 3, kSaved),
+        Lin(ParamId::kScopeAvg, "AVG TIME", 30, 100, 50, 0.1f, Unit::kSec, Page::kScope, 4, kSaved),
+        Lin(ParamId::kScopeTilt, "TILT", 0, 9, 9, 0.5f, Unit::kDbOct, Page::kScope, 5, kSaved),
+        Lin(ParamId::kScopeRange, "RANGE", 2, 4, 3, 12.0f, Unit::kDb, Page::kScope, 6, kSaved),
+        Enum(ParamId::kScopeChannel, "CHANNEL", names::kScopeChan, 0, Page::kScope, 7, kSaved),
+        Enum(ParamId::kScopeNorm, "NORMALISE", names::kOffOn, 1, Page::kScope, 8, kSaved),
+        Lin(ParamId::kScopeFall, "FALL", 5, 60, 20, 1.0f, Unit::kDbSec, Page::kScope, 9, kSaved),
     };
 
     struct Table

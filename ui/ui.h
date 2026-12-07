@@ -27,6 +27,7 @@
 #include "core/meters.h"
 #include "core/params.h"
 #include "core/presets.h"
+#include "core/scope.h"
 #include "ui/canvas.h"
 #include "ui/format.h"
 #include "ui/input.h"
@@ -138,8 +139,32 @@ class Ui
     static constexpr uint32_t kTouchMs   = 1200;
     static constexpr int      kBandAll   = 3;
     static constexpr int      kFastTurn  = 3; // detents in one poll that count as fast
+    static constexpr uint32_t kEditMs    = 2000; // SCOPE's edit line
 
-    Ui(core::ParamStore& store, UiHost& host) : store_(store), host_(host) { BuildItems(); }
+    Ui(core::ParamStore& store, UiHost& host) : store_(store), host_(host)
+    {
+        BuildItems();
+        for(int col = 0; col < kWidth; ++col)
+            oct_[col] = static_cast<float>(std::log2(ColumnHz(col) / 1000.0));
+    }
+
+    // The analyser's latest frame (the main loop, after each one). While SCOPE is frozen
+    // the traces stay; the reference slots and the CPU figure always follow.
+    void Scope(const core::ScopeData& d)
+    {
+        if(!frozen_)
+        {
+            std::memcpy(scope_.live, d.live, sizeof(scope_.live));
+            std::memcpy(scope_.avg, d.avg, sizeof(scope_.avg));
+            scope_.frames = d.frames;
+        }
+        std::memcpy(scope_.ref, d.ref, sizeof(scope_.ref));
+        std::memcpy(scope_.ref_valid, d.ref_valid, sizeof(scope_.ref_valid));
+        scope_.cpu = d.cpu;
+    }
+    const core::ScopeData& ScopeShown() const { return scope_; }
+    bool                   Frozen() const { return frozen_; }
+    bool                   Editing(uint32_t now) const { return static_cast<int32_t>(edit_until_ - now) > 0; }
 
     Page CurrentPage() const
     {
@@ -203,13 +228,21 @@ class Ui
                     store_.Step(ParamId::kUiHomeView, e.steps > 0 ? 1 : -1);
                 else
                     Turn(e.steps, now);
+                if(p == Page::kScope)
+                    edit_until_ = now + kEditMs;
                 break;
             case Ev::kClickRight:
-                if(p != Page::kHome && count_[Index(p)] > 0)
+                if(p == Page::kScope && !Editing(now))
+                    ; // the first click only shows the edit line
+                else if(p != Page::kHome && count_[Index(p)] > 0)
                     SetItem(p, (ItemIndex() + 1) % count_[Index(p)]);
+                if(p == Page::kScope)
+                    edit_until_ = now + kEditMs;
                 break;
             case Ev::kHoldRight:
-                if(p != Page::kHome)
+                if(p == Page::kScope)
+                    frozen_ = !frozen_;
+                else if(p != Page::kHome)
                     ResetItem();
                 break;
             case Ev::kBothHold: break; // bound to nothing (UPDATE was removed)
@@ -239,10 +272,12 @@ class Ui
             if(view == 1)
                 DrawHomeBig(c);
             else if(view == 2)
-                DrawHomeScopeNotYet(c); // SCOPE MINI arrives with the scope (M4)
+                DrawHomeScope(c);
             else
                 DrawHome(c, m, now);
         }
+        else if(p == Page::kScope)
+            DrawScope(c, now);
         else if(p == Page::kEq)
             DrawEqPlot(c, m);
         else
@@ -386,6 +421,15 @@ class Ui
         Header(c, "EQ", id != ParamId::kCount ? core::Def(id).name : "", on, Beat::kNone, 0);
         if(*v)
             c.InvText(104 - Canvas::Width(v, kFont6x8) - 2, 0, v, kFont6x8);
+
+        if(scope_.frames > 0) // SCOPE's live trace (after its TILT), a 25% dither area
+        {
+            const float range = store_.Physical(ParamId::kScopeRange);
+            for(int col = 0; col < kWidth; col += 2)
+                for(int y = LevelRow(Tilted(scope_.live[col], col), range, kPlotY0, kPlotY1); y <= kPlotY1; ++y)
+                    if(y % 2 == 0)
+                        c.Set(col, y);
+        }
 
         for(const float xo : {e.comp.xover_lo_hz, e.comp.xover_hi_hz})
             c.VLine(HzColumn(xo), kPlotY0, kPlotY1, 3);
@@ -905,8 +949,13 @@ class Ui
 
     void DrawCpuPanel(Canvas& c, const core::Meters& m) const
     {
-        char v[12], *p;
+        char v[16], *p;
         c.Text(82, 12, "CPU", kFont4x6);
+        // the spectrum scope's own share (main loop, DWT), beside the callback's
+        p = fmt::Fixed(std::strcpy(v, "SC") + 2, fmt::Round(scope_.cpu * 1000.0f), 1, false);
+        p[0] = '%';
+        p[1] = '\0';
+        c.Text(127 - Canvas::Width(v, kFont4x6), 12, v, kFont4x6);
         p    = fmt::Fixed(v, fmt::Round(m.cpu * 100.0f), 0, false);
         p[0] = '%';
         p[1] = '\0';
@@ -982,12 +1031,205 @@ class Ui
             c.Rect(x, 32 - n, x + 1, 31, true);
     }
 
-    // HOME's SCOPE MINI view until the analyser exists (ROADMAP F2, M4).
-    static void DrawHomeScopeNotYet(Canvas& c)
+    // ---- SCOPE (UX.md, SCOPE) ----
+
+    static constexpr int kScopeY0 = 7, kScopeY1 = 31, kMiniY0 = 16;
+
+    // The trace's level at column col with SCOPE's TILT about 1 kHz.
+    float Tilted(float db, int col) const { return db + store_.Physical(ParamId::kScopeTilt) * oct_[col]; }
+    // A reference slot's level at col (untilted, as the analyser's).
+    float RefDb(int slot, int col) const { return 0.5f * scope_.ref[slot][col]; }
+    // dB to a row: 0 dB at y0, -range at y1.
+    static int LevelRow(float db, float range, int y0, int y1)
     {
-        c.Text(0, 0, "SCOPE", kFont6x8);
-        c.Text(0, 12, "THE SPECTRUM COMES IN M4", kFont4x6);
-        c.Text(0, 20, "TURN RIGHT: METERS", kFont4x6);
+        const int y = y0 + static_cast<int>(std::lround(-db / range * static_cast<float>(y1 - y0)));
+        return y < y0 ? y0 : y > y1 ? y1 : y;
+    }
+    bool HasRef() const { return scope_.ref_valid[store_.Get(ParamId::kScopeSlot)]; }
+
+    // The live trace minus the reference, averaged over each compressor band's columns:
+    // `L+1.5 M-0.5 H-2.0`. Empty without a reference or a frame.
+    void BandDiffs(char* out, int cap) const
+    {
+        out[0] = '\0';
+        if(!HasRef() || scope_.frames == 0)
+            return;
+        const int   slot  = store_.Get(ParamId::kScopeSlot);
+        const float xo[2] = {store_.Physical(ParamId::kXoverLo), store_.Physical(ParamId::kXoverHi)};
+        float       sum[3] = {};
+        int         n[3]   = {};
+        for(int col = 0; col < kWidth; ++col)
+        {
+            const double hz = ColumnHz(col);
+            const int    b  = hz < double(xo[0]) ? 0 : hz < double(xo[1]) ? 1 : 2;
+            sum[b] += scope_.live[col] - RefDb(slot, col);
+            ++n[b];
+        }
+        static const char kTag[3] = {'L', 'M', 'H'};
+        char*             p       = out;
+        for(int b = 0; b < 3 && p + 8 < out + cap; ++b)
+        {
+            if(b)
+                *p++ = ' ';
+            *p++ = kTag[b];
+            const int32_t v = n[b] ? fmt::Round(sum[b] / float(n[b]) * 10.0f) : 0;
+            if(v == 0)
+                *p++ = '+';
+            p = fmt::Fixed(p, v, 1, true);
+        }
+    }
+
+    // `IN`, `OUT L`, `IN SIDE`: the source and channel, unless OUT MONO.
+    void SourceTag(char* out, int cap) const
+    {
+        const int32_t src = store_.Get(ParamId::kScopeSource), ch = store_.Get(ParamId::kScopeChannel);
+        out[0]            = '\0';
+        if(src == 0 && ch == 0)
+            return;
+        Join(out, cap, core::names::kScopeSrc[src], ch ? core::names::kScopeChan[ch] : "", "");
+    }
+
+    // The live (or, on AVG, the average) trace: a solid line with a 1 px cleared halo.
+    void TraceLine(Canvas& c, const float* tr, float range, int y0, int y1) const
+    {
+        int pts[kWidth];
+        for(int col = 0; col < kWidth; ++col)
+            pts[col] = LevelRow(Tilted(tr[col], col), range, y0, y1);
+        for(int pass = 0; pass < 2; ++pass)
+            for(int col = 0; col < kWidth; ++col)
+            {
+                int a = pts[col], b = col ? pts[col - 1] : pts[col];
+                if(a > b)
+                {
+                    const int t = a;
+                    a           = b;
+                    b           = t;
+                }
+                if(pass == 0)
+                {
+                    for(int y = a - 1; y <= b + 1; ++y)
+                        if(y >= y0 && y <= y1)
+                            c.Set(col, y, false);
+                }
+                else
+                    c.VLine(col, a, b);
+            }
+    }
+
+    // The header (`R1 OVR  L+1.5 M-0.5 H-2.0`, the source at the right, FROZEN) or, for 2 s
+    // after the right encoder moves, the edit line `>TILT 4.5DB/OCT  5/9` over a solid rule.
+    void DrawScopeHeader(Canvas& c, uint32_t now) const
+    {
+        char line[40];
+        if(Editing(now))
+        {
+            const Item    it = CurrentItem();
+            const int32_t raw = store_.Get(it.id);
+            char          v[kValueChars], idx[8];
+            Join(line, sizeof(line), ">", "", core::Def(it.id).name);
+            const int x = c.Text(0, 0, line, kFont4x6) + 4; // the value one space after the name
+            FormatValue(it.id, raw, v);
+            Join(line, sizeof(line), v, "", UnitText(it.id, raw, false));
+            c.Text(x, 0, line, kFont4x6);
+            char* p = fmt::Fixed(idx, ItemIndex() + 1, 0, false);
+            *p++    = '/';
+            fmt::Fixed(p, count_[Index(Page::kScope)], 0, false);
+            c.Text(kWidth - Canvas::Width(idx, kFont4x6), 0, idx, kFont4x6);
+            c.HLine(0, kWidth - 1, 6);
+            return;
+        }
+        static const char* const kView[] = {"OVR", "DIFF", "AVG"};
+        char                     diffs[24];
+        BandDiffs(diffs, sizeof(diffs));
+        Join(line, sizeof(line), core::names::kScopeSlot[store_.Get(ParamId::kScopeSlot)],
+             kView[store_.Get(ParamId::kScopeView)], *diffs ? "  " : "");
+        std::strncat(line, diffs, sizeof(line) - std::strlen(line) - 1);
+        c.Text(0, 0, line, kFont4x6);
+        if(frozen_)
+            c.InvText(kWidth - Canvas::Width("FROZEN", kFont4x6) - 2, 0, "FROZEN", kFont4x6);
+        else
+        {
+            SourceTag(line, sizeof(line));
+            c.Text(kWidth - Canvas::Width(line, kFont4x6), 0, line, kFont4x6);
+        }
+    }
+
+    // SCOPE: 20 Hz-20 kHz over 128 columns, 0 dB at the top, -RANGE at the bottom.
+    // OVERLAY: the reference a 50% dither area, the live trace over it. DIFF: live minus
+    // the reference about a dotted centre line, +-RANGE/4. AVG: OVERLAY with the average.
+    // The crossovers tick the top.
+    void DrawScope(Canvas& c, uint32_t now) const
+    {
+        const int32_t view  = store_.Get(ParamId::kScopeView);
+        const int32_t slot  = store_.Get(ParamId::kScopeSlot);
+        const float   range = store_.Physical(ParamId::kScopeRange);
+        const bool    ref = HasRef(), trace = scope_.frames > 0;
+        if(view == 1)
+        {
+            const int mid = (kScopeY0 + kScopeY1) / 2, half = (kScopeY1 - kScopeY0) / 2;
+            c.HLine(0, kWidth - 1, mid, 2);
+            if(ref && trace)
+                for(int col = 0; col < kWidth; ++col)
+                {
+                    float d = (scope_.live[col] - RefDb(slot, col)) / (range * 0.25f);
+                    d       = d < -1.0f ? -1.0f : d > 1.0f ? 1.0f : d;
+                    const int n = static_cast<int>(std::lround(d * static_cast<float>(half)));
+                    c.VLine(col, n > 0 ? mid - n : mid, n > 0 ? mid : mid - n);
+                }
+        }
+        else
+        {
+            if(ref)
+                for(int col = 0; col < kWidth; ++col)
+                    for(int y = LevelRow(Tilted(RefDb(slot, col), col), range, kScopeY0, kScopeY1); y <= kScopeY1;
+                        ++y)
+                        if((col + y) % 2 == 0)
+                            c.Set(col, y);
+            if(trace)
+                TraceLine(c, view == 2 ? scope_.avg : scope_.live, range, kScopeY0, kScopeY1);
+        }
+        if(!ref && view == 1)
+        {
+            char line[16];
+            Join(line, sizeof(line), core::names::kScopeSlot[slot], "EMPTY", "");
+            const int w = Canvas::Width(line, kFont4x6);
+            c.Rect(62 - w / 2, 14, 66 + w / 2, 22, true, false);
+            c.Text(64 - w / 2, 16, line, kFont4x6);
+        }
+        for(const ParamId xo : {ParamId::kXoverLo, ParamId::kXoverHi})
+            c.VLine(HzColumn(store_.Physical(xo)), kScopeY0, kScopeY0 + 1);
+        DrawScopeHeader(c, now);
+    }
+
+    // HOME, SCOPE MINI: HOME's top row, the band differences (or the source), and the live
+    // trace at half height, filled 50% under the line.
+    void DrawHomeScope(Canvas& c) const
+    {
+        c.Text(0, 0, "---.-", kFont6x8); // tempo: the clock tracker arrives in M5
+        c.Text(31, 1, "BPM", kFont4x6);
+        char label[12];
+        PresetLabel(label, sizeof(label));
+        c.Text(76, 1, label, kFont4x6, true, layout::kNameRight);
+        BeatPips(c, Beat::kNone, 0);
+
+        char line[40], tag[16];
+        BandDiffs(line, sizeof(line));
+        c.Text(0, 9, line, kFont4x6);
+        if(frozen_)
+            c.InvText(kWidth - Canvas::Width("FROZEN", kFont4x6) - 2, 8, "FROZEN", kFont4x6);
+        else
+        {
+            SourceTag(tag, sizeof(tag));
+            c.Text(kWidth - Canvas::Width(tag, kFont4x6), 9, tag, kFont4x6);
+        }
+        if(scope_.frames == 0)
+            return;
+        const float range = store_.Physical(ParamId::kScopeRange);
+        for(int col = 0; col < kWidth; ++col)
+            for(int y = LevelRow(Tilted(scope_.live[col], col), range, kMiniY0, kScopeY1) + 1; y <= kScopeY1; ++y)
+                if((col + y) % 2 == 0)
+                    c.Set(col, y);
+        TraceLine(c, scope_.live, range, kMiniY0, kScopeY1);
     }
 
     void DrawHomeBig(Canvas& c) const
@@ -1041,6 +1283,10 @@ class Ui
     uint32_t          lim_col_start_      = 0;
     int               touch_knob_             = 0;
     uint32_t          touch_until_            = 0;
+    core::ScopeData   scope_;
+    float             oct_[kWidth] = {}; // octaves from 1 kHz, per column
+    bool              frozen_      = false;
+    uint32_t          edit_until_  = 0;
 };
 
 } // namespace pollen::ui
