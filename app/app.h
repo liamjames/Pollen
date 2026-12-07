@@ -43,5 +43,6 @@ class QspiFlash
 // display.cpp
 void ShowFrame(const ui::Canvas& c); // skipped by the driver if nothing changed
 void SetBrightness(int32_t level);   // SYSTEM -> BRIGHTNESS, 1-16
+void ShowFrameBytewise(const ui::Canvas& c); // diagnostics: one I2C transaction per byte
 
 } // namespace pollen::app

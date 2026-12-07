@@ -15,6 +15,11 @@ ifdef POLLEN_VERSION
 C_DEFS += '-DPOLLEN_VERSION="$(POLLEN_VERSION)"'
 endif
 
+# POLLEN_DIAG=1: show each power-up stage on the screen (A-E), for bring-up on the module.
+ifdef POLLEN_DIAG
+C_DEFS += -DPOLLEN_DIAG
+endif
+
 SYSTEM_FILES_DIR = $(LIBDAISY_DIR)/core
 include $(SYSTEM_FILES_DIR)/Makefile
 

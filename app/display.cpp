@@ -13,6 +13,12 @@ void ShowFrame(const ui::Canvas& c)
     hw.display.Update();
 }
 
+void ShowFrameBytewise(const ui::Canvas& c)
+{
+    hw.display.Blit(c.Data());
+    hw.display.UpdateBytewise();
+}
+
 void SetBrightness(int32_t level)
 {
     // 1-16 -> SSD1306 contrast 15..255.

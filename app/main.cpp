@@ -65,6 +65,24 @@ namespace
         }
         return hw.encoder[kali::ENC_LEFT].Pressed();
     }
+#ifdef POLLEN_DIAG
+    // Bring-up: each power-up stage shows a letter for 1.5 s. A is sent a byte at a time
+    // (kali-blank's way), B as whole pages (Pollen's burst transport), the rest a byte at a
+    // time so they show whatever B does. The last letter seen is where power-up stopped.
+    void Stage(const char* label, bool burst = false)
+    {
+        canvas.Clear();
+        canvas.Text(2, 2, label, ui::kFont11x18);
+        canvas.Text(2, 24, "POLLEN DIAG", ui::kFont4x6);
+        if(burst)
+            ShowFrame(canvas);
+        else
+            ShowFrameBytewise(canvas);
+        System::Delay(1500);
+    }
+#else
+    void Stage(const char*, bool = false) {}
+#endif
 } // namespace
 } // namespace pollen::app
 
@@ -76,14 +94,19 @@ int main()
     using daisy::System;
 
     hw.Init(48);
+    Stage("A BYTE");
+    Stage("B BURST", true);
     const bool safe = LeftHeldAtPowerUp();
+    Stage("C SAFE");
 
     const core::BootResult boot = core::PowerUp(storage, safe, boot_set);
+    Stage("D FLASH");
     store.Defaults();
     store.Apply(boot_set);
     autosave.Reset(store.Edits()); // nothing to save until something is edited
 
     StartAudio(); // silent first, then a 100 ms fade-in
+    Stage("E AUDIO");
 
     ui::Ui& ui         = ui_main;
     int32_t brightness = store.Get(ParamId::kBrightness);

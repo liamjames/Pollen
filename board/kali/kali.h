@@ -161,6 +161,16 @@ class BurstI2CTransport
         }
     }
 
+    /** libDaisy's way: one transaction per byte (diagnostics; kali-blank drives the screen like this). */
+    void SendDataBytewise(const uint8_t* data, size_t size)
+    {
+        for(size_t i = 0; i < size; i++)
+        {
+            uint8_t buf[2] = {0x40, data[i]};
+            i2c_.TransmitBlocking(address_, buf, 2, 1000);
+        }
+    }
+
   private:
     static constexpr size_t kChunk = 128;
     daisy::I2CHandle        i2c_;
@@ -201,6 +211,20 @@ class OledDriver : public daisy::SSD130xDriver<kScreenWidth, kScreenHeight, Burs
             transport_.SendCommand(0x00);        // column, low nibble
             transport_.SendCommand(0x10);        // column, high nibble
             transport_.SendData(&buffer_[kScreenWidth * page], kScreenWidth);
+        }
+    }
+
+    /** The whole frame, one I2C transaction per byte (diagnostics). */
+    void UpdateBytewise()
+    {
+        std::memcpy(shadow_, buffer_, sizeof(buffer_));
+        dirty_ = false;
+        for(uint8_t page = 0; page < kScreenHeight / 8; page++)
+        {
+            transport_.SendCommand(0xB0 + page);
+            transport_.SendCommand(0x00);
+            transport_.SendCommand(0x10);
+            transport_.SendDataBytewise(&buffer_[kScreenWidth * page], kScreenWidth);
         }
     }
 
