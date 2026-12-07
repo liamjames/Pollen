@@ -1,6 +1,6 @@
 // Pollen core: the saved state and the user presets in flash. Platform-free.
 //
-// Layout (ARCHITECTURE.md, Storage): the last 64 KB of QSPI as sixteen 4 KB sectors.
+// Layout (ARCHITECTURE.md, Storage): 64 KB of QSPI as sixteen 4 KB sectors.
 //   0-5    current-settings ring: each save goes to the next sector, sequence + 1;
 //          at power-up the newest valid record wins
 //   6-13   user presets U1-U16, two per sector (halves at 0 and 2048)

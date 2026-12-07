@@ -1,4 +1,5 @@
-// Pollen firmware: core::Storage's flash, the last 64 KB of the Patch SM's QSPI chip.
+// Pollen firmware: core::Storage's flash, 64 KB of the Patch SM's QSPI chip at 0x7E0000,
+// clear of the chip's last bytes (see QspiFlash::kBase in app.h).
 //
 // The chip is memory-mapped at 0x90000000, so Read() is a pointer. Erase and Write take
 // the chip out of memory-mapped mode while they run (libDaisy does this), which is safe

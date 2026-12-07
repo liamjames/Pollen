@@ -2,7 +2,7 @@
 //
 //   main.cpp           power-up, then the main loop: input -> UI, frames, autosave
 //   audio.cpp          the audio callback (M1: passthrough with IN TRIM, BYPASS and meters)
-//   storage_qspi.cpp   core::Storage's flash: the last 64 KB of the QSPI chip
+//   storage_qspi.cpp   core::Storage's flash: 64 KB of the QSPI chip, below its last 64 KB
 //   display.cpp        canvas -> OLED, brightness
 //
 // Threads: the audio callback (SAI DMA interrupt) and the main loop. The callback only
@@ -33,7 +33,12 @@ class QspiFlash
 {
   public:
     static constexpr int      kSectorSize = 4096, kSectors = 16;
-    static constexpr uint32_t kBase       = 0x7F0000; // the last 64 KB of the 8 MB chip
+    // The 64 KB below the chip's last 64 KB. Not the last 64 KB: reading the chip's final
+    // bytes through the memory map leaves the QUADSPI stuck, so the next read never returns
+    // (STM32H750 errata ES0392, "Memory-mapped read of last memory byte fails"; it hung power-up on the
+    // module). Nothing may read the last 64 KB through the memory map.
+    static constexpr uint32_t kBase = 0x7E0000;
+    static_assert(kBase + kSectors * kSectorSize <= 0x800000 - 0x10000, "keep clear of the chip's last 64 KB");
 
     const uint8_t* Read(int sector) const;
     bool           Erase(int sector);
@@ -43,5 +48,6 @@ class QspiFlash
 // display.cpp
 void ShowFrame(const ui::Canvas& c); // skipped by the driver if nothing changed
 void SetBrightness(int32_t level);   // SYSTEM -> BRIGHTNESS, 1-16
+void ShowFrameBytewise(const ui::Canvas& c); // diagnostics: one I2C transaction per byte
 
 } // namespace pollen::app

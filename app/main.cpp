@@ -9,6 +9,7 @@
 //
 // The main loop: encoder turns and presses -> ui::InputModel -> ui::Ui; a frame at most
 // every 33 ms; brightness; autosave 3 s after the last edit.
+#include <cstring>
 #include "app/app.h"
 #include "core/boot.h"
 #include "core/settings.h"
@@ -65,8 +66,188 @@ namespace
         }
         return hw.encoder[kali::ENC_LEFT].Pressed();
     }
+#ifdef POLLEN_DIAG
+    // Bring-up: each power-up stage shows a letter for 1.5 s. A is sent a byte at a time
+    // (kali-blank's way), B as whole pages (Pollen's burst transport), the rest a byte at a
+    // time so they show whatever B does. The last letter seen is where power-up stopped.
+    // Hex and decimal without printf.
+    char* Hex(char* p, uint32_t v)
+    {
+        for(int i = 7; i >= 0; --i)
+            *p++ = "0123456789ABCDEF"[(v >> (4 * i)) & 15];
+        *p = 0;
+        return p;
+    }
+    char* Dec(char* p, uint32_t v)
+    {
+        char t[11];
+        int  n = 0;
+        do
+            t[n++] = static_cast<char>('0' + v % 10);
+        while((v /= 10) != 0);
+        while(n > 0)
+            *p++ = t[--n];
+        *p = 0;
+        return p;
+    }
+    char* Put(char* p, const char* s)
+    {
+        while(*s)
+            *p++ = *s++;
+        *p = 0;
+        return p;
+    }
+
+    // Waits on TIM2 (a free-running hardware counter, no interrupt needed) and redraws
+    // every 250 ms with the SysTick count: if T stops moving while the screen still
+    // updates, the SysTick interrupt has stopped; if the whole screen freezes, the CPU is
+    // stuck (a fault shows its own screen).
+    void Stage(const char* label, bool burst = false, const char* sub = "POLLEN DIAG", uint32_t ms = 1500)
+    {
+        const uint32_t per_ms = System::GetTickFreq() / 1000;
+        uint32_t       waited = 0;
+        do
+        {
+            canvas.Clear();
+            canvas.Text(2, 2, label, ui::kFont11x18);
+            canvas.Text(2, 23, sub, ui::kFont6x8);
+            char t[16], *q = Put(t, "T");
+            Dec(q, HAL_GetTick());
+            canvas.Text(98, 2, t, ui::kFont4x6);
+            if(burst)
+                ShowFrame(canvas);
+            else
+                ShowFrameBytewise(canvas);
+            const uint32_t t0 = System::GetTick();
+            while(System::GetTick() - t0 < 250 * per_ms) {}
+            waited += 250;
+        } while(waited < ms);
+    }
+
+    // The storage area before core::PowerUp touches it: a map of the 16 sectors
+    // ('.' blank, 'P' a Pollen record, 'X' anything else), then the erase PowerUp would
+    // do on a non-blank spare sector, step by step.
+    void ProbeStorage()
+    {
+        Stage("D0 READ", false, "READING QSPI");
+        char map[17];
+        for(int s = 0; s < 16; ++s)
+        {
+            const uint8_t* d     = flash.Read(s);
+            bool           blank = true;
+            for(int i = 0; i < QspiFlash::kSectorSize && blank; ++i)
+                blank = d[i] == 0xFF;
+            uint32_t magic;
+            std::memcpy(&magic, d, 4);
+            map[s] = blank ? '.' : magic == core::kRecordMagic ? 'P' : 'X';
+        }
+        map[16] = 0;
+        Stage("D1 MAP", false, map, 4000);
+        // Each kind of read on its own, then the steps of Storage::Boot one at a time.
+        auto show = [](const char* label, uint32_t v) {
+            char t[24], *q = Put(t, "VALUE ");
+            Hex(q, v);
+            Stage(label, false, t, 1000);
+        };
+        Stage("S1 BYTE", false, "READING", 500);
+        show("S1 BYTE", *reinterpret_cast<volatile const uint8_t*>(0x90000000u + QspiFlash::kBase));
+        Stage("S2 HALF", false, "READING", 500);
+        show("S2 HALF", *reinterpret_cast<volatile const uint16_t*>(0x90000004u + QspiFlash::kBase));
+        Stage("S3 WORD", false, "READING", 500);
+        show("S3 WORD", *reinterpret_cast<volatile const uint32_t*>(0x90000008u + QspiFlash::kBase));
+        Stage("S4 IMAGE", false, "READING", 500);
+        show("S4 IMAGE", *reinterpret_cast<volatile const uint32_t*>(0x90040000u));
+        Stage("S5 DEFLT", false, "DEFAULTS", 500);
+        boot_set.Defaults();
+        Stage("S6 CHECK", false, "SECTOR 0", 500);
+        core::RecordInfo info;
+        const bool       rec = core::Check(flash.Read(0), QspiFlash::kSectorSize, info);
+        Stage("S7 DONE", false, rec ? "RECORD" : "NO RECORD");
+        Stage("D5 BOOT", false, "STORAGE BOOT");
+        const auto st = storage.Boot(boot_set);
+        Stage("D6 DONE", false, st == core::BootState::kBlank ? "BLANK" : st == core::BootState::kReset ? "RESET" : "RESTORED");
+        if(map[15] == '.')
+            return;
+        Stage("D2 ERASE", false, "SECTOR 15");
+        const bool ok = flash.Erase(15);
+        Stage(ok ? "D3 OK" : "D3 FAIL", false, "ERASE RETURNED");
+        const uint8_t* d     = flash.Read(15);
+        bool           blank = true;
+        for(int i = 0; i < QspiFlash::kSectorSize && blank; ++i)
+            blank = d[i] == 0xFF;
+        Stage(blank ? "D4 BLANK" : "D4 NOT", false, "SECTOR 15 READ");
+    }
+#else
+    void InstallTrap() {}
+    void Stage(const char*, bool = false) {}
+    void ProbeStorage() {}
+#endif
 } // namespace
 } // namespace pollen::app
+
+#ifdef POLLEN_DIAG
+extern "C" void  Default_Handler();
+extern "C" void* g_pfnVectors[0xa6];
+
+// Any fault or unhandled interrupt: what, where, then stop.
+extern "C" __attribute__((used)) void DiagTrapC(const uint32_t* frame)
+{
+    using namespace pollen::app;
+    const uint32_t vec = SCB->ICSR & 0x1FFu;
+    char           l1[32], l2[32], l3[32], l4[32], *p;
+    p = Put(l1, "TRAP VEC ");
+    p = Dec(p, vec);
+    p = Put(p, " CFSR ");
+    Hex(p, SCB->CFSR);
+    p = Put(l2, "PC ");
+    p = Hex(p, frame[6]);
+    p = Put(p, " LR ");
+    Hex(p, frame[5]);
+    p = Put(l3, "HFSR ");
+    p = Hex(p, SCB->HFSR);
+    p = Put(p, " BFAR ");
+    Hex(p, SCB->BFAR);
+    p = Put(l4, "MMFAR ");
+    p = Hex(p, SCB->MMFAR);
+    p = Put(p, " SP ");
+    Hex(p, reinterpret_cast<uint32_t>(frame));
+    canvas.Clear();
+    canvas.Text(0, 1, l1, pollen::ui::kFont4x6);
+    canvas.Text(0, 9, l2, pollen::ui::kFont4x6);
+    canvas.Text(0, 17, l3, pollen::ui::kFont4x6);
+    canvas.Text(0, 25, l4, pollen::ui::kFont4x6);
+    ShowFrameBytewise(canvas);
+    for(;;) {}
+}
+
+extern "C" __attribute__((naked)) void DiagTrap()
+{
+    __asm volatile("tst lr, #4\n"
+                   "ite eq\n"
+                   "mrseq r0, msp\n"
+                   "mrsne r0, psp\n"
+                   "b DiagTrapC\n");
+}
+
+namespace pollen::app
+{
+namespace
+{
+    // Every vector that goes to libDaisy's Default_Handler (an endless loop, which also
+    // stands in for HardFault and the other faults) now goes to DiagTrap.
+    void InstallTrap()
+    {
+        const auto def = reinterpret_cast<uintptr_t>(&Default_Handler);
+        for(int i = 2; i < 0xa6; ++i)
+            if((reinterpret_cast<uintptr_t>(g_pfnVectors[i]) & ~1u) == (def & ~1u))
+                g_pfnVectors[i] = reinterpret_cast<void*>(&DiagTrap);
+        SCB_CleanDCache();
+        __DSB();
+        __ISB();
+    }
+} // namespace
+} // namespace pollen::app
+#endif
 
 int main()
 {
@@ -75,15 +256,22 @@ int main()
     using core::ParamId;
     using daisy::System;
 
+    InstallTrap();
     hw.Init(48);
+    Stage("A BYTE");
+    Stage("B BURST", true);
     const bool safe = LeftHeldAtPowerUp();
+    Stage("C SAFE");
+    ProbeStorage();
 
     const core::BootResult boot = core::PowerUp(storage, safe, boot_set);
+    Stage("D FLASH");
     store.Defaults();
     store.Apply(boot_set);
     autosave.Reset(store.Edits()); // nothing to save until something is edited
 
     StartAudio(); // silent first, then a 100 ms fade-in
+    Stage("E AUDIO");
 
     ui::Ui& ui         = ui_main;
     int32_t brightness = store.Get(ParamId::kBrightness);

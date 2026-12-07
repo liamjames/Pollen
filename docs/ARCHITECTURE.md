@@ -215,11 +215,11 @@ dry (bypass) ─> latency-matched delay ─────────────�
 | AXI SRAM | 480 KB usable under BOOT_SRAM | Code and most data (the app is copied here by the Daisy bootloader) |
 | D2 SRAM | 288 KB | Audio DMA buffers (libDaisy), ScopeRing, FFT work areas (~20 KB) |
 | SDRAM | 64 MB | Glitch recorder 11.5 MB (30 s stereo float); limiter and oversampler lines if DTCM gets tight. **Not zeroed at boot**: the engine clears what it uses |
-| QSPI flash | 8 MB | Daisy bootloader's area, the app image (from `0x90040000`), Pollen's storage in the last 64 KB (below) |
+| QSPI flash | 8 MB | Daisy bootloader's area, the app image (from `0x90040000`), Pollen's storage in the 64 KB at `0x7E0000`, below the last 64 KB (below) |
 
 ### Storage (`core/settings.h`, `app/storage_qspi.cpp`)
 
-The last 64 KB of QSPI is sixteen 4 KB sectors:
+Pollen's 64 KB of QSPI, at `0x7E0000`, is sixteen 4 KB sectors. It stays clear of the chip's last 64 KB, which nothing reads through the memory map: on the H750 a memory-mapped read of the final bytes leaves the QUADSPI stuck, so the next read never returns (errata ES0392, "Memory-mapped read of last memory byte fails"; it hung power-up on the module when the storage was the last 64 KB).
 
 | Sectors | Use |
 |---|---|

@@ -162,7 +162,7 @@ Each CV out has an LED that shows its voltage.
 | Part | On Kali | Notes |
 |---|---|---|
 | SDRAM, 64 MB | Free | Put big buffers there with `DSY_SDRAM_BSS`. They aren't zeroed at boot |
-| QSPI flash, 8 MB | Partly used by the bootloader | For saving settings, KALI SMASH uses the last 64 KB (offset `0x7F0000`). That region is outside both areas the Daisy bootloader writes. With `APP_TYPE=BOOT_SRAM` the app image itself is stored from `0x90040000` |
+| QSPI flash, 8 MB | Partly used by the bootloader | For saving settings, KALI SMASH uses the last 64 KB (offset `0x7F0000`). Pollen uses the 64 KB below it (`0x7E0000`): on the H750, a memory-mapped read of the chip's final bytes leaves the QUADSPI stuck and the next read never returns (errata ES0392, "Memory-mapped read of last memory byte fails"), which hung Pollen's power-up when its storage was the last 64 KB. Both regions are outside the areas the Daisy bootloader writes. With `APP_TYPE=BOOT_SRAM` the app image itself is stored from `0x90040000` |
 | USB (micro-B on the Patch SM) | Firmware upload | libDaisy's USB CDC serial also works for debug logging |
 | MIDI, TRS in/out | **?** | The stock firmware sets up USART1, but its pins weren't resolved. A2/A3 (the usual UART1 pins) are the small knobs here |
 | ADC_12 (D8, PC2) | Unused | Left as an analog input. Also SPI2 MISO, not connected |
