@@ -1,6 +1,14 @@
-// Pollen DSP: VCA compressor gain computer (clean bus compressor). Platform-free.
+// Pollen DSP: VCA compressor (clean bus compressor: a VCA with an RMS detector, as the
+// THAT 2180 + 2252 / dbx designs). Platform-free.
 //
-// Feed-forward, log domain, after Giannoulis, Massberg & Reiss, "Digital Dynamic
+//   RMS detector: the level is the true RMS of the detector signal over a fixed
+//     averaging time (kRmsMs, the detector's averaging capacitor; not a user setting),
+//     read 3 dB up so a steady sine reads its peak level: THRESHOLD means the same on a
+//     steady tone as on the FET and OPTO, which follow the instantaneous peak. Short
+//     transients read low, so they pass before the gain moves, and the gain carries
+//     less of the waveform's ripple: the VCA's smooth "glue" against the FET's grab.
+//
+// Then feed-forward, log domain, after Giannoulis, Massberg & Reiss, "Digital Dynamic
 // Range Compressor Design: A Tutorial and Analysis" (JAES 2012):
 //
 //   gain computer (soft knee W, slope s = 1 - 1/R, d = level - threshold):
@@ -18,6 +26,7 @@
 // gr dB out.
 #pragma once
 #include <cmath>
+#include "dsp/util/fastmath.h"
 #include "dsp/util/math.h"
 
 namespace pollen::dsp
@@ -70,6 +79,11 @@ namespace comp
             v = target;
     }
 
+    // The VCA's RMS averaging time, and the reading's offset: 10 log10(2), so a sine's
+    // RMS reads as its peak.
+    constexpr float kRmsMs   = 10.0f;
+    constexpr float kSineRms = 3.01029996f;
+
     // One-pole step k = 1 - exp(-1/(tau fs)), via expm1 so long times keep their
     // precision in float (1 - k is within an ulp or two of 1 at 3 s).
     inline float TimeCoef(float ms, float sample_rate)
@@ -81,10 +95,15 @@ namespace comp
 class CompVca
 {
   public:
+    // Not constexpr: static instances go to .bss, set up by Init().
+    CompVca() {}
+
     void Init(float sample_rate = kSampleRate)
     {
         sample_rate_ = sample_rate;
         k_param_     = comp::TimeCoef(10.0f, sample_rate);
+        attack_ms_ = release_ms_ = -1.0f;
+        SetRms(comp::kRmsMs);
         Set(CompSettings{});
         SnapParams();
         Reset();
@@ -117,18 +136,29 @@ class CompVca
         slope_     = slope_t_;
         knee_      = knee_t_;
     }
-    // Detector state, in dB of gain reduction (to hand over from another detector).
-    void  Reset(float gr_db = 0.0f) { y_ = gr_db; }
+    // The RMS detector's averaging time (part of the character, fixed at kRmsMs; 0 reads
+    // the instantaneous level, which the tests use to check the gain smoothing alone).
+    void SetRms(float ms) { k_rms_ = ms > 0.0f ? comp::TimeCoef(ms, sample_rate_) : 0.0f; }
+    // Detector state, in dB of gain reduction (to hand over from another detector). The
+    // RMS average starts from the next level it reads.
+    void Reset(float gr_db = 0.0f)
+    {
+        y_      = gr_db;
+        p_      = 0.0f;
+        p_live_ = false;
+    }
     float State() const { return y_; }
 
     // level_db[i] -> gr_db[i] (>= 0).
     void Process(const float* level_db, float* gr_db, int n)
     {
-        if(offset_ == offset_t_ && threshold_ == threshold_t_ && slope_ == slope_t_ && knee_ == knee_t_)
-            Run<false>(level_db, gr_db, n);
+        const bool still = offset_ == offset_t_ && threshold_ == threshold_t_ && slope_ == slope_t_ && knee_ == knee_t_;
+        const bool rms   = k_rms_ > 0.0f;
+        if(still)
+            rms ? Run<false, true>(level_db, gr_db, n) : Run<false, false>(level_db, gr_db, n);
         else
         {
-            Run<true>(level_db, gr_db, n);
+            rms ? Run<true, true>(level_db, gr_db, n) : Run<true, false>(level_db, gr_db, n);
             comp::SnapTo(offset_, offset_t_, comp::kSnapDb);
             comp::SnapTo(threshold_, threshold_t_, comp::kSnapDb);
             comp::SnapTo(slope_, slope_t_, comp::kSnapSlope);
@@ -137,11 +167,11 @@ class CompVca
     }
 
   private:
-    template <bool kMove>
+    template <bool kMove, bool kRms>
     void Run(const float* level_db, float* gr_db, int n)
     {
-        float       o = offset_, t = threshold_, s = slope_, w = knee_, y = y_;
-        const float k = k_param_, ka = k_a_, kr = k_r_;
+        float       o = offset_, t = threshold_, s = slope_, w = knee_, y = y_, p = p_;
+        const float k = k_param_, ka = k_a_, kr = k_r_, kp = k_rms_;
         for(int i = 0; i < n; ++i)
         {
             if constexpr(kMove)
@@ -151,7 +181,20 @@ class CompVca
                 s += (slope_t_ - s) * k;
                 w += (knee_t_ - w) * k;
             }
-            const float g = comp::CurveGr(level_db[i] + o - t, s, w);
+            float level = level_db[i];
+            if constexpr(kRms)
+            {
+                // mean square, sine-calibrated: 2 x^2 = 10^((2 L + 6.02) / 20)
+                const float x2 = FastDbToLin(2.0f * level + 2.0f * comp::kSineRms);
+                if(!p_live_)
+                {
+                    p       = x2;
+                    p_live_ = true;
+                }
+                p += (x2 - p) * kp;
+                level = 0.5f * FastLinToDb(p);
+            }
+            const float g = comp::CurveGr(level + o - t, s, w);
             y += (g - y) * (g > y ? ka : kr);
             gr_db[i]      = y;
         }
@@ -160,6 +203,7 @@ class CompVca
         slope_     = s;
         knee_      = w;
         y_         = y;
+        p_         = p;
     }
 
     float sample_rate_ = kSampleRate;
@@ -168,7 +212,8 @@ class CompVca
     float threshold_ = 0.0f, slope_ = 0.0f, knee_ = 0.0f;
     float threshold_t_ = 0.0f, slope_t_ = 0.0f, knee_t_ = 0.0f;
     float attack_ms_ = -1.0f, release_ms_ = -1.0f, k_a_ = 0.0f, k_r_ = 0.0f;
-    float y_ = 0.0f;
+    float y_ = 0.0f, k_rms_ = 0.0f, p_ = 0.0f;
+    bool  p_live_ = false;
 };
 
 } // namespace pollen::dsp

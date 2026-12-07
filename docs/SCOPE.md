@@ -138,7 +138,7 @@ The TYPE knob scans through these and can be moved by CV. A RANDOM setting picks
 | CHARACTER | FET / OPTO / VCA |
 | THRESHOLD | -48 to 0 dBFS |
 | RATIO | 1:1 to 50:1 (50 reads as ∞); soft knee 6 dB (0-24 dB, not on a page) |
-| ATTACK and RELEASE | 0.1-100 ms and 10 ms-3 s; fixed by the character on OPTO |
+| ATTACK and RELEASE | 0.1-100 ms and 10 ms-3 s |
 | MAKEUP | -12 to +24 dB |
 | SOLO / MUTE | For setting up the bands |
 
@@ -148,13 +148,13 @@ The TYPE knob scans through these and can be moved by CV. A RANDOM setting picks
 - **STEREO**: LINK, or M/S (the mid and the sides compressed separately).
 - **SC HPF** on the low band, so the kick doesn't pump everything.
 
-**Characters.** These are models of behaviour, not circuit simulations.
+**Characters.** These are models of behaviour, not circuit simulations. THRESHOLD, RATIO, KNEE, ATTACK, RELEASE and MAKEUP are the user's and mean the same on every character: on a steady tone all three settle at the same static curve, and ATTACK and RELEASE set each one's times. The character is in what the settings can't change: how the level is sensed, how the gain moves between its targets, and the colour of the gain element.
 
 | Character | Modelled on | How it behaves | How it's modelled |
 |---|---|---|---|
-| **FET** | 1176-style feedback FET | Very fast attack (20-800 µs); release depends on the programme; added harmonics when pushed; an "ALL" ratio mode with the odd overshoot | Log-domain detector with the VCA's exact curve and times (a feedback detector with the same curve is the same thing once its times are corrected), and a release stretched by how long it has been compressing. Distortion that rises with gain reduction and with fast release (the ripple a fast detector leaves). Asymmetric soft clip on the gain element. The 20-100 µs attacks and the "ALL" mode wait for the listening sign-off |
-| **OPTO** | LA-2A-style vactrol (T4B cell) | ~10 ms attack; release in two stages (fast to about 50%, then slow, 0.5-5 s); recovers more slowly the longer and harder it has been compressing; soft knee | A light-dependent-resistor model whose rates depend on its current state and history (after Parker & D'Angelo's vactrol model). The gain comes from the cell's resistance curve, not a ratio. A soft second harmonic from the tube make-up stage |
-| **VCA** | Clean bus compressor | Exact attack, release, ratio and knee | Feed-forward log-domain detector (Giannoulis, Massberg & Reiss 2012) |
+| **FET** | 1176-style feedback FET | Reacts to instantaneous peaks, so it grabs transients; release depends on the programme; added harmonics when pushed; an "ALL" ratio mode with the odd overshoot | Peak-sensing log-domain detector with exact attack and release (a feedback detector with the same curve is the same thing once its times are corrected), and a release stretched by how long it has been compressing. Asymmetric soft clip on the gain element, rising with the square root of the gain reduction; more distortion with fast release (the ripple a peak detector leaves). The 20-100 µs attacks and the "ALL" mode wait for the listening sign-off |
+| **OPTO** | LA-2A-style vactrol (T4B cell) | Deep reduction arrives sooner than the ATTACK setting and lets go slowly at first; release in two stages (fast to about half at RELEASE, then 8-80 times slower); recovers more slowly the longer and harder it has been compressing | A light-dependent-resistor model: the gain is 20 log10(1 + c) of the cell's conductance, and the cell charges and empties in conductance, not dB, in a fast and a slow store whose rates depend on its history (after Parker & D'Angelo's vactrol model). A soft second harmonic from the tube make-up stage |
+| **VCA** | Clean bus compressor (VCA + RMS detector, THAT 2180 / 2252 style) | Smooth: transients pass before the gain moves, little ripple; exact attack, release, ratio and knee after the detector; no added colour | True-RMS level detector (10 ms, read so a steady sine reads its peak), then a feed-forward log-domain gain computer (Giannoulis, Massberg & Reiss 2012) |
 
 ### Saturation
 

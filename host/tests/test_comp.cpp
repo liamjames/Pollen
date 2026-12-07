@@ -52,6 +52,7 @@ TEST(comp_vca_static_curve_matches_spec)
             {
                 CompVca c;
                 c.Init();
+                c.SetRms(0); // the gain computer alone (the RMS detector has its own test)
                 CompSettings s;
                 s.threshold_db = t;
                 s.ratio        = ratio;
@@ -80,6 +81,7 @@ TEST(comp_vca_attack_and_release_time_constants)
         {
             CompVca c;
             c.Init();
+            c.SetRms(0); // the smoothing alone (the RMS detector has its own test)
             CompSettings s;
             s.threshold_db = -30;
             s.ratio        = 4;
@@ -407,4 +409,53 @@ TEST(multiband_stereo_switch_settles_to_the_new_mode)
         diff = std::fmax(diff, std::fabs(double(switched[i]) - direct[i]));
     METRIC("after LINK -> M/S: max difference from a fresh M/S run = %.2e", diff);
     CHECK(diff < 1e-4);
+}
+
+// The VCA's RMS detector: a steady sine reads its peak level (so THRESHOLD means the same
+// as on the peak-reading FET and OPTO), and a short burst reads low, so less of it is
+// caught before the gain moves.
+TEST(comp_vca_rms_detector)
+{
+    auto run = [](bool rms, double burst_ms, double* settled) {
+        CompVca c;
+        c.Init();
+        if(!rms)
+            c.SetRms(0);
+        CompSettings s;
+        s.threshold_db = -30;
+        s.ratio        = 4;
+        s.knee_db      = 0;
+        s.attack_ms    = 0.5f;
+        s.release_ms   = 100;
+        c.Set(s);
+        c.SnapParams();
+        const int          n = 48000, on = int(48 * burst_ms);
+        std::vector<float> lv(static_cast<size_t>(n)), gr(static_cast<size_t>(n));
+        for(int i = 0; i < n; ++i)
+        {
+            const double x = i >= 4800 && i < 4800 + on ? 0.5 * std::sin(2 * M_PI * 1000.0 * i / 48000.0) : 1e-5;
+            lv[size_t(i)]  = float(20 * std::log10(std::fabs(x) + 1e-12));
+        }
+        c.Process(lv.data(), gr.data(), n);
+        double peak = 0, mean = 0;
+        for(int i = 4800; i < 4800 + on; ++i)
+            peak = std::fmax(peak, gr[size_t(i)]);
+        // mean over the last 10 ms of the burst
+        for(int i = 4800 + on - 480; i < 4800 + on; ++i)
+            mean += gr[size_t(i)] / 480.0;
+        if(settled)
+            *settled = mean;
+        return peak;
+    };
+    double rms_steady = 0, peak_steady = 0;
+    run(true, 500, &rms_steady);
+    run(false, 500, &peak_steady);
+    const double want = comp::StaticGr(-6.02, -30, 4, 0);
+    METRIC("VCA, 1 kHz sine at -6 dBFS held: RMS detector %.2f dB, peak detector %.2f dB, static curve %.2f dB",
+           rms_steady, peak_steady, want);
+    CHECK(std::fabs(rms_steady - want) < 0.3);
+    const double rms_burst = run(true, 2, nullptr), peak_burst = run(false, 2, nullptr);
+    METRIC("VCA, 2 ms burst at -6 dBFS: most reduction %.2f dB with the RMS detector, %.2f dB reading peaks", rms_burst,
+           peak_burst);
+    CHECK(rms_burst < peak_burst - 3);
 }

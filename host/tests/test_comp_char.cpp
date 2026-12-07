@@ -190,61 +190,64 @@ TEST(comp_fet_distortion_rises_with_gain_reduction_and_fast_release)
 
 // ---------------------------------------------------------------- OPTO
 
-TEST(comp_opto_static_curve_matches_the_cell)
+TEST(comp_opto_static_curve_matches_the_vca)
 {
-    double worst = 0, at_threshold = 0;
+    // THRESHOLD, RATIO and KNEE mean the same on every character: the cell settles at
+    // the VCA's static curve.
+    double worst = 0;
     int    cases = 0;
     for(float t : {-40.0f, -20.0f, -6.0f})
         for(float ratio : {2.0f, 3.0f, 10.0f, 50.0f})
+            for(float knee : {0.0f, 6.0f, 24.0f})
+            {
+                CompOpto c;
+                c.Init();
+                c.Set(Comp(t, ratio, knee, 10, 100));
+                c.SnapParams();
+                for(float level = -60.0f; level <= 6.0f; level += 1.0f)
+                {
+                    const double got  = Hold(c, level, 48000);
+                    const double want = comp::StaticGr(level, t, ratio, knee);
+                    worst             = std::fmax(worst, std::fabs(got - want));
+                    ++cases;
+                }
+            }
+    METRIC("OPTO static curve: worst |gr - VCA curve| = %.4f dB over %d points (36 settings)", worst, cases);
+    CHECK(worst < 0.05);
+}
+
+namespace
+{
+// The level that the static curve (knee 0, threshold -30) reduces by gr at `ratio`.
+float LevelFor(double gr, double ratio) { return float(-30.0 + gr / (1.0 - 1.0 / ratio)); }
+} // namespace
+
+TEST(comp_opto_attack_follows_the_setting)
+{
+    // The cell charges in conductance with ATTACK, so in dB deep reduction arrives sooner:
+    // the 63% time is the setting at light reduction, about half of it at 20 dB.
+    double lo = 1e9, hi = 0;
+    for(float attack : {1.0f, 10.0f, 50.0f})
+    {
+        double prev = 1e9;
+        for(float gr : {3.0f, 10.0f, 20.0f})
         {
             CompOpto c;
             c.Init();
-            c.Set(Comp(t, ratio, 0, 0, 0));
+            c.Set(Comp(-30, 3, 0, attack, 100));
             c.SnapParams();
-            for(float level = -60.0f; level <= 6.0f; level += 0.5f)
-            {
-                const double got  = Hold(c, level, 9600);
-                const double want = opto::StaticGr(level, t, ratio);
-                worst             = std::fmax(worst, std::fabs(got - want));
-                if(level == t && ratio == 3.0f)
-                    at_threshold = got;
-                ++cases;
-            }
+            Hold(c, -100.0f, 100);
+            std::vector<float> tr;
+            const float        end = Hold(c, LevelFor(gr, 3), int(kFs), &tr);
+            const double       r   = Tau(tr, 0, end) * 1000.0 / attack;
+            METRIC("OPTO attack %4.0f ms, to %4.1f dB: 63%% in %.2f x the setting", attack, gr, r);
+            CHECK(r < prev); // deeper is sooner
+            prev = r;
+            lo   = std::fmin(lo, r);
+            hi   = std::fmax(hi, r);
         }
-    METRIC("OPTO static curve: worst |gr - 20 log10(1 + c)| = %.4f dB over %d points; %.2f dB at the threshold (3:1)",
-           worst, cases, at_threshold);
-    CHECK(worst < 0.5);
-    // A wide soft knee: some reduction 10 dB below the threshold, the full slope 20 dB above.
-    auto slope = [](double over) { return opto::StaticGr(-20 + over + 0.5, -20, 3) - opto::StaticGr(-20 + over - 0.5, -20, 3); };
-    const double below = opto::StaticGr(-30, -20, 3);
-    METRIC("OPTO 3:1 knee: %.2f dB of reduction 10 dB under the threshold; slope %.3f / %.3f / %.3f dB/dB at 0 / 20 / "
-           "40 dB over (3:1 is 0.667)",
-           below, slope(0), slope(20), slope(40));
-    CHECK(below > 0.5);
-    CHECK(slope(0) < slope(20) && slope(20) < slope(40) && std::fabs(slope(40) - 2.0 / 3.0) < 0.05);
-}
-
-TEST(comp_opto_attack_is_about_10_ms)
-{
-    double worst_lo = 1e9, worst_hi = 0;
-    for(float gr : {3.0f, 6.0f, 10.0f, 20.0f})
-    {
-        CompOpto c;
-        c.Init();
-        c.Set(Comp(-30, 3, 0, 0, 0));
-        c.SnapParams();
-        // the level whose static reduction is gr
-        const double lv = -30.0 + 20.0 * std::log10(std::pow(10.0, gr / 20.0) - 1.0) / (1.0 - 1.0 / 3.0);
-        // start just under the threshold's curve, i.e. from (nearly) no reduction
-        Hold(c, -100.0f, 100);
-        std::vector<float> tr;
-        const float        end = Hold(c, float(lv), int(kFs / 2), &tr);
-        const double       tau = Tau(tr, 0, end) * 1000.0;
-        worst_lo = std::fmin(worst_lo, tau);
-        worst_hi = std::fmax(worst_hi, tau);
-        METRIC("OPTO attack to %4.1f dB: %.1f ms", gr, tau);
     }
-    CHECK(worst_lo > 5.0 && worst_hi < 15.0);
+    CHECK(lo > 0.35 && hi < 1.0);
 }
 
 namespace
@@ -255,22 +258,21 @@ struct OptoRelease
 {
     double start, t50, t10, tail;
 };
-OptoRelease Release(float gr, double held_s)
+OptoRelease Release(float gr, double held_s, float release_ms = 60)
 {
     CompOpto c;
     c.Init();
-    c.Set(Comp(-30, 3, 0, 0, 0));
+    c.Set(Comp(-30, 3, 0, 10, release_ms));
     c.SnapParams();
-    const double lv = -30.0 + 20.0 * std::log10(std::pow(10.0, gr / 20.0) - 1.0) / (1.0 - 1.0 / 3.0);
-    OptoRelease  r;
-    r.start = Hold(c, float(lv), int(kFs * held_s));
+    OptoRelease r;
+    r.start = Hold(c, LevelFor(gr, 3), int(kFs * held_s));
     std::vector<float> tr(1, float(r.start));
-    Hold(c, -100.0f, int(kFs * 20), &tr);
-    r.t50              = TimeTo(tr, 0.5 * r.start);
-    r.t10              = TimeTo(tr, 0.1 * r.start);
-    const double t30   = TimeTo(tr, 0.3 * r.start);
-    const double t30e  = TimeTo(tr, 0.3 * r.start / std::exp(1.0));
-    r.tail             = t30e - t30;
+    Hold(c, -100.0f, int(kFs * 30), &tr);
+    r.t50             = TimeTo(tr, 0.5 * r.start);
+    r.t10             = TimeTo(tr, 0.1 * r.start);
+    const double t30  = TimeTo(tr, 0.3 * r.start);
+    const double t30e = TimeTo(tr, 0.3 * r.start / std::exp(1.0));
+    r.tail            = t30e - t30;
     return r;
 }
 } // namespace
@@ -278,11 +280,22 @@ OptoRelease Release(float gr, double held_s)
 TEST(comp_opto_releases_in_two_stages)
 {
     const OptoRelease r = Release(12, 2);
-    METRIC("OPTO from %.1f dB (2 s held): 50%% in %.0f ms, 10%% in %.2f s, slow tail tau %.2f s", r.start,
-           1000 * r.t50, r.t10, r.tail);
+    METRIC("OPTO RELEASE 60 ms, from %.1f dB (2 s held): 50%% in %.0f ms, 10%% in %.2f s, slow tail tau %.2f s",
+           r.start, 1000 * r.t50, r.t10, r.tail);
     CHECK(r.t50 > 0.02 && r.t50 < 0.2); // fast to about half
     CHECK(r.t10 > 5 * r.t50);           // then slow
     CHECK(r.tail > 0.5 && r.tail < 5.0);
+}
+
+TEST(comp_opto_release_follows_the_setting)
+{
+    // Both stages scale with RELEASE (the slow one up to 10 s).
+    const OptoRelease a = Release(12, 2, 30), b = Release(12, 2, 300);
+    METRIC("OPTO from 12 dB: RELEASE 30 ms: 50%% in %.0f ms, 10%% in %.2f s; RELEASE 300 ms: 50%% in %.0f ms, 10%% "
+           "in %.2f s",
+           1000 * a.t50, a.t10, 1000 * b.t50, b.t10);
+    CHECK(b.t50 > 7 * a.t50 && b.t50 < 13 * a.t50);
+    CHECK(b.t10 > 5 * a.t10);
 }
 
 TEST(comp_opto_recovers_more_slowly_after_long_compression)

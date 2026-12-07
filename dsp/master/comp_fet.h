@@ -11,7 +11,7 @@
 //     recover slowly.
 //   gain-element colour: the multiband wrapper runs the band's audio through
 //     FetColour() below, an asymmetric soft clip, with an amount ColourAmount(gr) that
-//     rises with the gain reduction (0 at none, kColourMax at kColourDb), and removes
+//     rises with the gain reduction (0 at none, as the square root, to kColourMax at kColourDb), and removes
 //     the DC it adds. The detector reads instantaneous level, so a fast release also
 //     leaves ripple on the gain, which is distortion too.
 //
@@ -37,11 +37,13 @@ namespace fet
     constexpr float kColourBias  = 0.35f;  // asymmetry of the gain element
     constexpr float kColourDrive = 1.5f;   // band level into the element's curve
 
-    // Colour amount for a gain reduction in dB.
+    // Colour amount for a gain reduction in dB: rises as the square root, as the FET's
+    // channel resistance turns non-linear as soon as it starts to conduct, and keeps
+    // rising to kColourDb as it carries more of the divider.
     inline float ColourAmount(float gr_db)
     {
-        const float x = gr_db * (1.0f / kColourDb);
-        return kColourMax * (x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x));
+        const float x = std::fmin(std::fmax(gr_db * (1.0f / kColourDb), 0.0f), 1.0f);
+        return kColourMax * std::sqrt(x);
     }
 
     inline float S(float v) { return v / std::sqrt(1.0f + v * v); }

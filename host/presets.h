@@ -16,7 +16,7 @@ using pollen::dsp::StereoMode;
 using pollen::dsp::TruePeak;
 
 // A mastering chain common to the character presets: gentle EQ, light tape, a limiter
-// at -1 dBFS with true peak. Only the compressor differs between them.
+// at -1 dBFS with true peak. Only the compressor's character differs between them.
 inline EngineParams Base()
 {
     EngineParams p;
@@ -36,6 +36,25 @@ inline EngineParams Base()
     return p;
 }
 
+// The character presets: the same user settings on every band and every character
+// (THRESHOLD, RATIO, KNEE, ATTACK, RELEASE, MAKEUP are the user's, not the
+// character's), so only the modelled behaviour differs between them.
+inline EngineParams Shared(CompCharacter c)
+{
+    EngineParams p = Base();
+    for(auto& b : p.comp.band)
+    {
+        b.character         = c;
+        b.comp.threshold_db = -24;
+        b.comp.ratio        = 4;
+        b.comp.knee_db      = 6;
+        b.comp.attack_ms    = 5;
+        b.comp.release_ms   = 120;
+        b.comp.makeup_db    = 4;
+    }
+    return p;
+}
+
 struct Preset
 {
     const char* name;
@@ -52,48 +71,13 @@ inline const Preset* Presets(int* count)
              p.bypass       = true;
              return p;
          }},
-        {"vca", "VCA bus glue: 3:1, slow attack 30 ms lets the transients through, release 100 ms",
-         [] {
-             EngineParams p = Base();
-             for(auto& b : p.comp.band)
-             {
-                 b.character         = CompCharacter::kVca;
-                 b.comp.threshold_db = -22;
-                 b.comp.ratio        = 3;
-                 b.comp.attack_ms    = 30;
-                 b.comp.release_ms   = 100;
-                 b.comp.makeup_db    = 3;
-             }
-             return p;
-         }},
-        {"fet", "FET grab: 6:1, attack 0.3 ms (low band 2 ms) catches the transients, fast 60 ms release",
-         [] {
-             EngineParams p = Base();
-             for(auto& b : p.comp.band)
-             {
-                 b.character         = CompCharacter::kFet;
-                 b.comp.threshold_db = -22;
-                 b.comp.ratio        = 6;
-                 b.comp.attack_ms    = 0.3f;
-                 b.comp.release_ms   = 60;
-                 b.comp.makeup_db    = 4;
-             }
-             p.comp.band[0].comp.attack_ms = 2;
-             return p;
-         }},
-        {"opto", "OPTO levelling: 3:1 cell driven harder, fixed slow times, tube warmth",
-         [] {
-             EngineParams p = Base();
-             for(auto& b : p.comp.band)
-             {
-                 b.character         = CompCharacter::kOpto;
-                 b.comp.threshold_db = -19;
-                 b.comp.ratio        = 3;
-                 b.comp.makeup_db    = 5;
-             }
-             return p;
-         }},
-        {"worst", "CPU worst case: M/S, FET colour in every band, SC HPF, TUBE at full drive, 5 ms lookahead, TRUE PEAK 4x",
+        {"vca", "VCA character at the shared settings (Shared())",
+         [] { return Shared(CompCharacter::kVca); }},
+        {"fet", "FET character at the shared settings (Shared())",
+         [] { return Shared(CompCharacter::kFet); }},
+        {"opto", "OPTO character at the shared settings (Shared())",
+         [] { return Shared(CompCharacter::kOpto); }},
+        {"worst", "CPU worst case: M/S, OPTO (the heaviest detector, with tube colour) in every band, SC HPF, TUBE at full drive, 5 ms lookahead, TRUE PEAK 4x",
          [] {
              EngineParams p = Base();
              p.eq.hpf_24db  = true;
@@ -104,7 +88,7 @@ inline const Preset* Presets(int* count)
              p.comp.drive_db  = 12;
              for(auto& b : p.comp.band)
              {
-                 b.character         = CompCharacter::kFet;
+                 b.character         = CompCharacter::kOpto;
                  b.comp.threshold_db = -30;
                  b.comp.ratio        = 8;
                  b.comp.attack_ms    = 0.5f;
