@@ -72,6 +72,12 @@ jobs:
       - name: Compile every DSP block with the firmware's flags
         run: make arm-check
 
+      - name: The engine on an emulated Cortex-M7 with its double FPU (QEMU)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends qemu-system-arm
+          make arm-test
+
       - name: CPU per block on a Cortex-M7 (Unicorn)
         run: |
           pip install --quiet unicorn pyelftools

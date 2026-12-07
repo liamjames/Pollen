@@ -9,6 +9,8 @@
 #   make renders                 the listening corpus (tools/make_corpus.py) through every preset -> build/renders
 #   make cpu-host                time each block on this computer (a sanity check, not the module)
 #   make cpu-emu                 count instructions per block on a Cortex-M7 in Unicorn (pip install unicorn)
+#   make arm-test                the engine built as the firmware builds it, run on an emulated Cortex-M7
+#                                with its double-precision FPU (qemu-system-arm), against the host's figures
 #   make firmware                libDaisy, then build/firmware/Pollen.bin (BOOT_SRAM), with the 450 KB check
 #                                (arm-none-eabi-gcc on PATH; lib/libDaisy's submodules initialised)
 #   make flash                   build, then upload over USB to the Daisy bootloader (dfu-util)
@@ -26,7 +28,8 @@ TEST_SRC  := $(wildcard host/tests/*.cpp)
 TEST_SRC  := $(filter-out host/tests/strict_check.cpp,$(TEST_SRC))
 HEADERS   := $(wildcard dsp/*.h dsp/*/*.h core/*.h ui/*.h host/tests/*.h host/*.h)
 
-.PHONY: host-test strict arm-check render renders screens cpu-host cpu-emu firmware libdaisy flash clean
+
+.PHONY: host-test strict arm-check arm-test render renders screens cpu-host cpu-emu firmware libdaisy flash clean
 
 host-test: $(BUILD)/tests strict
 	$(BUILD)/tests
@@ -101,6 +104,21 @@ build/arm/bench.elf: host/profile/bench.cpp host/profile/bench.ld $(HEADERS)
 	@mkdir -p build/arm
 	$(ARM_CXX) $(subst fpv5-d16,fpv5-sp-d16,$(ARM_FLAGS)) $(FIRMWARE_DSP_FLAGS) -g -ffunction-sections -fdata-sections \
 	  $(subst fpv5-d16,fpv5-sp-d16,$(ARM_LINK)) -o $@ host/profile/bench.cpp -lm
+
+# QEMU's mps2-an500 is a Cortex-M7 with FPv5-D16, as on the module: the filter designs run
+# in hardware double precision here, with newlib-nano's libm, as in the firmware.
+ARM_RDIMON = $(shell $(ARM_CXX) -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -mthumb -print-file-name=rdimon-crt0.o)
+
+arm-test: build/arm/engine_check.elf
+	timeout 300 qemu-system-arm -M mps2-an500 -nographic -monitor none -serial none \
+	  -semihosting-config enable=on,target=native -kernel $< | tee build/arm/engine_check.log
+	grep -q 'ARM CHECK PASSED' build/arm/engine_check.log
+
+build/arm/engine_check.elf: host/arm/engine_check.cpp host/arm/start.s host/arm/link.ld $(HEADERS)
+	@mkdir -p build/arm
+	$(ARM_CXX) $(ARM_FLAGS) $(FIRMWARE_DSP_FLAGS) -ffunction-sections -fdata-sections \
+	  -nostartfiles --specs=nano.specs --specs=rdimon.specs -T host/arm/link.ld -Wl,--gc-sections \
+	  -Wl,--no-warn-rwx-segments -u _printf_float -o $@ host/arm/start.s $(ARM_RDIMON) host/arm/engine_check.cpp -lm
 
 clean:
 	rm -rf build

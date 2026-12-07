@@ -62,7 +62,8 @@ pollen/
 │   ├── render.cpp                WAV in -> Pollen -> WAV out, with parameters on the command line
 │   ├── tests/                    DSP, clock, params, storage and UI tests
 │   ├── screens.cpp               every page drawn by the real ui/ code -> PNG
-│   └── profile/                  CPU estimate in an emulator (KALI SMASH's boot_emu.py approach)
+│   ├── profile/                  CPU estimate in an emulator (KALI SMASH's boot_emu.py approach)
+│   └── arm/                      the engine as the firmware builds it, on QEMU's Cortex-M7 (make arm-test)
 ├── tools/                        halfband.py, flash.sh
 └── docs/
 ```
@@ -252,13 +253,14 @@ Pollen's 64 KB of QSPI, at `0x7E0000`, is sixteen 4 KB sectors. It stays clear o
 | Firmware | `make firmware` | `BOOT_SRAM` only (Pollen won't fit in 128 KB). Builds libDaisy first (its submodules: `git submodule update --init --recursive`). Fails over 450 KB |
 | Host tests | `make host-test` | Native C++17, `-fsanitize=address,undefined`, runs `host/tests` |
 | DSP on the target | `make arm-check` | Every DSP block compiled by arm-none-eabi-g++ for the Cortex-M7 with the firmware's warnings |
+| Engine on the target | `make arm-test` | The engine with the firmware's flags, libm and FTZ, run on QEMU's mps2-an500 (Cortex-M7 with the double FPU), checked against the host's figures |
 | Render | `make render` then `build/host/render in.wav out.wav key=value...` | Listening tests |
 | Screens | `make screens` | Every page → `build/screens/*.png` |
 | Flash | `make -C app program-boot` once (installs the Daisy bootloader), then `make flash` | Over USB with dfu-util |
 
 **GitHub Actions** (extends the kali-blank workflow):
 
-1. **host** (g++ and clang++): build and run the tests with sanitizers. **arm**: the DSP compiled for the Cortex-M7, and its CPU in an emulator. **screens**: render the screens, compare four with the mock-ups, upload the PNGs as an artifact (screens can be reviewed on every pull request).
+1. **host** (g++ and clang++): build and run the tests with sanitizers. **arm**: the DSP compiled for the Cortex-M7, the engine run on QEMU's Cortex-M7 (`make arm-test`), and its CPU in an emulator. **screens**: render the screens, compare four with the mock-ups, upload the PNGs as an artifact (screens can be reviewed on every pull request).
 2. **firmware**: Arm GNU 14.2.Rel1, `BOOT_SRAM` build. **Fails if the image passes 450 KB** (headroom under 480 KB), and writes the memory use to the run summary.
 3. **release** on `v*` tags: `.bin`, checksums, `LICENSE.md` with the Required Notices, libDaisy's licence, release notes.
 
