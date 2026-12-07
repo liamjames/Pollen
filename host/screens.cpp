@@ -126,6 +126,14 @@ class Rig
         ui_.Draw(s.canvas, meters_, now_);
         shots_.push_back(s);
     }
+    void UpdateShot()
+    {
+        Screen s;
+        s.name    = "update";
+        s.caption = "SYSTEM: UPDATE after GO, held while the bootloader waits for USB";
+        ui::UpdateMode(s.canvas);
+        shots_.push_back(s);
+    }
     void BootShot(const char* how, const char* caption)
     {
         Screen s;
@@ -156,7 +164,9 @@ int main(int argc, char** argv)
     r.Shot("home", "HOME, METERS (tempo and glitch arrive in M5/M6)");
     r.Do(Ev::kTurnRight, 1);
     r.Shot("home-big", "HOME, BIG view");
-    r.Do(Ev::kTurnRight, -1);
+    r.Do(Ev::kTurnRight, 1);
+    r.Shot("home-scope", "HOME, SCOPE view: a placeholder until the analyser (M4)");
+    r.Do(Ev::kTurnRight, -2);
     r.store_.Set(P::kBypass, 1);
     r.Shot("home-bypass", "HOME with BYPASS on");
     r.store_.Set(P::kBypass, 0);
@@ -214,6 +224,7 @@ int main(int argc, char** argv)
     r.Do(Ev::kTurnRight, -2);
     r.Item(ui::Action::kVersion);
     r.Shot("system-version", "SYSTEM: version");
+    r.UpdateShot();
 
     r.Page(core::Page::kHome);
     r.ui_.Notice("U3 SAVED", r.now_);

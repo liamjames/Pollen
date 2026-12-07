@@ -181,13 +181,23 @@ KNOB POP (SYSTEM) chooses what a turned knob does:
 
 A knob that keeps moving for more than 2 s with no hand on it (CV through an attenuator) doesn't trigger the touch view. That's the KALI SMASH rule.
 
+### MIDI learn
+
+(M7.) Any parameter can be driven by a MIDI CC from the TRS MIDI jack:
+
+1. MIDI page → LEARN → ON. Every header shows `LRN` while learn is waiting.
+2. Touch the parameter: go to its page item and turn the right encoder one detent, or move its knob.
+3. Send a CC from the controller. A notice confirms it (`CC21 CH1 > DRIVE`) and LEARN goes back to OFF. A left hold cancels.
+
+A parameter may have several CCs, and one CC drives one parameter (learning it again moves it). CLEAR LEARN (three turns) empties the map. The map belongs to the rig, like CV routing: it is saved with the settings, never in a preset.
+
 ## Navigation
 
 The page ring, turned with the left encoder (HOME is one turn from SCOPE either way):
 
 ```
- ┌─> HOME ─ SCOPE ─ GLITCH ─ CLOCK ─ EQ ─ COMP ─ SAT ─ LIMIT ─ CV ─ KNOBS ─ PRESETS ─ SYSTEM ─┐
- └──────────────────────────────────────────────────────────────────────────────────────────────┘
+ ┌─> HOME ─ SCOPE ─ GLITCH ─ CLOCK ─ EQ ─ COMP ─ SAT ─ LIMIT ─ CV ─ KNOBS ─ MIDI ─ PRESETS ─ SYSTEM ─┐
+ └─────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 The order follows a set, roughly: watch, glitch, then shape the sound, then setup pages at the far end. Holding left always returns to HOME.
@@ -206,6 +216,7 @@ The order follows a set, roughly: watch, glitch, then shape the sound, then setu
 | LIMIT | LIM | GR history (~5 s) | CEILING, LIMIT base, LOOKAHEAD, RELEASE, TRUE PEAK |
 | CV | CV | Six output bars | OUT 1-6: SOURCE, POLARITY, OFFSET (18), then CLOCK L, CLOCK R |
 | KNOBS | KNB | Knob positions | CV BASE for K1-K8, KNOB POP |
+| MIDI | MID | Last message received | CHANNEL, LEARN, CLEAR LEARN (3 turns), PROG CHANGE, CLOCK SOURCE (M7; see below) |
 | PRESETS | PRE | Slot list | SLOT (F1-F8, U1-U16), LOAD (3 turns), SAVE (3 turns) |
 | SYSTEM | SYS | CPU now / peak | BYPASS, IN TRIM base (K1 adds to it), BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), DEBUG PAGE, UPDATE (3 turns), INIT ALL (3 turns), version |
 

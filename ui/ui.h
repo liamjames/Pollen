@@ -182,10 +182,13 @@ class Ui
         const Page p = CurrentPage();
         if(p == Page::kHome)
         {
-            if(store_.Get(ParamId::kUiHomeView) == 1)
+            const int32_t view = store_.Get(ParamId::kUiHomeView);
+            if(view == 1)
                 DrawHomeBig(c);
+            else if(view == 2)
+                DrawHomeScopeNotYet(c); // SCOPE MINI arrives with the scope (M4)
             else
-                DrawHome(c, m, now); // SCOPE MINI arrives with the scope (M4)
+                DrawHome(c, m, now);
         }
         else
             DrawEdit(c, p, m);
@@ -564,6 +567,14 @@ class Ui
         }
         if(n > 0)
             c.Rect(x, 32 - n, x + 1, 31, true);
+    }
+
+    // HOME's SCOPE MINI view until the analyser exists (ROADMAP F2, M4).
+    static void DrawHomeScopeNotYet(Canvas& c)
+    {
+        c.Text(0, 0, "SCOPE", kFont6x8);
+        c.Text(0, 12, "THE SPECTRUM COMES IN M4", kFont4x6);
+        c.Text(0, 20, "TURN RIGHT: METERS", kFont4x6);
     }
 
     void DrawHomeBig(Canvas& c) const

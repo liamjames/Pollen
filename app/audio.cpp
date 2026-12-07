@@ -26,6 +26,8 @@ namespace
     uint32_t             edits_seen   = 0;
     core::MeterPublisher publisher;
     uint32_t             fade_left    = 0, fade_len = 1; // samples of fade-in to go
+    volatile bool        fading_out   = false;            // FadeOutAudio() was called
+    float                out_gain     = 1.0f;             // the fade-out's gain
     float                cycles_block = 1.0f;            // CPU cycles in one block's time
 
     core::KnobInputs ReadKnobs()
@@ -77,10 +79,20 @@ namespace
                 out[1][i] *= g;
             }
 
+        if(fading_out)
+            for(size_t i = 0; i < size; ++i)
+            {
+                out_gain = out_gain > 0.002f ? out_gain - 0.002f : 0.0f; // 500 samples, ~10 ms
+                out[0][i] *= out_gain;
+                out[1][i] *= out_gain;
+            }
+
         const float cpu = static_cast<float>(kali::Cycles::Now() - t0) / cycles_block;
         publisher.Block(m, cpu, meters);
     }
 } // namespace
+
+void FadeOutAudio() { fading_out = true; }
 
 void StartAudio()
 {

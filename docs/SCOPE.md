@@ -30,6 +30,7 @@ Either half also works alone: glitch off is a mastering processor, and mastering
 | Presets | **8 factory whole-mix presets and 16 user slots**; the last state is restored at power-up (2026-12-07) |
 | Knob ranges | **A control on a knob reaches extreme settings**; pages keep mastering-sensible ranges. The knobs are for playing, so the end of their travel should be obviously audible (2026-12-07, see [Panel mapping](#panel-mapping)) |
 | IN TRIM | **On K1**, so the input gain is at hand (2026-12-07). GRID moves off K1 (ROADMAP D7) |
+| MIDI | **Control of every parameter, with MIDI learn**, on the Kali's TRS MIDI jack (2026-12-07; ROADMAP M7). Program change loads presets; MIDI clock is a clock source |
 
 ## Verdict
 

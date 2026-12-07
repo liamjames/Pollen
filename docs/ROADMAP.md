@@ -23,6 +23,15 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 
 **DSP ahead of the hardware milestones.** M2's offline DSP needed no hardware, so it was built before M0 and M1, block by block, and signed off by ear on 2026-12-07 ([notes/M2.md](notes/M2.md)). M1's host-side core (parameter table, storage with power-cut tests, commands, factory presets) followed the same way ([notes/M1.md](notes/M1.md)); its board, firmware and on-module parts wait for the hardware.
 
+## Fix list
+
+Bugs found on the module, and features found missing that the user expected. Each is fixed in the milestone named, and checked on the module before it is closed.
+
+| ID | Found | Symptom | Cause | Fix | Status |
+|---|---|---|---|---|---|
+| F1 | 2026-12-07, M3 build | SYSTEM → UPDATE crashes the module: after GO the screen freezes and the audio stops | Probably not a crash. UPDATE resets the chip into the Daisy bootloader, which waits for USB with no timeout; it can't draw, so the OLED kept the last frame, and nothing said what was happening | M3: an UPDATE screen ("WAITING FOR USB"), the audio faded out and unsaved edits saved before the reset (`app/main.cpp`, `ui::UpdateMode`) | Built, to check on the module: the screen reads UPDATE, the Patch SM's LED pulses, `dfu-util -l` lists the bootloader, and an upload works. If the LED doesn't pulse it's a real fault: next, a `POLLEN_DIAG` build |
+| F2 | 2026-12-07, M3 build | The frequency spectrum (FFT) isn't working: HOME's SCOPE view shows the meters, and there is no SCOPE page | Not built yet: the analyser, the SCOPE page and HOME's SCOPE MINI view are M4 | M4, straight after M3. Meanwhile HOME's SCOPE view says so | Open (M4) |
+
 **Sizes** are relative effort: **S** about 1-3 focused days, **M** about 1-2 weeks, **L** about 2-4 weeks. They are estimates to plan with, not promises. Each milestone ends with a tagged build from CI and, from M3 on, a hardware check.
 
 ## M0: Hardware gate (S)
@@ -228,6 +237,12 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 - **Navigation:** encoder acceleration, both-hold UPDATE confirm, KNOB POP modes.
 - **Outputs and storage:** CV out sources, polarities and offsets for all six outs; the 16 user preset slots with SAVE and the edited marker; SYSTEM → BOOT (LAST / a preset / INIT).
 - **Display care:** screen saver and burn-in shift; brightness.
+- **MIDI** on the Kali's TRS MIDI jack (requested 2026-12-07):
+  - First, a hardware check: find the jack's pins. The stock firmware runs MIDI through libDaisy's USART1, and the only USART1 pins the Patch SM brings out are A8 / A9 (PB14 TX / PB15 RX, also the USB HS data pins, not the micro-USB used for uploads), so that is the likely route. A test build that shows received bytes on the screen settles it.
+  - **MIDI control of every parameter:** CC in on a chosen channel, to any parameter in the table (a default map, D8), applied in the main loop like a page edit, so it is smoothed, saved and held in presets as a page edit is. Knob parameters take the CC as their BASE.
+  - **MIDI learn for every parameter:** LEARN on the MIDI page, touch a parameter (its page item or its knob), send a CC: bound. Any CC on any channel; several CCs may drive one parameter; CLEAR LEARN with the three-turn confirm. The learnt map is a setting of the rig, not of the sound: saved with the settings, not in presets.
+  - Program change loads F1-F8 / U1-U16 (on, off). MIDI clock and start / stop as a CLOCK source, through M5's tracker.
+  - A MIDI page (MID) in the ring between KNOBS and PRESETS: CHANNEL, LEARN, CLEAR LEARN, PROG CHANGE, CLOCK SOURCE.
 - `make screens` in CI replaces the mock-ups.
 
 **Done when:**
@@ -236,6 +251,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 - The UX checks pass: arm's-length read, 30-minute set looking only at HOME, and anything hard to find noted and fixed.
 - Presets round-trip every parameter they hold, and loading one never changes SYSTEM, CLOCK, CV routing or the scope's settings.
 - Power-up comes back to the last state, page included, every time.
+- MIDI: every parameter reachable by CC and by learn; a learnt map survives power cycles and preset loads; a dense CC stream (every CC on one channel, continuously) costs the audio nothing and moves no parameter with a click; CC to the engine within 2 ms.
 
 ## M8: Hardening (M) → **v0.9 release candidate**
 
@@ -276,6 +292,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 | D5 | M6 | TRANSIENTS trigger in v1.0? | Only if M6 finishes inside its size |
 | D6 | M7 | Number of user preset slots | 16 (plus 8 factory, in the firmware) |
 | D7 | M6 | Where GRID goes now that K1 is IN TRIM (2026-12-07) | A GLITCH page setting, with CV from the CV page if M7 adds CV routing to settings |
+| D8 | M7 | MIDI's default CC map, and whether a CC on a knob parameter sets its BASE or adds like the knob | One channel (default 1), knob parameters on CC 21-28 in panel order, the rest in page order from CC 30; a CC sets the BASE |
 
 ## Risks
 
@@ -295,7 +312,6 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 
 These were considered and left for later to keep v1.0 focused:
 
-- MIDI (the TRS port's pins aren't confirmed).
 - Audio-rate CV outs.
 - More than 3 bands.
 - Per-band saturation (unless D3 says yes).

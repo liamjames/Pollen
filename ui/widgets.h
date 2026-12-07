@@ -114,6 +114,19 @@ inline void Notice(Canvas& c, const char* text)
     c.Text((kWidth - w) / 2, 14, text, kFont6x8, false, 118);
 }
 
+// SYSTEM -> UPDATE, just before the reset into the Daisy bootloader: the screen is all
+// that tells the player the module is waiting for USB and hasn't hung (the OLED keeps
+// this frame while the bootloader runs; it can't draw).
+inline void UpdateMode(Canvas& c)
+{
+    c.Clear();
+    c.Text(0, 0, "UPDATE", kFont11x18);
+    c.Text(72, 2, "WAITING", kFont4x6);
+    c.Text(72, 9, "FOR USB", kFont4x6);
+    c.Text(0, 20, "SEND POLLEN.BIN (DFU)", kFont4x6);
+    c.Text(0, 26, "POWER OFF AND ON: EXIT", kFont4x6);
+}
+
 // The three-turn confirm's states, as the focus value shows them.
 inline const char* ConfirmText(int step)
 {

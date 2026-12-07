@@ -27,6 +27,10 @@ extern core::Seqlock<core::Meters> meters;
 // in over kFadeInMs (ARCHITECTURE.md, Power-up): the store must hold the boot state first.
 constexpr float kFadeInMs = 100.0f;
 void            StartAudio();
+// Fades the output to silence over about 10 ms and holds it there (before a reset).
+// Returns at once: wait at least kFadeOutMs before stopping anything.
+constexpr uint32_t kFadeOutMs = 20;
+void               FadeOutAudio();
 
 // storage_qspi.cpp: the Flash concept of core/settings.h on the QSPI chip.
 class QspiFlash
