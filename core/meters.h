@@ -20,6 +20,7 @@ namespace pollen::core
 {
 struct Meters
 {
+    static constexpr int kKnobs = 5;
     float    in_peak[2]    = {};  // linear, before TRIM
     float    trim_peak[2]  = {};  // linear, after TRIM (HOME's IN meters)
     float    out_peak[2]   = {};  // linear
@@ -31,6 +32,7 @@ struct Meters
     uint32_t clips         = 0;    // blocks with a sample at or over full scale, in or out
     uint32_t in_clips      = 0;    // blocks with an input sample at full scale (the converter's)
     uint32_t out_clips     = 0;    // blocks with an output sample at or over full scale
+    float    knob[kKnobs]  = {};   // knob positions 0..1, core::kKnobSlots order (K1 K6 K7 K8 mini L)
 };
 
 template <typename T>
@@ -104,6 +106,12 @@ class MeterPublisher
         out.Write(m_);
     }
     void ResetCpuPeak() { m_.cpu_peak = 0.0f; }
+    // The knob positions the next Block publishes.
+    void Knobs(const float (&pos)[Meters::kKnobs])
+    {
+        for(int i = 0; i < Meters::kKnobs; ++i)
+            m_.knob[i] = pos[i];
+    }
 
   private:
     Meters m_;

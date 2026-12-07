@@ -128,7 +128,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 ## M3: Mastering on the module (M) → **v0.1**
 
-**Status:** started. On the module: the engine runs in the callback and every block is audible; K1 IN TRIM, wide knob ranges, HOME's input meters and the PRESETS page (load and save) passed there too ([notes/M3.md](notes/M3.md)).
+**Status:** started. On the module: the engine runs in the callback and every block is audible; K1 IN TRIM, wide knob ranges, HOME's input meters and the PRESETS page (load and save) passed there too; the touch view and KNOB POP are built, to check there ([notes/M3.md](notes/M3.md)).
 
 **Goal:** the mastering chain running on Kali with enough UI to use it.
 

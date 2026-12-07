@@ -173,13 +173,19 @@ Turning a knob (by hand, not CV) shows its parameter over the whole screen for *
 | Small text | `KNOB 55%` / `NOW 42%`: the knob position, and the value after CV |
 | Bottom bar | Filled to the knob position; a notch marks where the CV has taken it right now |
 
-KNOB POP (SYSTEM) chooses what a turned knob does:
+**As built in M3** (the knobs with a parameter: K1 IN TRIM, K6 COMP, K7 SAT DRIVE, K8 LIMIT, and the left mini as `ML` TILT, whose bar fills from the centre):
 
-- **TOUCH** (default): the touch view, then back to where you were.
-- **PAGE**: jump to the knob's page and stay.
+![Touch view, M3](ux/touch-knob.png)
+
+The hardware can't tell the knob from the CV behind it (HARDWARE.md: the knob attenuates its jack, and there's no jack detect), so M3 shows the reading as `KNOB`, with no `+CV`, `NOW` or notch. Those wait for a way to tell a patched jack.
+
+KNOB POP (KNOBS page) chooses what a turned knob does:
+
+- **TOUCH** (default): the touch view, then back to where you were. Turning or pressing an encoder ends it at once, so the encoders always work on the page you can see.
+- **PAGE**: jump to the knob's page and item, and stay.
 - **OFF**: nothing.
 
-A knob that keeps moving for more than 2 s with no hand on it (CV through an attenuator) doesn't trigger the touch view. That's the KALI SMASH rule.
+A move of 1% of the knob's travel counts as a touch, so ADC noise never fires it. A knob that keeps moving for more than 2 s without a 1 s pause (CV through the knob) stops triggering the touch view until it pauses. That's the KALI SMASH rule; the 1 s pause lets an LFO's slow turning points count as movement (`ui/touch.h`).
 
 ### MIDI learn
 

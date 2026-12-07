@@ -253,14 +253,28 @@ def touch():
     s.text(80, 1, "+CV", F6)
     beat_pips(s, 1)
     s.text(0, 10, "1/16T", F11)
-    s.text(64, 13, "KNOB 55%", F4)
-    s.text(64, 20, "NOW  42%", F4)
+    s.text(82, 13, "KNOB 55%", F4)
+    s.text(82, 20, "NOW  42%", F4)
     # knob travel: filled to the knob; the notch is where CV has taken it right now
     s.rect(0, 28, 127, 31)
     s.rect(1, 29, 70, 30, fill=True)
     s.vline(53, 26, 31)
     s.set(53, 29, False)
     s.set(53, 30, False)
+    return s
+
+
+def touch_knob():
+    """M3's touch view: no CV detection yet, so no +CV, NOW or notch. K7 at 55%: 26.4 dB of drive."""
+    s = Screen()
+    x = s.inv_text(0, 0, "K7", F6)
+    s.text(x + 3, 1, "SAT DRIVE", F6)
+    for xx in range(116, 121):  # no clock: the dash
+        s.set(xx, 2)
+    focus_value(s, "26.4", "dB")
+    s.text(82, 13, "KNOB 55%", F4)
+    s.rect(0, 28, 127, 31)
+    s.rect(1, 29, 70, 30, fill=True)
     return s
 
 
@@ -573,6 +587,7 @@ SCREENS = [
     ("scope-overlay", "SCOPE, OVERLAY: live filled, reference dotted", lambda: scope("OVERLAY")),
     ("scope-diff", "SCOPE, DIFF: live minus reference", lambda: scope("DIFF")),
     ("touch", "Knob touched: name, value, knob vs CV", touch),
+    ("touch-knob", "Knob touched, M3: name, value, knob position (CV not told apart yet)", touch_knob),
     ("eq", "EQ: output spectrum vs target, EQ curve, band handles, crossover splits", eq),
     ("eq-low", "EQ: editing the low shelf's gain", lambda: eq(1, "LOW GAIN", "+5.0")),
     ("comp", "COMP: mid band threshold; GR and character per band", comp),

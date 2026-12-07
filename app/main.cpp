@@ -339,6 +339,7 @@ int main()
         {
             last_frame = now;
             meters.Read(m); // on a miss, last frame's figures
+            ui.Knobs(m.knob, now); // the touch view, KNOB POP
             ui.Draw(canvas, m, now);
             ShowFrame(canvas);
             const int32_t b = store.Get(ParamId::kBrightness);

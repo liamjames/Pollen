@@ -12,6 +12,8 @@
 //     bootloader is reached with the Patch SM's RESET and BOOT buttons, so a performance
 //     can't fall into it);
 //   - HOME (METERS and BIG views), notices;
+//   - the touch view (M3): a knob turned by hand shows its parameter for 1.2 s; KNOB POP
+//     PAGE goes to its page instead, OFF does nothing;
 //   - PRESETS (M3): SLOT browses F1-F8 and U1-U16, LOAD and SAVE (user slots only) take
 //     three turns; the host loads through the Command queue and saves to storage.
 // The page plots (EQ, SCOPE), the touch view and the rest come with their milestones
@@ -20,12 +22,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include "core/engine_map.h"
 #include "core/meters.h"
 #include "core/params.h"
 #include "core/presets.h"
 #include "ui/canvas.h"
 #include "ui/format.h"
 #include "ui/input.h"
+#include "ui/touch.h"
 #include "ui/widgets.h"
 
 #ifndef POLLEN_VERSION
@@ -117,6 +121,7 @@ class Ui
     static constexpr int      kMaxItems  = 16;
     static constexpr uint32_t kNoticeMs  = 1500;
     static constexpr uint32_t kClipMs    = 1000;
+    static constexpr uint32_t kTouchMs   = 1200;
     static constexpr int      kBandAll   = 3;
     static constexpr int      kFastTurn  = 3; // detents in one poll that count as fast
 
@@ -143,8 +148,28 @@ class Ui
         notice_until_ = now + kNoticeMs;
     }
 
+    // The knob positions (Meters::knob), as often as the main loop runs. A knob turned by
+    // hand does what KNOB POP says.
+    void Knobs(const float (&pos)[core::Meters::kKnobs], uint32_t now)
+    {
+        const int k = watch_.Update(now, pos);
+        if(k < 0)
+            return;
+        switch(store_.Get(ParamId::kKnobPop))
+        {
+            case 0: // TOUCH
+                touch_knob_  = k;
+                touch_until_ = now + kTouchMs;
+                break;
+            case 1: Reveal(core::kKnobSlots[k].id); break; // PAGE
+            default: break;                                // OFF
+        }
+    }
+    bool Touching(uint32_t now) const { return static_cast<int32_t>(touch_until_ - now) > 0; }
+
     void Input(const Event& e, uint32_t now)
     {
+        touch_until_ = now; // the encoders work on the page: show it
         const Page p = CurrentPage();
         switch(e.type)
         {
@@ -191,7 +216,9 @@ class Ui
             out_clip_until_ = now + kClipMs;
         }
         const Page p = CurrentPage();
-        if(p == Page::kHome)
+        if(Touching(now))
+            DrawTouch(c, m);
+        else if(p == Page::kHome)
         {
             const int32_t view = store_.Get(ParamId::kUiHomeView);
             if(view == 1)
@@ -291,6 +318,45 @@ class Ui
     {
         item_[Index(p)] = i;
         confirm_        = 0;
+    }
+    // KNOB POP PAGE: the parameter's page, at its item.
+    void Reveal(ParamId id)
+    {
+        const Page p = core::Def(id).page;
+        if(!Enabled(p))
+            return;
+        if(CurrentPage() != p)
+            GoTo(p);
+        for(int i = 0; i < count_[Index(p)]; ++i)
+            if(items_[Index(p)][i].action == Action::kParam && items_[Index(p)][i].id == id && item_[Index(p)] != i)
+                SetItem(p, i);
+    }
+
+    // The touch view (UX.md): the knob's tag and parameter, the value it gives (BASE plus
+    // the knob), the knob position, and a bar filled to it (from the centre for TILT).
+    // CV can't be told from the knob (HARDWARE.md: the knob attenuates the jack), so the
+    // `+CV` / NOW line and the CV notch wait for CV BASE detection.
+    void DrawTouch(Canvas& c, const core::Meters& m) const
+    {
+        const core::KnobSlot& s   = core::kKnobSlots[touch_knob_];
+        float                 pos = m.knob[touch_knob_];
+        pos                       = pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos;
+        const int32_t raw         = core::KnobRaw(s.id, store_.Get(s.id), s.centre ? pos - 0.5f : pos);
+        Header(c, s.tag, s.label, true, Beat::kNone, 0);
+        char v[kValueChars];
+        FormatValue(s.id, raw, v);
+        FocusValue(c, v, UnitText(s.id, raw, true));
+        char pct[8], line[16];
+        *fmt::Digits(pct, static_cast<uint32_t>(std::lround(pos * 100.0f))) = '\0';
+        Join(line, sizeof(line), "KNOB", pct, "%");
+        c.Text(82, 13, line, kFont4x6);
+        c.Rect(0, 28, 127, 31);
+        const int x = 1 + static_cast<int>(std::lround(pos * 125.0f));
+        const int from = s.centre ? 63 : 1;
+        if(x != from)
+            c.Rect(x < from ? x : from, 29, x < from ? from : x, 30, true);
+        if(s.centre)
+            c.VLine(63, 26, 27);
     }
 
     // The ids an edit of `first` touches: the selected band, or all three.
@@ -753,6 +819,9 @@ class Ui
     uint32_t          last_out_clips_         = 0;
     uint32_t          in_clip_until_          = 0;
     uint32_t          out_clip_until_         = 0;
+    KnobWatch<core::Meters::kKnobs> watch_;
+    int               touch_knob_             = 0;
+    uint32_t          touch_until_            = 0;
 };
 
 } // namespace pollen::ui

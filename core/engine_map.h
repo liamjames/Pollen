@@ -6,6 +6,7 @@
 // with knob 0..1 unpatched (KnobInputs; all zero = the stored BASE values, which is what
 // a host render of a preset hears).
 #pragma once
+#include "core/meters.h"
 #include "core/params.h"
 #include "dsp/engine.h"
 
@@ -20,10 +21,39 @@ struct KnobInputs
     float tilt  = 0.0f; // mini L, -0.5..0.5 around the BASE
 };
 
-inline int32_t WithKnob(const ParamSet& p, ParamId id, float knob)
+// BASE plus a knob's contribution, in raw steps.
+inline int32_t KnobRaw(ParamId id, int32_t base, float knob)
 {
     const float k = static_cast<float>(Def(id).knob_range) * knob;
-    return Clamp(id, p.Get(id) + static_cast<int32_t>(std::lround(k)));
+    return Clamp(id, base + static_cast<int32_t>(std::lround(k)));
+}
+inline int32_t WithKnob(const ParamSet& p, ParamId id, float knob) { return KnobRaw(id, p.Get(id), knob); }
+
+// The knobs that move a parameter, in Meters::knob order (the touch view, KNOB POP).
+// `centre`: the knob adds (position - 0.5), as the TILT mini does.
+struct KnobSlot
+{
+    const char* tag;   // the touch view's header tag
+    const char* label; // and its name
+    ParamId     id;
+    bool        centre;
+};
+inline constexpr KnobSlot kKnobSlots[] = {
+    {"K1", "IN TRIM", ParamId::kInTrim, false},  {"K6", "COMP", ParamId::kCompDrive, false},
+    {"K7", "SAT DRIVE", ParamId::kSatDrive, false}, {"K8", "LIMIT", ParamId::kLimDrive, false},
+    {"ML", "TILT", ParamId::kTilt, true},
+};
+constexpr int kNumKnobSlots = static_cast<int>(sizeof(kKnobSlots) / sizeof(kKnobSlots[0]));
+static_assert(kNumKnobSlots == Meters::kKnobs, "one Meters::knob per slot");
+
+// Knob positions (0..1, as Meters::knob holds them) from the knob readings.
+inline void KnobPositions(const KnobInputs& k, float (&pos)[Meters::kKnobs])
+{
+    pos[0] = k.trim;
+    pos[1] = k.comp;
+    pos[2] = k.sat;
+    pos[3] = k.limit;
+    pos[4] = k.tilt + 0.5f;
 }
 
 inline dsp::CompCharacter ToCharacter(int32_t raw)

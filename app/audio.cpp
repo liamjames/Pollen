@@ -45,6 +45,9 @@ namespace
     void Follow(bool commanded)
     {
         const core::KnobInputs k = ReadKnobs();
+        float                  pos[core::Meters::kKnobs];
+        core::KnobPositions(k, pos);
+        publisher.Knobs(pos); // for the touch view
         const bool knob = Moved(k.trim, knobs_applied.trim) || Moved(k.comp, knobs_applied.comp) || Moved(k.sat, knobs_applied.sat)
                           || Moved(k.limit, knobs_applied.limit) || Moved(k.tilt, knobs_applied.tilt);
         const uint32_t edits = store.Edits();

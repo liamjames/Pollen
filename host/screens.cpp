@@ -125,6 +125,7 @@ class Rig
         while(ui_.Band() != b)
             Do(Ev::kTurnRight, 1);
     }
+    void Knobs() { ui_.Knobs(meters_.knob, now_ += 33); }
     void Shot(const char* name, const char* caption)
     {
         Screen s;
@@ -234,6 +235,13 @@ int main(int argc, char** argv)
     r.Shot("system-version", "SYSTEM: version");
 
     r.Page(core::Page::kHome);
+    r.store_.Set(P::kSatDrive, 0); // BASE 0 dB (the SAT shot left it at 12)
+    r.Knobs();
+    r.meters_.knob[2] = 0.55f; // K7 by hand
+    r.Knobs();
+    r.Shot("touch-knob", "Touch view: K7 turned to 55% (SAT DRIVE's BASE 0 dB)");
+    r.Do(Ev::kClickRight); // an encoder ends it
+
     r.ui_.Notice("U3 SAVED", r.now_);
     r.Shot("notice", "A notice over HOME");
 

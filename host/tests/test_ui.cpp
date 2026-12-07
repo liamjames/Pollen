@@ -1,4 +1,5 @@
 // UI: canvas rules, value formatting, the input model and the page logic.
+#include <cmath>
 #include <cstring>
 #include "core/params.h"
 #include "test.h"
@@ -346,4 +347,98 @@ TEST(ui_presets_load_and_save_take_three_turns)
     h.full = false;
     go(Ev::kTurnRight, 3);
     CHECK(h.loaded == 11);
+}
+
+TEST(ui_knob_watch_tells_a_hand_from_noise_and_cv)
+{
+    ui::KnobWatch<2> w;
+    float            pos[2] = {0.30f, 0.70f};
+    uint32_t         t      = 5000;
+    CHECK(w.Update(t, pos) == -1); // power-up: positions only
+
+    // ADC noise under 1% of travel: nothing
+    int fired = 0;
+    for(int i = 0; i < 100; ++i)
+    {
+        pos[0] = 0.30f + ((i & 1) ? 0.008f : -0.008f);
+        fired += w.Update(t += 33, pos) >= 0 ? 1 : 0;
+    }
+    CHECK(fired == 0);
+
+    // a hand: 0.30 -> 0.60 in 0.5 s, every frame a touch of knob 0
+    int hand = 0, last = -1;
+    for(int i = 1; i <= 15; ++i)
+    {
+        pos[0] = 0.30f + 0.02f * static_cast<float>(i);
+        const int k = w.Update(t += 33, pos);
+        hand += k == 0 ? 1 : 0;
+        last = k;
+    }
+    CHECK(hand == 15 && last == 0);
+
+    // CV through knob 1: a slow LFO that never pauses. Touches stop after 2 s
+    t += 1000;
+    uint32_t start = t, last_touch = 0;
+    for(int i = 0; i < 300; ++i) // 10 s
+    {
+        pos[1] = 0.5f + 0.4f * std::sin(static_cast<float>(i) * 0.05f);
+        if(w.Update(t += 33, pos) == 1)
+            last_touch = t;
+    }
+    METRIC("touch view: CV through a knob stops touching after %u ms", last_touch - start);
+    CHECK(last_touch - start <= 2000 + 33 && last_touch > start);
+
+    // a pause, then a hand on the same knob: a touch again
+    t += 1000;
+    pos[1] += 0.05f;
+    CHECK(w.Update(t, pos) == 1);
+}
+
+TEST(ui_touch_view_follows_knob_pop)
+{
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    uint32_t     t = 1000;
+    core::Meters m;
+    ui::Canvas   page, touch, after;
+    auto         knobs = [&](uint32_t dt) { u.Knobs(m.knob, t += dt); };
+
+    knobs(0);
+    u.Draw(page, m, t);
+    m.knob[2] = 0.5f; // K7 by hand
+    knobs(33);
+    CHECK(u.Touching(t));
+    u.Draw(touch, m, t);
+    CHECK(std::memcmp(&page, &touch, sizeof(page)) != 0);
+    knobs(1100);
+    CHECK(u.Touching(t)); // 1.2 s after the last move
+    knobs(150);
+    CHECK(!u.Touching(t));
+    u.Draw(after, m, t);
+    CHECK(std::memcmp(&page, &after, sizeof(page)) == 0); // back where it was
+
+    // an encoder ends it at once: the encoders work on the page
+    m.knob[2] = 0.6f;
+    knobs(33);
+    CHECK(u.Touching(t));
+    u.Input({Ev::kTurnLeft, 1}, t += 10);
+    CHECK(!u.Touching(t));
+
+    // PAGE: to the knob's page and item, and no overlay
+    s.Edit(ParamId::kKnobPop, 1);
+    m.knob[4] = 0.8f; // the TILT mini
+    knobs(500);
+    CHECK(!u.Touching(t) && u.CurrentPage() == core::Page::kEq);
+    CHECK(u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == ParamId::kTilt);
+    m.knob[0] = 0.4f; // K1: IN TRIM on SYSTEM
+    knobs(500);
+    CHECK(u.CurrentPage() == core::Page::kSystem && u.CurrentItem().id == ParamId::kInTrim);
+
+    // OFF: nothing
+    s.Edit(ParamId::kKnobPop, 2);
+    m.knob[3] = 0.9f;
+    knobs(500);
+    CHECK(!u.Touching(t) && u.CurrentPage() == core::Page::kSystem);
 }
