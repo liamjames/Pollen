@@ -143,6 +143,26 @@ namespace
         }
         map[16] = 0;
         Stage("D1 MAP", false, map, 4000);
+        // Each kind of read on its own, then the steps of Storage::Boot one at a time.
+        auto show = [](const char* label, uint32_t v) {
+            char t[24], *q = Put(t, "VALUE ");
+            Hex(q, v);
+            Stage(label, false, t, 1000);
+        };
+        Stage("S1 BYTE", false, "READING", 500);
+        show("S1 BYTE", *reinterpret_cast<volatile const uint8_t*>(0x907F0000u));
+        Stage("S2 HALF", false, "READING", 500);
+        show("S2 HALF", *reinterpret_cast<volatile const uint16_t*>(0x907F0004u));
+        Stage("S3 WORD", false, "READING", 500);
+        show("S3 WORD", *reinterpret_cast<volatile const uint32_t*>(0x907F0008u));
+        Stage("S4 IMAGE", false, "READING", 500);
+        show("S4 IMAGE", *reinterpret_cast<volatile const uint32_t*>(0x90040000u));
+        Stage("S5 DEFLT", false, "DEFAULTS", 500);
+        boot_set.Defaults();
+        Stage("S6 CHECK", false, "SECTOR 0", 500);
+        core::RecordInfo info;
+        const bool       rec = core::Check(flash.Read(0), QspiFlash::kSectorSize, info);
+        Stage("S7 DONE", false, rec ? "RECORD" : "NO RECORD");
         Stage("D5 BOOT", false, "STORAGE BOOT");
         const auto st = storage.Boot(boot_set);
         Stage("D6 DONE", false, st == core::BootState::kBlank ? "BLANK" : st == core::BootState::kReset ? "RESET" : "RESTORED");
