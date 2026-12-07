@@ -124,6 +124,14 @@ class Rig
         ui_.Draw(s.canvas, meters_, now_);
         shots_.push_back(s);
     }
+    void BootShot(const char* how, const char* caption)
+    {
+        Screen s;
+        s.name    = "boot";
+        s.caption = caption;
+        ui_.DrawBoot(s.canvas, how);
+        shots_.push_back(s);
+    }
 
     core::ParamStore     store_;
     core::Meters         meters_;
@@ -142,6 +150,7 @@ int main(int argc, char** argv)
 
     r.store_.Set(P::kUiPreset, 3); // F3 PUNCH, edited
     r.store_.Set(P::kUiEdited, 1);
+    r.BootShot("LAST STATE", "Power-up: the last state restored");
     r.Shot("home", "HOME, METERS (tempo and glitch arrive in M5/M6)");
     r.Do(Ev::kTurnRight, 1);
     r.Shot("home-big", "HOME, BIG view");

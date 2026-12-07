@@ -9,9 +9,10 @@
 #   make renders                 the listening corpus (tools/make_corpus.py) through every preset -> build/renders
 #   make cpu-host                time each block on this computer (a sanity check, not the module)
 #   make cpu-emu                 count instructions per block on a Cortex-M7 in Unicorn (pip install unicorn)
+#   make firmware                libDaisy, then build/firmware/Pollen.bin (BOOT_SRAM), with the 450 KB check
+#                                (arm-none-eabi-gcc on PATH; lib/libDaisy's submodules initialised)
+#   make flash                   build, then upload over USB to the Daisy bootloader (dfu-util)
 #   make clean
-#
-# Firmware targets (BOOT_SRAM, libDaisy) arrive with Milestone 1.
 
 CXX       ?= c++
 BUILD     := build/host
@@ -25,7 +26,7 @@ TEST_SRC  := $(wildcard host/tests/*.cpp)
 TEST_SRC  := $(filter-out host/tests/strict_check.cpp,$(TEST_SRC))
 HEADERS   := $(wildcard dsp/*.h dsp/*/*.h core/*.h ui/*.h host/tests/*.h host/*.h)
 
-.PHONY: host-test strict arm-check render renders screens cpu-host cpu-emu clean
+.PHONY: host-test strict arm-check render renders screens cpu-host cpu-emu firmware libdaisy flash clean
 
 host-test: $(BUILD)/tests strict
 	$(BUILD)/tests
@@ -103,3 +104,21 @@ build/arm/bench.elf: host/profile/bench.cpp host/profile/bench.ld $(HEADERS)
 
 clean:
 	rm -rf build
+
+# ---- firmware
+
+LIBDAISY   := lib/libDaisy
+FW_BUILD   := build/firmware
+FW_LIMIT   := 460800 # 450 KB: the SRAM the Daisy bootloader leaves an app, with room to spare
+
+libdaisy:
+	$(MAKE) -C $(LIBDAISY)
+
+firmware: libdaisy
+	$(MAKE) -C app BUILD_DIR=../$(FW_BUILD)
+	@size=$$(wc -c < $(FW_BUILD)/Pollen.bin); \
+	 echo "Pollen.bin: $$size bytes of $(strip $(FW_LIMIT))"; \
+	 test $$size -le $(FW_LIMIT) || { echo "firmware over the 450 KB limit"; exit 1; }
+
+flash: firmware
+	$(MAKE) -C app BUILD_DIR=../$(FW_BUILD) program-dfu

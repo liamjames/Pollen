@@ -63,6 +63,7 @@ void StrictCheckEngine(const float* const* in, float* const* out, int n)
     (void)e.Latency();
 }
 
+#include "core/boot.h"
 #include "core/commands.h"
 #include "core/engine_map.h"
 #include "core/presets.h"
@@ -99,8 +100,10 @@ pollen::EngineParams StrictCheckCore(uint32_t now_ms)
     static CommandQueue<4>      queue;
     static ParamSet             set;
     static Autosave             autosave;
-    storage.Boot(set);
+    const BootResult boot = PowerUp(storage, now_ms == 0, set);
     store.Apply(set);
+    if(boot.notice != nullptr && BootText(boot.from)[0] == '\0')
+        return pollen::EngineParams{};
     if(Command* c = queue.Begin())
     {
         c->values = set;
@@ -162,5 +165,6 @@ const uint8_t* StrictCheckUi(uint32_t now, bool l, bool r, int ls, int rs, const
     core::Meters m;
     meters.Read(m);
     u.Draw(canvas, m, now);
+    u.DrawBoot(canvas, "LAST STATE");
     return canvas.Data();
 }

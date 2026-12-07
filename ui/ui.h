@@ -188,6 +188,24 @@ class Ui
             ::pollen::ui::Notice(c, notice_);
     }
 
+    // The power-up screen (UX.md, The saved state, and power-up): the name, the version,
+    // where the state came from (`how`: LAST STATE, INIT, DEFAULTS, ...), and the preset and
+    // page it starts on.
+    void DrawBoot(Canvas& c, const char* how) const
+    {
+        c.Clear();
+        c.Text(0, 2, "POLLEN", kFont11x18);
+        char line[32];
+        Join(line, sizeof(line), "V", "", POLLEN_VERSION);
+        c.Text(70, 4, line, kFont4x6);
+        c.Text(70, 12, how, kFont4x6);
+        char label[24];
+        PresetLabel(label, sizeof(label));
+        Join(line, sizeof(line), label, "", *label ? "  " : "");
+        std::strncat(line, core::names::kPages[Index(CurrentPage())], sizeof(line) - std::strlen(line) - 1);
+        c.Text(0, 24, line, kFont6x8);
+    }
+
   private:
     static int Index(Page p) { return static_cast<int>(p); }
 

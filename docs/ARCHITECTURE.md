@@ -25,7 +25,7 @@ pollen/
 ├── LICENSE.md                    PolyForm Noncommercial 1.0.0, Required Notice lines (Pollen, and KALI SMASH for reused parts)
 ├── Makefile                      firmware (BOOT_SRAM) and host targets
 ├── lib/libDaisy/                 submodule, v9.0.0
-├── board/kali/                   hardware: kali.h (from kali-blank) + burst OLED transport, gate edge timestamps
+├── board/kali/                   hardware: kali.h (from kali-blank) + burst OLED transport, contrast, DWT cycles, gate edge timestamps (M5)
 ├── dsp/                          platform-free, header-only C++17, float only
 │   ├── util/                     fastmath, smoothers, delay lines, ring buffers, biquad/SVF, crossfade, oversampler (KALI SMASH)
 │   ├── glitch/                   recorder, read head (voice), glitch types, repeat scheduler
@@ -40,6 +40,7 @@ pollen/
 │   ├── clock.h                   clock tracker: edges -> tempo, phase, grid
 │   ├── cv_sources.h              what the CV and clock outs can carry
 │   ├── settings.h                tagged storage format, settings ring, user presets (journalled), autosave
+│   ├── boot.h                    power-up: saved state, SYSTEM -> BOOT, safe boot
 │   ├── meters.h                  Meters seqlock and the callback's publisher
 │   ├── scope_ring.h              ScopeRing: callback -> FFT samples
 │   └── commands.h                multi-parameter actions (preset load, init, capture)
@@ -52,7 +53,8 @@ pollen/
 │   ├── pages/                    one file per page (home, scope, glitch, clock, eq, comp, sat, limit, cv, knobs, presets, system)
 │   └── ui.h                      page ring, input events -> edits, overlays, timers
 ├── app/                          firmware only
-│   ├── main.cpp                  init, main loop scheduler
+│   ├── app.h                     what the app's files share (the board, store, queue, meters)
+│   ├── main.cpp                  init, power-up, main loop scheduler
 │   ├── audio.cpp                 the audio callback
 │   ├── storage_qspi.cpp          settings, presets and references in QSPI flash
 │   └── display.cpp               canvas -> OLED, frame pacing
@@ -233,7 +235,7 @@ The last 64 KB of QSPI is sixteen 4 KB sectors:
 - **Factory presets** (F1-F8, `core/presets.h`) are `constexpr` tables in physical units (dB, Hz, ms), converted to raw steps as they load. Like a user preset, a load starts every PRESET parameter from its default, then applies the preset's values.
 - **Loading** a preset posts one Command; the callback applies it at a block start. Continuous values glide (their own smoothing), NEEDS_XFADE ones crossfade. The edited flag is set by any change to a PRESET parameter after a load or save.
 - **Power-up:** read the ring, take the newest record whose CRC checks, else the one before, else defaults (and post the `SETTINGS RESET` notice). SYSTEM → BOOT may load a preset over it, or INIT. The engine gets its settings (`Set`, then `Snap`) before the first block, the output is held silent until then and faded in over about 100 ms. Holding the left encoder at power-up skips the ring (defaults, nothing erased).
-- **Writing while audio runs:** under BOOT_SRAM all code runs from SRAM, so erasing and writing QSPI doesn't stall the processor. libDaisy leaves memory-mapped mode while it writes, so nothing may read QSPI-mapped memory during a write. Under BOOT_SRAM nothing does; this is enforced by a check in the storage layer.
+- **Writing while audio runs:** under BOOT_SRAM all code runs from SRAM, so erasing and writing QSPI doesn't stall the processor. libDaisy leaves memory-mapped mode while it writes, so nothing may read QSPI-mapped memory during a write. Under BOOT_SRAM nothing does: code and constants are in SRAM, and only the main loop reads the storage area, never the callback. After an erase or write, `app/storage_qspi.cpp` invalidates the sector's D-cache lines, so the next read sees the flash, not the cache.
 - **Wear:** autosave waits 3 s after the last edit, so a session of tweaking is a handful of saves, not hundreds. The flash is rated for about 100,000 erases per sector, so the 6-sector ring gives about 600,000 saves. At a heavy 100 saves a day, that is over 15 years.
 
 ## Display path
@@ -247,16 +249,16 @@ The last 64 KB of QSPI is sixteen 4 KB sectors:
 
 | Target | Command | Notes |
 |---|---|---|
-| Firmware | `make` | `BOOT_SRAM` only: Pollen won't fit in 128 KB |
+| Firmware | `make firmware` | `BOOT_SRAM` only (Pollen won't fit in 128 KB). Builds libDaisy first (its submodules: `git submodule update --init --recursive`). Fails over 450 KB |
 | Host tests | `make host-test` | Native C++17, `-fsanitize=address,undefined`, runs `host/tests` |
 | DSP on the target | `make arm-check` | Every DSP block compiled by arm-none-eabi-g++ for the Cortex-M7 with the firmware's warnings |
-| Render | `make host` then `host/render in.wav out.wav key=value...` | Listening tests |
+| Render | `make render` then `build/host/render in.wav out.wav key=value...` | Listening tests |
 | Screens | `make screens` | Every page → `build/screens/*.png` |
-| Flash | `make program-boot` once, then `make program-dfu` | Daisy bootloader |
+| Flash | `make -C app program-boot` once (installs the Daisy bootloader), then `make flash` | Over USB with dfu-util |
 
 **GitHub Actions** (extends the kali-blank workflow):
 
-1. **host**: build and run the tests with sanitizers, render the screens, upload the PNGs as an artifact (screens can be reviewed on every pull request).
+1. **host** (g++ and clang++): build and run the tests with sanitizers. **arm**: the DSP compiled for the Cortex-M7, and its CPU in an emulator. **screens**: render the screens, compare four with the mock-ups, upload the PNGs as an artifact (screens can be reviewed on every pull request).
 2. **firmware**: Arm GNU 14.2.Rel1, `BOOT_SRAM` build. **Fails if the image passes 450 KB** (headroom under 480 KB), and writes the memory use to the run summary.
 3. **release** on `v*` tags: `.bin`, checksums, `LICENSE.md` with the Required Notices, libDaisy's licence, release notes.
 

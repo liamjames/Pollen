@@ -1,0 +1,438 @@
+// Board support for the dsp.coffee Kali (Daisy Patch SM inside), on top of libDaisy.
+//
+// Copied from liamjames/kali-blank (include/kali/kali.h, 7f96bb2), with Pollen's changes:
+//   - BurstI2CTransport: each 128-byte screen page goes as one I2C transaction instead of
+//     libDaisy's one transaction per byte (ROADMAP M1; about 5 ms a frame at 1 MHz).
+//   - The screen is driven directly (OledDriver, no OledDisplay): Pollen draws into its own
+//     platform-free canvas (ui/canvas.h, the same SSD1306 page order) and Blit()s it.
+//   - SetContrast() for SYSTEM -> BRIGHTNESS.
+//   - Cycles: the DWT cycle counter, for the CPU meter.
+// Copy changes back to kali-blank by hand.
+//
+// Every panel control, jack and the screen has one name here. See docs/HARDWARE.md for the full I/O spec
+// (pins, ranges, what is confirmed on hardware and what is not).
+//
+// Threading: ProcessAllControls() runs in the audio callback (it is the only writer of the event counters).
+// The main loop reads events with the Take*() functions, so encoder steps and button presses are never
+// missed while the main loop is busy drawing the screen.
+#pragma once
+#include <cstdint>
+#include <cstring>
+
+#include "daisy_patch_sm.h"
+#include "dev/oled_ssd130x.h"
+
+namespace kali
+{
+using daisy::Pin;
+using daisy::patch_sm::DaisyPatchSM;
+
+// ------------------------------------------------------------------------------------------------ panel names
+
+/** The 8 big knobs, left to right. Each is a passive attenuator on its CV jack; the jack is normalled to +5 V. */
+enum Knob
+{
+    KNOB_1 = 0, // stock label META 1
+    KNOB_2,     // META 2
+    KNOB_3,     // LFO RATE
+    KNOB_4,     // L TIME
+    KNOB_5,     // R TIME
+    KNOB_6,     // CUTOFF
+    KNOB_7,     // FEEDBACK
+    KNOB_8,     // MIX
+    KNOB_LAST
+};
+
+/** The two small knobs (no CV). */
+enum Mini
+{
+    MINI_LEFT = 0, // stock label LFO ADJ
+    MINI_RIGHT,    // DELAY ADJ
+    MINI_LAST
+};
+
+/** The two buttons. Each shares one input with the gate jack next to it: a gate does what the button does. */
+enum Button
+{
+    BUTTON_SYNC = 0, // SYNC button + jack, GATE IN 1
+    BUTTON_FREEZE,   // FREEZE button + jack, GATE IN 2
+    BUTTON_LAST
+};
+
+/** The two push encoders. Clockwise counts up on both. */
+enum Enc
+{
+    ENC_LEFT = 0,
+    ENC_RIGHT,
+    ENC_LAST
+};
+
+/** The six CV outs, in panel order (stock labels LFO 1-6). */
+enum CvOut
+{
+    CV_OUT_1 = 0, // DAC7554 channel 0
+    CV_OUT_2,     // DAC7554 channel 1
+    CV_OUT_3,     // DAC7554 channel 2
+    CV_OUT_4,     // DAC7554 channel 3
+    CV_OUT_5,     // Patch SM CV_OUT_1 (C10)
+    CV_OUT_6,     // Patch SM CV_OUT_2 (C1)
+    CV_OUT_LAST
+};
+
+/** The two clock outs. Each jack's LED is wired to the jack's own signal. */
+enum ClockOut
+{
+    CLOCK_L = 0, // GATE OUT 1 (B5)
+    CLOCK_R,     // GATE OUT 2 (B6)
+    CLOCK_LAST
+};
+
+/** CV out range at the jack, in volts (nominal, see docs/HARDWARE.md on calibration). */
+constexpr float kCvOutMinVolts = -5.f;
+constexpr float kCvOutMaxVolts = 5.f;
+
+/**
+ * Big knob ends, in volts at the CV input as libDaisy scales it. Measured on a Kali on rack power: fully
+ * left reads -0.04 V (raw ~33000), fully right +4.93..+4.98 V (raw 110..485) across the 8 knobs. These
+ * sit just inside both ends (about 2% of the travel at each) so every knob reaches exactly 0 and 1.
+ * Knobs and CV ins only work on rack power: on USB power alone they all read about +5 V.
+ */
+constexpr float kKnobZeroVolts = 0.06f;
+constexpr float kKnobFullVolts = 4.88f;
+
+/** Screen size in pixels. */
+constexpr int kScreenWidth  = 128;
+constexpr int kScreenHeight = 32;
+
+// ------------------------------------------------------------------------------------------------ pins
+
+namespace pins
+{
+// Encoders (inputs with pull-ups)
+constexpr Pin kEncLeftA      = DaisyPatchSM::D6; // PC12
+constexpr Pin kEncLeftB      = DaisyPatchSM::D7; // PD2
+constexpr Pin kEncLeftClick  = DaisyPatchSM::D5; // PC8
+constexpr Pin kEncRightA     = DaisyPatchSM::D2; // PC11
+constexpr Pin kEncRightB     = DaisyPatchSM::D3; // PC10
+constexpr Pin kEncRightClick = DaisyPatchSM::D4; // PC9
+
+// DAC7554 (CV outs 1-4) on SPI2, transmit only
+constexpr Pin kDacSck  = DaisyPatchSM::D10; // PD3
+constexpr Pin kDacMosi = DaisyPatchSM::D9;  // PC3 (libDaisy also sets this up as ADC_11; Kali::Init takes it back)
+constexpr Pin kDacCs   = DaisyPatchSM::D1;  // PB4, hardware NSS
+
+// Screen: SSD1306 128x32 on I2C1 at 0x3C
+constexpr Pin     kOledScl     = DaisyPatchSM::B7; // PB8
+constexpr Pin     kOledSda     = DaisyPatchSM::B8; // PB9
+constexpr uint8_t kOledAddress = 0x3C;
+} // namespace pins
+
+// ------------------------------------------------------------------------------------------------ screen
+
+/**
+ * SSD1306 over I2C, sending a whole run of data bytes in one transaction (control byte
+ * 0x40, then up to 128 bytes). Same Config as libDaisy's SSD130xI2CTransport.
+ */
+class BurstI2CTransport
+{
+  public:
+    using Config = daisy::SSD130xI2CTransport::Config;
+
+    void Init(const Config& config)
+    {
+        address_ = config.i2c_address;
+        i2c_.Init(config.i2c_config);
+    }
+    void SendCommand(uint8_t cmd)
+    {
+        uint8_t buf[2] = {0x00, cmd};
+        i2c_.TransmitBlocking(address_, buf, 2, 1000);
+    }
+    void SendData(uint8_t* data, size_t size)
+    {
+        while(size > 0)
+        {
+            const size_t n = size > kChunk ? kChunk : size;
+            buf_[0]        = 0x40;
+            std::memcpy(buf_ + 1, data, n);
+            i2c_.TransmitBlocking(address_, buf_, static_cast<uint16_t>(n + 1), 1000);
+            data += n;
+            size -= n;
+        }
+    }
+
+  private:
+    static constexpr size_t kChunk = 128;
+    daisy::I2CHandle        i2c_;
+    uint8_t                 address_ = 0x3C;
+    uint8_t                 buf_[kChunk + 1];
+};
+
+/**
+ * Kali's 128x32 SSD1306. libDaisy's 128x32 init matches the module, but its Update() starts each page at
+ * column 32 (meant for 64x32 panels); Kali's panel starts at column 0. This driver also skips the I2C
+ * transfer when nothing on screen changed, which keeps bus traffic (and any buzz it couples into the audio)
+ * down.
+ */
+class OledDriver : public daisy::SSD130xDriver<kScreenWidth, kScreenHeight, BurstI2CTransport>
+{
+  public:
+    static constexpr int kBytes = kScreenWidth * kScreenHeight / 8;
+
+    /** Replace the framebuffer with `frame` (SSD1306 page order, kBytes bytes). */
+    void Blit(const uint8_t* frame) { std::memcpy(buffer_, frame, kBytes); }
+
+    /** SSD1306 contrast, 0..255. */
+    void SetContrast(uint8_t c)
+    {
+        transport_.SendCommand(0x81);
+        transport_.SendCommand(c);
+    }
+
+    void Update()
+    {
+        if(!dirty_ && std::memcmp(shadow_, buffer_, sizeof(buffer_)) == 0)
+            return;
+        std::memcpy(shadow_, buffer_, sizeof(buffer_));
+        dirty_ = false;
+        for(uint8_t page = 0; page < kScreenHeight / 8; page++)
+        {
+            transport_.SendCommand(0xB0 + page); // page address
+            transport_.SendCommand(0x00);        // column, low nibble
+            transport_.SendCommand(0x10);        // column, high nibble
+            transport_.SendData(&buffer_[kScreenWidth * page], kScreenWidth);
+        }
+    }
+
+  private:
+    uint8_t shadow_[kScreenWidth * kScreenHeight / 8] = {};
+    bool    dirty_                                     = true;
+};
+
+// ------------------------------------------------------------------------------------------------ DAC7554
+
+/**
+ * TI DAC7554: 4-channel 12-bit DAC behind CV outs 1-4. 16-bit command words, sent as two bytes, CPOL high,
+ * data on the first edge. Command 0b10 = write the channel's register and update its output at once.
+ */
+class Dac7554
+{
+  public:
+    void Init()
+    {
+        daisy::SpiHandle::Config c;
+        c.periph          = daisy::SpiHandle::Config::Peripheral::SPI_2;
+        c.mode            = daisy::SpiHandle::Config::Mode::MASTER;
+        c.direction       = daisy::SpiHandle::Config::Direction::TWO_LINES_TX_ONLY;
+        c.datasize        = 8;
+        c.clock_polarity  = daisy::SpiHandle::Config::ClockPolarity::HIGH;
+        c.clock_phase     = daisy::SpiHandle::Config::ClockPhase::ONE_EDGE;
+        c.nss             = daisy::SpiHandle::Config::NSS::HARD_OUTPUT;
+        c.baud_prescaler  = daisy::SpiHandle::Config::BaudPrescaler::PS_8;
+        c.pin_config.sclk = pins::kDacSck;
+        c.pin_config.mosi = pins::kDacMosi;
+        c.pin_config.miso = Pin(); // not connected; D8 stays free
+        c.pin_config.nss  = pins::kDacCs;
+        spi_.Init(c);
+    }
+
+    /** Write a 12-bit code (0..4095) to channel 0..3 and update that output. Blocking, about 2 bytes of SPI. */
+    void Write(int channel, uint16_t code)
+    {
+        if(code > 4095)
+            code = 4095;
+        const uint16_t cmd    = (uint16_t)((2u << 14) | ((unsigned)(channel & 3) << 12) | code);
+        uint8_t        buf[2] = {(uint8_t)(cmd >> 8), (uint8_t)(cmd & 0xff)};
+        spi_.BlockingTransmit(buf, 2, 5);
+    }
+
+  private:
+    daisy::SpiHandle spi_;
+};
+
+// ------------------------------------------------------------------------------------------------ cycle counter
+
+/** The Cortex-M7's DWT cycle counter: CPU clock cycles, for the CPU meter (wraps every ~9 s at 480 MHz). */
+struct Cycles
+{
+    static void Init()
+    {
+        CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+        DWT->LAR = 0xC5ACCE55; // unlock (the M7 needs this before CYCCNT will count)
+        DWT->CYCCNT = 0;
+        DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    }
+    static uint32_t Now() { return DWT->CYCCNT; }
+};
+
+// ------------------------------------------------------------------------------------------------ the board
+
+class Kali
+{
+  public:
+    DaisyPatchSM   som;                // the Patch SM: audio, ADCs, gates, its own DAC, SDRAM, QSPI
+    OledDriver     display;            // 128x32 OLED: Blit() a frame, then Update()
+    daisy::Encoder encoder[ENC_LAST];  // debounced in ProcessAllControls()
+
+    /** Bring up everything. Audio is not started: call StartAudio() when ready. */
+    void Init(size_t block_size = 48,
+              daisy::SaiHandle::Config::SampleRate sample_rate
+              = daisy::SaiHandle::Config::SampleRate::SAI_48KHZ)
+    {
+        som.Init(); // also starts the control ADCs and the Patch SM DAC
+        som.SetAudioBlockSize(block_size);
+        som.SetAudioSampleRate(sample_rate);
+
+        OledDriver::Config dc;
+        dc.transport_config.i2c_address = pins::kOledAddress;
+        display.Init(dc);
+
+        const float rate = som.AudioCallbackRate();
+        encoder[ENC_LEFT].Init(pins::kEncLeftA, pins::kEncLeftB, pins::kEncLeftClick, rate);
+        encoder[ENC_RIGHT].Init(pins::kEncRightA, pins::kEncRightB, pins::kEncRightClick, rate);
+
+        dac_.Init(); // must come after som.Init(), which set D9 up as an analog input (ADC_11)
+
+        for(int o = 0; o < CV_OUT_LAST; o++)
+        {
+            cvCode_[o] = 0xffff; // force the first write
+            SetCvOut(o, 0.f);
+        }
+        for(int c = 0; c < CLOCK_LAST; c++)
+            SetClockOut(c, false);
+    }
+
+    void StartAudio(daisy::AudioHandle::AudioCallback cb) { som.StartAudio(cb); }
+    float AudioSampleRate() { return som.AudioSampleRate(); }
+    size_t AudioBlockSize() { return som.AudioBlockSize(); }
+    float AudioCallbackRate() { return som.AudioCallbackRate(); }
+
+    /** Read and filter every control and debounce the encoders. Call once at the top of the audio callback. */
+    void ProcessAllControls()
+    {
+        som.ProcessAllControls();
+        for(int e = 0; e < ENC_LAST; e++)
+        {
+            encoder[e].Debounce();
+            turns_[e] = turns_[e] + encoder[e].Increment();
+            if(encoder[e].RisingEdge())
+                clicks_[e] = clicks_[e] + 1;
+        }
+        for(int b = 0; b < BUTTON_LAST; b++)
+        {
+            const bool s = GetButton(b);
+            if(s && !buttonLast_[b])
+                presses_[b] = presses_[b] + 1;
+            buttonLast_[b] = s;
+        }
+    }
+
+    // ---- inputs
+
+    /**
+     * Big knob k with nothing patched: 0..1, fully left to fully right. Each knob is a passive attenuator
+     * on its CV jack, normalled to +5 V, so this is the 0..+5 V the CV input sees, rescaled so every knob
+     * reaches exactly 0 and 1 (see kKnobZeroVolts / kKnobFullVolts). Clamped, so a patched negative CV
+     * reads 0: use GetKnobCv() for patched jacks.
+     */
+    float GetKnob(int k)
+    {
+        const float v = (5.f * GetKnobCv(k) - kKnobZeroVolts) * (1.f / (kKnobFullVolts - kKnobZeroVolts));
+        return v < 0.f ? 0.f : (v > 1.f ? 1.f : v);
+    }
+
+    /**
+     * The CV input behind big knob k, as libDaisy scales it: -1..+1 for -5..+5 V, smoothed. Patched, this
+     * is knob x CV / 5 V, so a bipolar CV reads negative (not rectified). Unpatched it is about 0..+1.
+     */
+    float GetKnobCv(int k) { return som.GetAdcValue(daisy::patch_sm::CV_1 + k); }
+
+    /**
+     * Raw 16-bit reading of Patch SM ADC channel ch (daisy::patch_sm::CV_1 .. ADC_12), before libDaisy's
+     * scaling and smoothing. For the CV inputs 0 V reads about 32768; the input stage inverts, so +5 V reads
+     * near 0 and -5 V near 65535.
+     */
+    uint16_t GetAdcRaw(int ch) { return som.adc.Get((uint8_t)ch); }
+
+    /** Small knob m, 0..1. */
+    float GetMini(int m) { return som.GetAdcValue(daisy::patch_sm::ADC_9 + m); }
+
+    /** True while button b is held or its gate jack is high. */
+    bool GetButton(int b) { return b == BUTTON_SYNC ? som.gate_in_1.State() : som.gate_in_2.State(); }
+
+    // ---- events for the main loop (each call returns what happened since the last call)
+
+    int32_t TakeEncoderTurns(int e) { return Take(turns_[e], turnsSeen_[e]); }
+    int32_t TakeEncoderClicks(int e) { return Take(clicks_[e], clicksSeen_[e]); }
+    int32_t TakeButtonPresses(int b) { return Take(presses_[b], pressesSeen_[b]); }
+
+    // ---- outputs
+
+    /**
+     * Set CV out o to `volts` at the jack (-5..+5, clamped). Kali's output stages invert, so the code is
+     * flipped here: higher volts really are higher. Outs 1-4 only go over SPI when the code changes.
+     */
+    void SetCvOut(int o, float volts)
+    {
+        if(volts < kCvOutMinVolts)
+            volts = kCvOutMinVolts;
+        else if(volts > kCvOutMaxVolts)
+            volts = kCvOutMaxVolts;
+        if(o < CV_OUT_5)
+        {
+            float f = 2048.f - volts * kDac7554CodesPerVolt + 0.5f;
+            f       = f < 0.f ? 0.f : (f > 4095.f ? 4095.f : f);
+            const uint16_t code = (uint16_t)f;
+            if(code != cvCode_[o])
+            {
+                cvCode_[o] = code;
+                dac_.Write(o, code);
+            }
+        }
+        else
+        {
+            // Patch SM DAC takes 0..5 V; Kali's stage maps 0 V -> +5 V and 5 V -> -5 V
+            som.WriteCvOut(o == CV_OUT_5 ? daisy::patch_sm::CV_OUT_1 : daisy::patch_sm::CV_OUT_2,
+                           2.5f - 0.5f * volts);
+        }
+    }
+
+    /** Clock out c high (about +5 V, LED on) or low. */
+    void SetClockOut(int c, bool high) { (c == CLOCK_L ? som.gate_out_1 : som.gate_out_2).Write(high); }
+
+    /**
+     * Reboot into a bootloader for a firmware upload. Builds for the Daisy bootloader (APP_TYPE BOOT_SRAM or
+     * BOOT_QSPI) wait in the Daisy bootloader; internal-flash builds (BOOT_NONE) go to the STM32 system DFU.
+     */
+    void EnterBootloader()
+    {
+#ifdef BOOT_APP
+        daisy::System::ResetToBootloader(daisy::System::BootloaderMode::DAISY_INFINITE_TIMEOUT);
+#else
+        daisy::System::ResetToBootloader(daisy::System::BootloaderMode::STM);
+#endif
+    }
+
+  private:
+    // DAC7554 codes per volt at the jack, as used by the KALI SMASH firmware (about +-5 V full scale).
+    static constexpr float kDac7554CodesPerVolt = 409.4f;
+
+    static int32_t Take(volatile int32_t& count, int32_t& seen)
+    {
+        const int32_t now = count, d = now - seen;
+        seen = now;
+        return d;
+    }
+
+    Dac7554 dac_;
+    uint16_t cvCode_[CV_OUT_LAST] = {};
+
+    // written only by ProcessAllControls() (audio callback), read by the main loop
+    volatile int32_t turns_[ENC_LAST]      = {};
+    volatile int32_t clicks_[ENC_LAST]     = {};
+    volatile int32_t presses_[BUTTON_LAST] = {};
+    int32_t          turnsSeen_[ENC_LAST] = {}, clicksSeen_[ENC_LAST] = {}, pressesSeen_[BUTTON_LAST] = {};
+    bool             buttonLast_[BUTTON_LAST] = {};
+};
+
+} // namespace kali

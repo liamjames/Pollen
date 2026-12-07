@@ -103,7 +103,103 @@ jobs:
 
       - name: Upload the screens
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: screens
           path: build/screens/*.png
+
+  firmware:
+    name: Firmware (BOOT_SRAM)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out, with libDaisy and its submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Cache the Arm toolchain
+        id: toolchain
+        uses: actions/cache@v6
+        with:
+          path: ~/arm-gnu-toolchain
+          key: arm-gnu-toolchain-${{ env.ARM_TOOLCHAIN_VERSION }}-x86_64
+
+      - name: Download the Arm toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          base="https://developer.arm.com/-/media/Files/downloads/gnu/${ARM_TOOLCHAIN_VERSION}/binrel"
+          file="arm-gnu-toolchain-${ARM_TOOLCHAIN_VERSION}-x86_64-arm-none-eabi.tar.xz"
+          curl -fsSL --retry 3 -o "$file" "$base/$file"
+          curl -fsSL --retry 3 -o "$file.sha256asc" "$base/$file.sha256asc"
+          echo "$(cut -d' ' -f1 "$file.sha256asc")  $file" | sha256sum -c -
+          mkdir -p ~/arm-gnu-toolchain
+          tar -xJf "$file" -C ~/arm-gnu-toolchain --strip-components=1
+          rm "$file" "$file.sha256asc"
+
+      - name: Put the toolchain on PATH
+        run: echo "$HOME/arm-gnu-toolchain/bin" >> "$GITHUB_PATH"
+
+      - name: Find the libDaisy commit
+        id: libdaisy
+        run: echo "sha=$(git rev-parse HEAD:lib/libDaisy)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the libDaisy build
+        uses: actions/cache@v6
+        with:
+          path: lib/libDaisy/build
+          key: libdaisy-${{ steps.libdaisy.outputs.sha }}-${{ env.ARM_TOOLCHAIN_VERSION }}
+
+      - name: Build, with the 450 KB check
+        run: |
+          # a tag v0.1 builds as version 0.1; anything else keeps the default in ui/ui.h
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export POLLEN_VERSION="${GITHUB_REF_NAME#v}"; fi
+          make -j"$(nproc)" firmware 2>&1 | tee build.log
+
+      - name: Collect the firmware
+        run: |
+          mkdir -p dist
+          cp build/firmware/Pollen.bin build/firmware/Pollen.elf build/firmware/Pollen.map dist/
+          {
+            echo "### Pollen (BOOT_SRAM)"
+            echo '```'
+            grep -A9 'Memory region' build.log || true
+            grep 'Pollen.bin:' build.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: Pollen-BOOT_SRAM
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [host, arm, screens, firmware]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out (for the licences)
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Download the build
+        uses: actions/download-artifact@v8
+        with:
+          name: Pollen-BOOT_SRAM
+          path: dist
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # libDaisy (MIT, with ST and Arm parts) is linked into the image, so its licence goes with it
+          cp LICENSE.md dist/LICENSE.md
+          cp lib/libDaisy/LICENSE dist/LICENSE-libDaisy.txt
+          (cd dist && sha256sum Pollen.bin > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" dist/Pollen.bin dist/LICENSE.md dist/LICENSE-libDaisy.txt \
+            dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

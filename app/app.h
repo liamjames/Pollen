@@ -1,0 +1,47 @@
+// Pollen firmware: what the app's files share (ARCHITECTURE.md, What runs where).
+//
+//   main.cpp           power-up, then the main loop: input -> UI, frames, autosave
+//   audio.cpp          the audio callback (M1: passthrough with IN TRIM, BYPASS and meters)
+//   storage_qspi.cpp   core::Storage's flash: the last 64 KB of the QSPI chip
+//   display.cpp        canvas -> OLED, brightness
+//
+// Threads: the audio callback (SAI DMA interrupt) and the main loop. The callback only
+// reads the ParamStore and drains the CommandQueue; the main loop edits the store, posts
+// commands and reads the Meters seqlock.
+#pragma once
+#include <cstdint>
+#include "core/commands.h"
+#include "core/meters.h"
+#include "core/params.h"
+#include "kali/kali.h"
+#include "ui/canvas.h"
+
+namespace pollen::app
+{
+extern kali::Kali                  hw;
+extern core::ParamStore            store;
+extern core::CommandQueue<4>       commands;
+extern core::Seqlock<core::Meters> meters;
+
+// audio.cpp: starts the callback. The output is silent until the first block, then fades
+// in over kFadeInMs (ARCHITECTURE.md, Power-up): the store must hold the boot state first.
+constexpr float kFadeInMs = 100.0f;
+void            StartAudio();
+
+// storage_qspi.cpp: the Flash concept of core/settings.h on the QSPI chip.
+class QspiFlash
+{
+  public:
+    static constexpr int      kSectorSize = 4096, kSectors = 16;
+    static constexpr uint32_t kBase       = 0x7F0000; // the last 64 KB of the 8 MB chip
+
+    const uint8_t* Read(int sector) const;
+    bool           Erase(int sector);
+    bool           Write(int sector, int offset, const uint8_t* data, int n);
+};
+
+// display.cpp
+void ShowFrame(const ui::Canvas& c); // skipped by the driver if nothing changed
+void SetBrightness(int32_t level);   // SYSTEM -> BRIGHTNESS, 1-16
+
+} // namespace pollen::app

@@ -5,14 +5,14 @@ Eurorack firmware for the dsp.coffee Kali (Daisy Patch SM, STM32H750, 48 kHz). R
 ## Status
 
 - M2 (mastering DSP, offline) is done: listening sign-off from the user on 2026-12-07. Results: `docs/notes/M2.md`.
-- M1 host-side core done (2026-12-07), ahead of the hardware: `core/params.h` (table, ParamSet, ParamStore), `core/engine_map.h`, `core/commands.h`, `core/settings.h` (ring, journalled user presets, autosave, power-cut tested), `core/presets.h` (F1-F8 drafts; `render --preset punch` etc.). Notes: `docs/notes/M1.md`. Also done: Meters seqlock, ScopeRing, `ui/` (canvas, fonts, formatting, input model, widgets, page ring, HOME and SYSTEM, generic edit pages, COMP's BAND) and `make screens`. Still to do in M1: the board layer and firmware from kali-blank, and everything on the module.
+- M1 host-side core done (2026-12-07), ahead of the hardware: `core/params.h` (table, ParamSet, ParamStore), `core/engine_map.h`, `core/commands.h`, `core/settings.h` (ring, journalled user presets, autosave, power-cut tested), `core/presets.h` (F1-F8 drafts; `render --preset punch` etc.). Notes: `docs/notes/M1.md`. Also done: Meters seqlock, ScopeRing, `ui/` (canvas, fonts, formatting, input model, widgets, page ring, HOME and SYSTEM, generic edit pages, COMP's BAND) and `make screens`. Board layer and firmware done too, built in CI but not yet run: `board/kali/kali.h` (kali-blank's, with the burst OLED transport, `Blit`, contrast, DWT cycles), `app/` (passthrough callback with fade-in, QSPI storage, main loop), `core/boot.h` (power-up). Still to do in M1: everything on the module (list in `docs/notes/M1.md`, On the module).
 - ParamId values are storage keys: append new ones, never renumber or reuse.
 - Done: `dsp/util` (math, fastmath, smooth, biquad designs, SVF realisation), `dsp/master/eq.h`, `crossover.h`, `comp_vca.h`, `comp_fet.h`, `comp_opto.h`, `multiband.h` (all three characters per band, crossfaded on a switch), `limiter.h`, `saturator.h` (with `dsp/util/oversampler.h` from KALI SMASH), `dsp/engine.h` (the chain, per-block and global bypass, `Latency()`).
 - Compressor rule (from the user, 2026-12-07): THRESHOLD, RATIO, KNEE, ATTACK, RELEASE and MAKEUP are user settings with the same meaning on every character; VCA / FET / OPTO differ only in modelled behaviour (detector, gain dynamics, colour), never by fixing or overriding those values.
 - CPU (emulator, KALI SMASH's 1.6 cycles per instruction): 43-56% with the settings still, 69% with every parameter moving, inside M3's budget. Optimisations must keep renders bit-identical unless there's a reason (compare against a build of the previous commit).
 - UX decisions from the user (2026-12-07): per-band CHARACTER / THRESHOLD / RATIO / KNEE / ATTACK / RELEASE / MAKEUP on COMP with BAND = ALL; 8 factory + 16 user presets (presets hold the sound, not SYSTEM / CLOCK / CV routing / scope); last state restored at power-up with a fade-in; EQ page shows the spectrum, target and crossover splits. See `docs/UX.md`.
 - M0: the existing hello-world pages passed on hardware (2026-12-06). The knobs need rack power; on USB power alone they read +5 V. Still to build on kali-blank: CLOCK IN and SCREEN pages, audio and CV calibration.
-- The board layer (`board/kali/kali.h`), firmware and UI come from `liamjames/kali-blank` in M1.
+- `board/kali/kali.h` is copied from `liamjames/kali-blank` with Pollen's changes listed at its top; copy fixes back by hand.
 
 ## Commands
 
@@ -23,10 +23,11 @@ Eurorack firmware for the dsp.coffee Kali (Daisy Patch SM, STM32H750, 48 kHz). R
 - `python3 tools/ux_mock.py`: UX mock-ups to `docs/ux/` (needs the libDaisy submodule).
 - `make screens`: the real `ui/` pages to `build/screens/`; `python3 tools/compare_screens.py build/screens docs/ux comp comp-char comp-all sat-off` checks them against the mock-ups (CI does).
 - `python3 tools/gen_fonts.py`: regenerates `ui/fonts.h` from libDaisy's fonts.
+- `make firmware`: libDaisy, then `build/firmware/Pollen.bin` (BOOT_SRAM), failing over 450 KB. Needs arm-none-eabi-gcc on PATH and `git submodule update --init --recursive` in `lib/libDaisy` (googletest not needed). `make flash` uploads it to the Daisy bootloader.
 
 ## Rules
 
-- `dsp/`, `core/`, `ui/` are platform-free, header-only C++17: no libDaisy, no heap, no exceptions, no RTTI. They must pass `make strict` / `make arm-check` (`-Wdouble-promotion -Wfloat-conversion -Wshadow`).
+- Only `board/` and `app/` include libDaisy. `dsp/`, `core/`, `ui/` are platform-free, header-only C++17: no libDaisy, no heap, no exceptions, no RTTI. They must pass `make strict` / `make arm-check` (`-Wdouble-promotion -Wfloat-conversion -Wshadow`).
 - Process in float; design filters in double. Run filters as SVFs (`dsp/util/svf.h`), not direct form.
 - Anything a parameter can move must be smoothed and tested click-free (`run::ClickResidual` in `host/tests/run.h`).
 - Every block lands with host tests that check the ROADMAP M2 criteria and print their measurements with `METRIC`.

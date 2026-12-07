@@ -55,6 +55,8 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 
 ## M1: Foundations (M)
 
+**Status:** everything that can be checked without the module is done, and CI builds the firmware; the checks on the module remain ([notes/M1.md](notes/M1.md)).
+
 **Goal:** the Pollen repository with every piece of infrastructure in place before any DSP.
 
 **Deliverables:**
