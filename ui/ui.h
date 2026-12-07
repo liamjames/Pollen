@@ -9,9 +9,11 @@
 //     panel); COMP's BAND (LO/MD/HI/ALL) in front of the per-band settings, with the
 //     band GR panel;
 //   - SYSTEM with the CPU panel and the UPDATE and INIT ALL three-turn confirms;
-//   - HOME (METERS and BIG views), notices, both encoders held for UPDATE.
-// The page plots (EQ, SCOPE), PRESETS, the touch view and the rest come with their
-// milestones (ROADMAP M3, M4, M7).
+//   - HOME (METERS and BIG views), notices, both encoders held for UPDATE;
+//   - PRESETS (M3): SLOT browses F1-F8 and U1-U16, LOAD and SAVE (user slots only) take
+//     three turns; the host loads through the Command queue and saves to storage.
+// The page plots (EQ, SCOPE), the touch view and the rest come with their milestones
+// (ROADMAP M3, M4, M7).
 #pragma once
 #include <cmath>
 #include <cstdint>
@@ -40,6 +42,15 @@ class UiHost
     virtual void InitAll()         = 0; // every parameter to its default (a Command)
     virtual void EnterBootloader() = 0;
 
+    // PRESETS. Slots as kUiPreset numbers them: 1-8 F1-F8, 9-24 U1-U16.
+    // Posts the preset's sound as one Command; false if a user slot is empty or the
+    // queue is full.
+    virtual bool LoadPreset(int slot) = 0;
+    // Saves the current sound into user slot `slot` (9-24); false if the write failed.
+    virtual bool SavePreset(int slot) = 0;
+    // User slot `slot` (9-24): in use, and the factory preset it started from (1-8, 0 INIT).
+    virtual bool UserSlot(int slot, int& origin) const = 0;
+
   protected:
     ~UiHost() = default;
 };
@@ -51,6 +62,9 @@ enum class Action : uint8_t
     kUpdate,
     kInitAll,
     kVersion,
+    kSlot, // PRESETS: browse F1-F8, U1-U16
+    kLoad, // PRESETS: three turns
+    kSave, // PRESETS: three turns, user slots only
 };
 
 struct Item
@@ -122,9 +136,11 @@ class Ui
 
     void Notice(const char* text, uint32_t now)
     {
-        std::strncpy(notice_, text, sizeof(notice_) - 1);
-        notice_[sizeof(notice_) - 1] = '\0';
-        notice_until_                = now + kNoticeMs;
+        size_t i = 0;
+        for(; i + 1 < sizeof(notice_) && text[i]; ++i)
+            notice_[i] = text[i];
+        notice_[i]    = '\0';
+        notice_until_ = now + kNoticeMs;
     }
 
     void Input(const Event& e, uint32_t now)
@@ -239,6 +255,12 @@ class Ui
                         continue; // bands 1 and 2: shown through BAND
                     items_[pi][n++] = {Action::kParam, d.id};
                 }
+            if(p == Page::kPresets)
+            {
+                items_[pi][n++] = {Action::kSlot, ParamId::kCount};
+                items_[pi][n++] = {Action::kLoad, ParamId::kCount};
+                items_[pi][n++] = {Action::kSave, ParamId::kCount};
+            }
             if(p == Page::kSystem)
             {
                 items_[pi][n++] = {Action::kUpdate, ParamId::kCount};
@@ -267,6 +289,8 @@ class Ui
     void GoTo(Page p)
     {
         confirm_ = 0;
+        if(p == Page::kPresets && store_.Get(ParamId::kUiPreset) > 0)
+            slot_ = store_.Get(ParamId::kUiPreset); // start the browse at the loaded preset
         store_.Edit(ParamId::kUiPage, Index(p));
     }
     void SetItem(Page p, int i)
@@ -310,6 +334,49 @@ class Ui
                 }
                 else
                     ForBands(it.id, [&](ParamId id) { store_.Step(id, s); });
+                break;
+            }
+            case Action::kSlot:
+                slot_ = ((slot_ - 1 + steps) % kSlots + kSlots) % kSlots + 1; // the list wraps
+                confirm_ = 0;
+                break;
+            case Action::kSave:
+                if(slot_ <= core::kFactoryPresets)
+                {
+                    Notice("USER SLOTS ONLY", now);
+                    confirm_ = 0;
+                    break;
+                }
+                [[fallthrough]];
+            case Action::kLoad:
+            {
+                confirm_ += steps;
+                confirm_ = confirm_ < 0 ? 0 : confirm_ > 3 ? 3 : confirm_;
+                if(confirm_ < 3)
+                    break;
+                confirm_ = 0;
+                char tag[24], msg[24];
+                SlotLine(slot_, tag, sizeof(tag), false);
+                if(it.action == Action::kLoad)
+                {
+                    int        origin = 0;
+                    const bool empty  = slot_ > core::kFactoryPresets && !host_.UserSlot(slot_, origin);
+                    if(empty)
+                        Join(msg, sizeof(msg), core::names::kPresetSlot[slot_], "IS EMPTY", "");
+                    else if(host_.LoadPreset(slot_))
+                        Join(msg, sizeof(msg), tag, "LOADED", "");
+                    else
+                        Join(msg, sizeof(msg), "BUSY: TRY AGAIN", "", "");
+                }
+                else if(host_.SavePreset(slot_))
+                {
+                    store_.Edit(ParamId::kUiPreset, slot_);
+                    store_.Edit(ParamId::kUiEdited, 0);
+                    Join(msg, sizeof(msg), core::names::kPresetSlot[slot_], "SAVED", "");
+                }
+                else
+                    Join(msg, sizeof(msg), "SAVE FAILED", "", "");
+                Notice(msg, now);
                 break;
             }
             case Action::kUpdate:
@@ -370,6 +437,9 @@ class Ui
             case Action::kUpdate: Join(out, cap, "UPDATE", "", ""); return;
             case Action::kInitAll: Join(out, cap, "INIT ALL", "", ""); return;
             case Action::kVersion: Join(out, cap, "VERSION", "", ""); return;
+            case Action::kSlot: Join(out, cap, "SLOT", core::names::kPresetSlot[slot_], ""); return;
+            case Action::kLoad: Join(out, cap, "LOAD", ConfirmText(0), ""); return;
+            case Action::kSave: Join(out, cap, "SAVE", ConfirmText(0), ""); return;
             case Action::kParam: break;
         }
         const ParamId id  = Shown(it.id);
@@ -413,6 +483,9 @@ class Ui
             case Action::kUpdate: Join(name, sizeof(name), "UPDATE", "", ""); break;
             case Action::kInitAll: Join(name, sizeof(name), "INIT ALL", "", ""); break;
             case Action::kVersion: Join(name, sizeof(name), "VERSION", "", ""); break;
+            case Action::kSlot: Join(name, sizeof(name), "SLOT", "", ""); break;
+            case Action::kLoad: Join(name, sizeof(name), "LOAD", "", ""); break;
+            case Action::kSave: Join(name, sizeof(name), "SAVE", "", ""); break;
         }
         Header(c, PageTag(p), name, on, Beat::kNone, 0);
 
@@ -430,6 +503,39 @@ class Ui
             case Action::kVersion:
                 FocusValue(c, POLLEN_VERSION, "");
                 break;
+            case Action::kSlot:
+            {
+                char nm[16];
+                SlotName(slot_, nm, sizeof(nm));
+                FocusValue(c, nm, "");
+                c.Text(66, 13, core::names::kPresetSlot[slot_], kFont4x6, true, layout::kFocusRight);
+                break;
+            }
+            case Action::kLoad:
+            case Action::kSave:
+            {
+                FocusValue(c, ConfirmText(confirm_), "");
+                const char* tag = core::names::kPresetSlot[slot_];
+                char        line[16];
+                if(it.action == Action::kSave && slot_ <= core::kFactoryPresets)
+                {
+                    c.Text(28, 13, "USER", kFont4x6, true, layout::kFocusRight);
+                    c.Text(28, 19, "SLOTS ONLY", kFont4x6, true, layout::kFocusRight);
+                    break;
+                }
+                if(confirm_ == 2)
+                {
+                    c.Text(28, 13, "ONE MORE", kFont4x6, true, layout::kFocusRight);
+                    Join(line, sizeof(line), "TURN:", tag, "");
+                }
+                else
+                {
+                    c.Text(28, 13, "3 TURNS", kFont4x6, true, layout::kFocusRight);
+                    Join(line, sizeof(line), it.action == Action::kLoad ? "LOAD" : "SAVE", tag, "");
+                }
+                c.Text(28, 19, line, kFont4x6, true, layout::kFocusRight);
+                break;
+            }
             case Action::kUpdate:
             case Action::kInitAll:
             {
@@ -469,6 +575,50 @@ class Ui
             DrawCompPanel(c, m);
         else if(p == Page::kSystem)
             DrawCpuPanel(c, m);
+        else if(p == Page::kPresets)
+            DrawPresetPanel(c);
+    }
+
+    // PRESETS: the slots either side of the selected one, `>` on the selection.
+    void DrawPresetPanel(Canvas& c) const
+    {
+        for(int i = 0; i < 3; ++i)
+        {
+            const int slot = ((slot_ - 1 + i - 1) % kSlots + kSlots) % kSlots + 1;
+            char      line[24], row[26];
+            SlotLine(slot, line, sizeof(line), true);
+            row[0] = i == 1 ? '>' : ' ';
+            Join(row + 1, static_cast<int>(sizeof(row)) - 1, line, "", "");
+            c.Text(81, 12 + i * 7, row, kFont4x6, true, kWidth);
+        }
+    }
+
+    // A slot's name: the factory name; for a user slot the factory preset it started from
+    // and `+`, USER if it started from INIT, `-` if empty.
+    void SlotName(int slot, char* out, int cap) const
+    {
+        if(slot <= core::kFactoryPresets)
+        {
+            Join(out, cap, core::kFactory[slot - 1].name, "", "");
+            return;
+        }
+        int origin = 0;
+        if(!host_.UserSlot(slot, origin))
+            Join(out, cap, "-", "", "");
+        else if(origin >= 1 && origin <= core::kFactoryPresets)
+            Join(out, cap, core::kFactory[origin - 1].name, "", "+");
+        else
+            Join(out, cap, "USER", "", "");
+    }
+    // `F3 PUNCH`, `U2 GLUE+`, `U3 -`; with `full` false, a user slot is just its tag.
+    void SlotLine(int slot, char* out, int cap, bool full) const
+    {
+        char nm[16];
+        SlotName(slot, nm, sizeof(nm));
+        if(!full && slot > core::kFactoryPresets)
+            Join(out, cap, core::names::kPresetSlot[slot], "", "");
+        else
+            Join(out, cap, core::names::kPresetSlot[slot], nm, "");
     }
 
     // Per band: GR bar hanging from the top (0-12 dB), the band's character under it, a
@@ -613,6 +763,8 @@ class Ui
     int               confirm_                = 0;
     char              notice_[24]             = {};
     uint32_t          notice_until_           = 0;
+    static constexpr int kSlots = core::kFactoryPresets + 16; // F1-F8, U1-U16
+    int               slot_                   = 1;              // PRESETS: the selected slot
     uint32_t          last_in_clips_          = 0;
     uint32_t          last_out_clips_         = 0;
     uint32_t          in_clip_until_          = 0;

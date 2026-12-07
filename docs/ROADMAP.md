@@ -128,7 +128,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 ## M3: Mastering on the module (M) → **v0.1**
 
-**Status:** started. On the module: the engine runs in the callback and every block is audible; K1 IN TRIM, wide knob ranges and HOME's input meters are built but not yet checked there ([notes/M3.md](notes/M3.md)).
+**Status:** started. On the module: the engine runs in the callback and every block is audible; K1 IN TRIM, wide knob ranges, HOME's input meters and the PRESETS page (load and save) are built but not yet checked there ([notes/M3.md](notes/M3.md)).
 
 **Goal:** the mastering chain running on Kali with enough UI to use it.
 
@@ -136,7 +136,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 - The engine in the audio callback.
 - Knob mapping for K1 IN TRIM, K6 COMP, K7 SAT, K8 LIMIT, mini L TILT, mini R OUTPUT, with CV BASE. Knob ranges reach extremes (SCOPE.md, Panel mapping).
-- Pages: HOME (input and output meters, gain reduction, loaded preset), EQ (the plot page: response, band handles and the compressor's crossover splits; the spectrum and target join in M4), COMP (BAND LO/MD/HI/ALL; per band CHARACTER, THRESHOLD, RATIO, KNEE, ATTACK, RELEASE, MAKEUP, SOLO, MUTE), SAT, LIMIT, PRESETS (load), SYSTEM (with BYPASS).
+- Pages: HOME (input and output meters, gain reduction, loaded preset), EQ (the plot page: response, band handles and the compressor's crossover splits; the spectrum and target join in M4), COMP (BAND LO/MD/HI/ALL; per band CHARACTER, THRESHOLD, RATIO, KNEE, ATTACK, RELEASE, MAKEUP, SOLO, MUTE), SAT, LIMIT, PRESETS (load, and save to U1-U16), SYSTEM (with BYPASS).
 - The 8 factory whole-mix presets (F1-F8, drafts until M9), loaded with the three-turn confirm through the Command queue.
 - Block on/off on left click.
 - Overload response steps.

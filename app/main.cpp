@@ -50,6 +50,41 @@ namespace
             c->preset_slot = 0;
             commands.Commit();
         }
+        bool LoadPreset(int slot) override
+        {
+            core::Command* c = commands.Begin();
+            if(c == nullptr)
+                return false;
+            c->values.Defaults();
+            if(slot >= 1 && slot <= core::kFactoryPresets)
+                core::LoadFactory(slot - 1, c->values);
+            else if(!storage.LoadPreset(slot - core::kFactoryPresets - 1, c->values))
+                return false; // an empty user slot: nothing committed
+            c->mask        = core::flag::kPreset;
+            c->preset_slot = static_cast<int8_t>(slot);
+            commands.Commit();
+            return true;
+        }
+        bool SavePreset(int slot) override
+        {
+            // what the sound started from: the loaded factory preset, or the loaded user
+            // slot's own origin
+            const int32_t from   = store.Get(ParamId::kUiPreset);
+            int           origin = from >= 1 && from <= core::kFactoryPresets ? from : 0;
+            if(from > core::kFactoryPresets)
+                UserSlot(from, origin);
+            store.Snapshot(save_set);
+            return storage.SavePreset(slot - core::kFactoryPresets - 1, save_set, static_cast<uint8_t>(origin));
+        }
+        bool UserSlot(int slot, int& origin) const override
+        {
+            core::RecordInfo info;
+            if(!storage.PresetInfo(slot - core::kFactoryPresets - 1, info))
+                return false;
+            origin = info.origin;
+            return true;
+        }
+
         // SYSTEM -> UPDATE: say so on the screen (the bootloader can't draw, so the OLED keeps
         // this frame), fade the audio out, save any edits the autosave hasn't, then reset
         // into the Daisy bootloader, which waits for USB with no timeout.

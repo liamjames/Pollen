@@ -15,9 +15,29 @@ namespace
 {
 struct CountingHost : ui::UiHost
 {
-    int  init = 0, boot = 0;
+    int  init = 0, boot = 0, loaded = 0, saved = 0;
+    int  used[25] = {}; // user slots in use: origin + 1
+    bool full     = false;
     void InitAll() override { ++init; }
     void EnterBootloader() override { ++boot; }
+    bool LoadPreset(int slot) override
+    {
+        if(full)
+            return false;
+        loaded = slot;
+        return true;
+    }
+    bool SavePreset(int slot) override
+    {
+        saved      = slot;
+        used[slot] = 1 + 3; // as if it started from F3
+        return true;
+    }
+    bool UserSlot(int slot, int& origin) const override
+    {
+        origin = used[slot] - 1;
+        return used[slot] > 0;
+    }
 };
 
 std::string Fmt(ParamId id, float v)
@@ -154,6 +174,9 @@ TEST(ui_pages_and_edits)
     CHECK(u.CurrentPage() == core::Page::kEq);
     go(Ev::kTurnLeft, -2);
     CHECK(u.CurrentPage() == core::Page::kSystem);
+    go(Ev::kTurnLeft, -1);
+    CHECK(u.CurrentPage() == core::Page::kPresets); // just before SYSTEM
+    go(Ev::kTurnLeft, 1);
     go(Ev::kHoldLeft);
     CHECK(u.CurrentPage() == core::Page::kHome);
     CHECK(!u.Enabled(core::Page::kScope) && !u.Enabled(core::Page::kGlitch));
@@ -265,4 +288,61 @@ TEST(ui_draws_every_item_and_times_out_notices)
     u.Draw(c, m, t + 1500);
     CHECK(c == before);
     METRIC("%d page and item screens drawn without a fault; the notice shows for 1.5 s", drawn);
+}
+
+TEST(ui_presets_load_and_save_take_three_turns)
+{
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    uint32_t     t = 1000;
+    auto         go = [&](Ev e, int steps = 0) { u.Input({e, steps}, t += 10); };
+    ui::Canvas   c;
+    core::Meters m;
+
+    go(Ev::kTurnLeft, -2); // HOME -> SYSTEM -> PRESETS
+    CHECK(u.CurrentPage() == core::Page::kPresets && u.ItemCount(core::Page::kPresets) == 3);
+    CHECK(u.CurrentItem().action == ui::Action::kSlot);
+    go(Ev::kTurnRight, 2); // F1 -> F3: browsing changes nothing
+    go(Ev::kTurnRight, -25); // and the list wraps: F3 back round to F2
+    u.Draw(c, m, t);
+    CHECK(h.loaded == 0);
+
+    // LOAD: three turns, then the host posts the preset
+    go(Ev::kClickRight);
+    CHECK(u.CurrentItem().action == ui::Action::kLoad);
+    go(Ev::kTurnRight, 1);
+    go(Ev::kTurnRight, 1);
+    CHECK(h.loaded == 0 && u.ConfirmStep() == 2);
+    u.Draw(c, m, t);
+    go(Ev::kTurnRight, 1);
+    CHECK(h.loaded == 2 && u.ConfirmStep() == 0); // F2
+
+    // SAVE onto a factory slot: refused
+    go(Ev::kClickRight);
+    CHECK(u.CurrentItem().action == ui::Action::kSave);
+    go(Ev::kTurnRight, 3);
+    CHECK(h.saved == 0);
+
+    // an empty user slot doesn't load; SAVE into it does, and it becomes the loaded preset
+    go(Ev::kClickRight); // back to SLOT
+    go(Ev::kTurnRight, 9); // F2 -> U3 (slot 11)
+    go(Ev::kClickRight);
+    go(Ev::kTurnRight, 3);
+    CHECK(h.loaded == 2); // nothing posted for an empty slot
+    go(Ev::kClickRight);
+    s.Set(ParamId::kUiEdited, 1);
+    go(Ev::kTurnRight, 3);
+    CHECK(h.saved == 11 && s.Get(ParamId::kUiPreset) == 11 && s.Get(ParamId::kUiEdited) == 0);
+    u.Draw(c, m, t);
+    // now it loads, and a full command queue is reported rather than lost
+    go(Ev::kClickRight);
+    go(Ev::kClickRight);
+    h.full = true;
+    go(Ev::kTurnRight, 3);
+    CHECK(h.loaded == 2);
+    h.full = false;
+    go(Ev::kTurnRight, 3);
+    CHECK(h.loaded == 11);
 }

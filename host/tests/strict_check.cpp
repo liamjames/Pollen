@@ -133,6 +133,13 @@ struct StrictHost final : pollen::ui::UiHost
     int  n = 0;
     void InitAll() override { ++n; }
     void EnterBootloader() override { ++n; }
+    bool LoadPreset(int slot) override { return slot > 0; }
+    bool SavePreset(int slot) override { return slot > 8; }
+    bool UserSlot(int, int& origin) const override
+    {
+        origin = 0;
+        return false;
+    }
 };
 } // namespace
 

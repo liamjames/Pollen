@@ -26,6 +26,14 @@ struct NullHost : ui::UiHost
 {
     void InitAll() override {}
     void EnterBootloader() override {}
+    bool LoadPreset(int) override { return true; }
+    bool SavePreset(int) override { return true; }
+    // U2 started from F2 GLUE; the other user slots are empty
+    bool UserSlot(int slot, int& origin) const override
+    {
+        origin = 2;
+        return slot == core::kFactoryPresets + 2;
+    }
 };
 
 host::Image Panel(const ui::Canvas& c)
@@ -214,6 +222,15 @@ int main(int argc, char** argv)
     r.Page(core::Page::kLimit);
     r.Item(ui::Action::kParam, P::kCeiling);
     r.Shot("limit", "LIMIT: ceiling");
+
+    r.Page(core::Page::kPresets);
+    r.Item(ui::Action::kSlot);
+    r.Shot("preset-load", "PRESETS: slot F3, the current preset");
+    r.Turn(8); // F3 -> U3
+    r.Item(ui::Action::kSave);
+    r.Do(Ev::kTurnRight, 2);
+    r.Shot("preset-save", "PRESETS: SAVE to U3, two turns of three");
+    r.Do(Ev::kTurnRight, -2);
 
     r.Page(core::Page::kSystem);
     r.Item(ui::Action::kParam, P::kBrightness);
