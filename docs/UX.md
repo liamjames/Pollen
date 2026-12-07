@@ -118,12 +118,17 @@ EQ is a plot page, like SCOPE: the curve is drawn over the music it shapes, agai
 | Plot (y 10-31, 22 px x 128 columns) | 20 Hz-20 kHz, log scale, the same columns as SCOPE |
 | Output spectrum | 25% dither area: SCOPE's live trace of the output (after its TILT), so the EQ's effect shows up in it |
 | Target | Dashed line (2 on, 2 off) that inverts what it crosses: the reference trace in SCOPE's current SLOT. None if the slot is empty |
-| EQ response | Solid line with a 1 px cleared halo, 0 dB at the middle row, ±12 dB over the plot: the sum of HPF, LOW, BELL and HIGH as set |
+| EQ response | Solid line with a 1 px cleared halo, 0 dB at the middle row, ±12 dB over the plot: the sum of HPF, LOW, BELL, HIGH and TILT as set (TILT with the mini knob), drawn from the analog shapes the filters are held to (within 0.21 dB of the digital EQ: never more than a pixel) |
 | Band handles | A 3 x 3 box on the curve at each band's frequency, in a cleared 5 x 5: hollow, or **filled** for the band being edited, with a dotted line down from it |
 | Band splits | The compressor's XOVER LO and XOVER HI as dashed vertical lines, so a shelf or bell can be placed in or across a compressor band |
 
 - The value has no big font here; with the plot, the handle moving and the header value are the feedback. The touch view still shows it large if a knob is turned.
-- Before the scope exists (M4) the plot shows only the response, handles and splits.
+- Before the scope exists (M4) the plot shows only the response, handles and splits. As built in M3:
+
+![EQ, M3](ux/eq-plot.png)
+![EQ off, M3](ux/eq-plot-off.png)
+
+- TILT has no handle; its item leaves every handle hollow.
 - With the EQ switched off the tag is outlined and the response is drawn dotted; the spectrum and target keep running.
 
 ### COMP

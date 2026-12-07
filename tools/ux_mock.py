@@ -362,6 +362,94 @@ def eq(sel=2, name="BELL FREQ", value="1.0K", spectrum_on=True, on=True):
     return s
 
 
+def lround(x):
+    """C's lround: halves away from zero (Python's round() goes to even)."""
+    return int(math.copysign(math.floor(abs(x) + 0.5), x))
+
+
+# The EQ's analog shapes (dsp/master/eq.h, eq::analog); the firmware's designs are held to them within 0.5 dB.
+def an_peak(f, f0, db, q):
+    a = 10 ** (db / 40)
+    s = 1j * f / f0
+    return (s * s + s * (a / q) + 1) / (s * s + s / (a * q) + 1)
+
+
+def an_low_shelf(f, fc, db):
+    g = math.sqrt(10 ** (db / 20))
+    s = 1j * f / fc
+    return (s + g) / (s + 1 / g)
+
+
+def an_high_shelf(f, fc, db):
+    big = 10 ** (db / 20)
+    g = math.sqrt(big)
+    s = 1j * f / fc
+    return big * (s + 1 / g) / (s + g)
+
+
+def an_hpf2(f, fc, q):
+    s = 1j * f / fc
+    return s * s / (s * s + s / q + 1)
+
+
+def log_param(raw, a=10.0, per_decade=80.0):
+    """A Log parameter's physical value (core/params.h)."""
+    return a * 10 ** (raw / per_decade)
+
+
+def eq_plot(on=True):
+    """M3's EQ page as built (no scope yet, so no spectrum or target): HPF 30 Hz, LOW +3.5 dB at 100 Hz being
+    edited, BELL -4 dB at 1 kHz, HIGH +3 dB at 7.9 kHz; the curve from the analog shapes, as the firmware draws it."""
+    hpf, low, bell, high = log_param(38), log_param(80), log_param(160), log_param(232)
+    q = log_param(-6, 1.0, 40.0)
+    xovers = (log_param(86), log_param(192))
+    s = Screen()
+    if on:
+        x = s.inv_text(0, 0, "EQ", F6)
+    else:
+        s.rect(0, 0, 15, 9)
+        s.text(2, 1, "EQ", F6)
+        x = 16
+    s.text(x + 3, 1, "LOW GAIN", F6, right=104)
+    for xx in range(116, 121):  # no clock: the dash
+        s.set(xx, 2)
+    s.inv_text(104 - s.width("+3.5") - 2, 0, "+3.5", F6)
+    y0, y1, mid, half = 10, 31, 20, 10
+
+    def col(hz):
+        return lround(math.log10(hz / 20) / 3 * 127)
+
+    for xo in xovers:
+        s.vline(col(xo), y0, y1, step=3)
+
+    def db(f):
+        h = an_low_shelf(f, low, 3.5) * an_peak(f, bell, -4.0, q) * an_high_shelf(f, high, 3.0)
+        h *= an_hpf2(f, hpf, 0.70710678118654752)
+        return 20 * math.log10(abs(h))
+
+    pts = [mid - lround(db(20 * 1000 ** (c / 127)) / 12 * half) for c in range(W)]
+    for c in range(W):
+        a, b = sorted((pts[c], pts[c - 1] if c else pts[c]))
+        for y in range(a - 1, b + 2):
+            if y0 <= y <= y1:
+                s.set(c, y, False)
+    for c in range(W):
+        a, b = sorted((pts[c], pts[c - 1] if c else pts[c]))
+        if on or c % 3 == 0:
+            s.vline(c, max(y0, a), min(y1, b))
+    for i, hz in enumerate((hpf, low, bell, high)):
+        c = col(hz)
+        hy = min(max(pts[min(max(c, 0), W - 1)], y0 + 1), y1 - 1)
+        s.rect(c - 2, hy - 2, c + 2, hy + 2, fill=True, on=False)
+        if i == 1:
+            s.rect(c - 1, hy - 1, c + 1, hy + 1, fill=True)
+            for y in range(hy + 3, y1 + 1, 2):
+                s.set(c, y)
+        else:
+            s.rect(c - 1, hy - 1, c + 1, hy + 1)
+    return s
+
+
 def comp_panel(s, sel=1, chars=("VCA", "FET", "OPT"), grs=(4, 7, 2)):
     """Per band: GR bar hanging from the top, the band's character under it; edited band(s) underlined."""
     for i in range(3):
@@ -590,6 +678,8 @@ SCREENS = [
     ("touch-knob", "Knob touched, M3: name, value, knob position (CV not told apart yet)", touch_knob),
     ("eq", "EQ: output spectrum vs target, EQ curve, band handles, crossover splits", eq),
     ("eq-low", "EQ: editing the low shelf's gain", lambda: eq(1, "LOW GAIN", "+5.0")),
+    ("eq-plot", "EQ as built in M3 (no scope yet): response, handles, splits", eq_plot),
+    ("eq-plot-off", "EQ as built in M3, switched off: the response dotted", lambda: eq_plot(on=False)),
     ("comp", "COMP: mid band threshold; GR and character per band", comp),
     ("comp-char", "COMP: low band CHARACTER set to OPTO", comp_char),
     ("comp-all", "COMP: BAND = ALL moves every band together", comp_all),

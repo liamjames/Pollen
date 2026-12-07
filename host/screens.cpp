@@ -199,9 +199,15 @@ int main(int argc, char** argv)
     r.Do(Ev::kClickLeft);
 
     r.Page(core::Page::kEq);
+    r.store_.Set(P::kHpf, 38);       // 30 Hz
+    r.store_.Set(P::kBellGain, -40); // -4 dB at 1 kHz
+    r.store_.Set(P::kHighGain, 30);  // +3 dB at 7.9 kHz
     r.Item(ui::Action::kParam, P::kLowGain);
-    r.Turn(35); // +3.5 dB
-    r.Shot("eq", "EQ, generic page (the plot page comes in M3)");
+    r.Turn(35); // +3.5 dB at 100 Hz
+    r.Shot("eq-plot", "EQ: the response, band handles (LOW edited) and the compressor's splits");
+    r.Do(Ev::kClickLeft);
+    r.Shot("eq-plot-off", "EQ switched off: tag outlined, the response dotted");
+    r.Do(Ev::kClickLeft);
 
     r.Page(core::Page::kSat);
     r.Item(ui::Action::kParam, P::kSatDrive);

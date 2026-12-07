@@ -32,7 +32,7 @@ struct Meters
     uint32_t clips         = 0;    // blocks with a sample at or over full scale, in or out
     uint32_t in_clips      = 0;    // blocks with an input sample at full scale (the converter's)
     uint32_t out_clips     = 0;    // blocks with an output sample at or over full scale
-    float    knob[kKnobs]  = {};   // knob positions 0..1, core::kKnobSlots order (K1 K6 K7 K8 mini L)
+    float    knob[kKnobs]  = {0.0f, 0.0f, 0.0f, 0.0f, 0.5f}; // positions 0..1, core::kKnobSlots order (K1 K6 K7 K8, mini L at its centre)
 };
 
 template <typename T>

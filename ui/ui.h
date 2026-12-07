@@ -16,10 +16,11 @@
 //     PAGE goes to its page instead, OFF does nothing;
 //   - PRESETS (M3): SLOT browses F1-F8 and U1-U16, LOAD and SAVE (user slots only) take
 //     three turns; the host loads through the Command queue and saves to storage.
-// The page plots (EQ, SCOPE), the touch view and the rest come with their milestones
-// (ROADMAP M3, M4, M7).
+//   - EQ (M3): the plot page, the response with band handles and the compressor's splits.
+// SCOPE, the spectrum on the EQ plot and the rest come with their milestones (ROADMAP M4, M7).
 #pragma once
 #include <cmath>
+#include <complex>
 #include <cstdint>
 #include <cstring>
 #include "core/engine_map.h"
@@ -113,6 +114,19 @@ inline bool BlockParam(Page p, ParamId& id)
         default: break;
     }
     return false;
+}
+
+// The EQ's response in dB at f, for the EQ page's curve: the analog shapes
+// (dsp::eq::analog) the designs are held to within 0.5 dB, so the curve is what's heard
+// to under half a pixel (12 dB is 10 rows).
+inline double EqDb(const dsp::EqSettings& s, double f)
+{
+    namespace an                 = dsp::eq::analog;
+    const std::complex<double> h = an::LowShelf(f, s.low_hz, s.low_db) * an::Peak(f, s.bell_hz, s.bell_db, s.bell_q)
+                                   * an::HighShelf(f, s.high_hz, s.high_db)
+                                   * an::Tilt(f, dsp::eq::kTiltPivotHz, s.tilt_db)
+                                   * (s.hpf_on ? an::Hpf(f, s.hpf_hz, s.hpf_24db) : std::complex<double>(1.0));
+    return 20.0 * std::log10(std::abs(h));
 }
 
 class Ui
@@ -228,6 +242,8 @@ class Ui
             else
                 DrawHome(c, m, now);
         }
+        else if(p == Page::kEq)
+            DrawEqPlot(c, m);
         else
             DrawEdit(c, p, m);
         if(static_cast<int32_t>(notice_until_ - now) > 0)
@@ -319,6 +335,98 @@ class Ui
         item_[Index(p)] = i;
         confirm_        = 0;
     }
+    // ---- EQ: the plot page (UX.md, EQ) ----
+
+    // The plot's columns: 20 Hz-20 kHz, log (the same columns as SCOPE).
+    static constexpr int kPlotY0 = 10, kPlotY1 = 31, kPlotMid = (kPlotY0 + kPlotY1) / 2, kPlotHalf = 10; // rows per 12 dB
+    static double ColumnHz(int col) { return 20.0 * std::pow(1000.0, col / 127.0); }
+    static int    HzColumn(double hz) { return static_cast<int>(std::lround(std::log10(hz / 20.0) / 3.0 * 127.0)); }
+    static int    DbRow(double db) { return kPlotMid - static_cast<int>(std::lround(db / 12.0 * kPlotHalf)); }
+
+    // The band an EQ item belongs to (its handle is filled): 0 HPF, 1 LOW, 2 BELL, 3 HIGH, -1 none.
+    static int EqBand(ParamId id)
+    {
+        switch(id)
+        {
+            case ParamId::kHpf:
+            case ParamId::kHpfSlope: return 0;
+            case ParamId::kLowGain:
+            case ParamId::kLowFreq: return 1;
+            case ParamId::kBellGain:
+            case ParamId::kBellFreq:
+            case ParamId::kBellQ: return 2;
+            case ParamId::kHighGain:
+            case ParamId::kHighFreq: return 3;
+            default: return -1;
+        }
+    }
+
+    // Header with the value inverse at the right; the response with a cleared halo (dotted
+    // while the EQ is off), its band handles, and the compressor's splits dashed. The
+    // spectrum and the target join with the scope (M4). TILT includes the mini knob.
+    void DrawEqPlot(Canvas& c, const core::Meters& m)
+    {
+        store_.Snapshot(plot_set_);
+        core::KnobInputs knobs;
+        knobs.tilt                  = m.knob[4] - 0.5f;
+        const auto               e  = core::ToEngine(plot_set_, knobs);
+        const bool               on = !e.eq_bypass;
+
+        const Item    it  = CurrentItem();
+        const ParamId id  = it.action == Action::kParam ? it.id : ParamId::kCount;
+        char          v[kValueChars] = "";
+        if(id != ParamId::kCount)
+            FormatValue(id, store_.Get(id), v);
+        Header(c, "EQ", id != ParamId::kCount ? core::Def(id).name : "", on, Beat::kNone, 0);
+        if(*v)
+            c.InvText(104 - Canvas::Width(v, kFont6x8) - 2, 0, v, kFont6x8);
+
+        for(const float xo : {e.comp.xover_lo_hz, e.comp.xover_hi_hz})
+            c.VLine(HzColumn(xo), kPlotY0, kPlotY1, 3);
+
+        int pts[kWidth];
+        for(int col = 0; col < kWidth; ++col)
+            pts[col] = DbRow(EqDb(e.eq, ColumnHz(col)));
+        auto span = [&](int col, int& a, int& b) {
+            a = pts[col];
+            b = col ? pts[col - 1] : pts[col];
+            if(a > b)
+            {
+                const int t = a;
+                a           = b;
+                b           = t;
+            }
+        };
+        for(int col = 0; col < kWidth; ++col) // the halo
+        {
+            int a, b;
+            span(col, a, b);
+            for(int y = a - 1; y <= b + 1; ++y)
+                if(y >= kPlotY0 && y <= kPlotY1)
+                    c.Set(col, y, false);
+        }
+        for(int col = 0; col < kWidth; ++col)
+        {
+            int a, b;
+            span(col, a, b);
+            if(on || col % 3 == 0)
+                c.VLine(col, a > kPlotY0 ? a : kPlotY0, b < kPlotY1 ? b : kPlotY1);
+        }
+
+        const float hz[4] = {e.eq.hpf_hz, e.eq.low_hz, e.eq.bell_hz, e.eq.high_hz};
+        const int   sel   = id != ParamId::kCount ? EqBand(id) : -1;
+        for(int b = 0; b < 4; ++b)
+        {
+            const int x = HzColumn(hz[b]);
+            int       y = pts[x < 0 ? 0 : x > kWidth - 1 ? kWidth - 1 : x];
+            y           = y < kPlotY0 + 1 ? kPlotY0 + 1 : y > kPlotY1 - 1 ? kPlotY1 - 1 : y;
+            c.Rect(x - 2, y - 2, x + 2, y + 2, true, false);
+            c.Rect(x - 1, y - 1, x + 1, y + 1, b == sel);
+            if(b == sel)
+                c.VLine(x, y + 3, kPlotY1, 2);
+        }
+    }
+
     // KNOB POP PAGE: the parameter's page, at its item.
     void Reveal(ParamId id)
     {
@@ -820,6 +928,7 @@ class Ui
     uint32_t          in_clip_until_          = 0;
     uint32_t          out_clip_until_         = 0;
     KnobWatch<core::Meters::kKnobs> watch_;
+    core::ParamSet    plot_set_;
     int               touch_knob_             = 0;
     uint32_t          touch_until_            = 0;
 };

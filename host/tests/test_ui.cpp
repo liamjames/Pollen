@@ -442,3 +442,91 @@ TEST(ui_touch_view_follows_knob_pop)
     knobs(500);
     CHECK(!u.Touching(t) && u.CurrentPage() == core::Page::kSystem);
 }
+
+TEST(ui_eq_plot_draws_what_the_eq_does)
+{
+    // The curve (analog shapes) against the EQ's digital designs, column by column, over
+    // every band at its extremes and the TILT mini's: within half a pixel.
+    static dsp::Eq eq;
+    eq.Init();
+    double worst_db = 0.0;
+    int    worst_px = 0, settings = 0;
+    for(int hpf = 0; hpf < 3; ++hpf)
+        for(float g : {-12.0f, -4.0f, 6.0f, 12.0f})
+            for(float tilt : {-12.0f, 0.0f, 12.0f})
+                for(float q : {0.3f, 1.0f, 4.0f})
+                {
+                    dsp::EqSettings s;
+                    s.hpf_on   = hpf > 0;
+                    s.hpf_hz   = 150.0f;
+                    s.hpf_24db = hpf == 2;
+                    s.low_db   = g;
+                    s.low_hz   = 300.0f;
+                    s.bell_db  = -g;
+                    s.bell_hz  = 2000.0f;
+                    s.bell_q   = q;
+                    s.high_db  = g;
+                    s.high_hz  = 16000.0f;
+                    s.tilt_db  = tilt;
+                    eq.SetTarget(s);
+                    eq.Snap();
+                    ++settings;
+                    for(int col = 0; col < ui::kWidth; ++col)
+                    {
+                        const double f   = 20.0 * std::pow(1000.0, col / 127.0);
+                        const double dig = 20.0 * std::log10(std::abs(eq.Response(static_cast<float>(f))));
+                        const double ana = ui::EqDb(s, f);
+                        worst_db         = std::fmax(worst_db, std::fabs(dig - ana));
+                        auto row = [](double db) { return static_cast<int>(std::lround(db / 12.0 * 10.0)); };
+                        const int px = std::abs(row(dig) - row(ana));
+                        worst_px     = px > worst_px ? px : worst_px;
+                    }
+                }
+    METRIC("EQ plot: curve vs the digital EQ over %d settings x 128 columns: worst %.3f dB, %d px", settings, worst_db,
+           worst_px);
+    CHECK(worst_db < 0.5 && worst_px <= 1);
+
+    // The page: TILT's mini moves the curve; off draws it dotted; each band's items fill its handle
+    static core::ParamStore st;
+    st.Defaults();
+    CountingHost h;
+    ui::Ui       u(st, h);
+    uint32_t     t = 1000;
+    while(u.CurrentPage() != core::Page::kEq)
+        u.Input({Ev::kTurnLeft, 1}, t += 10);
+    core::Meters m;
+    ui::Canvas   flat, tilted, off;
+    u.Draw(flat, m, t);
+    m.knob[4] = 1.0f; // TILT +12 dB
+    u.Draw(tilted, m, t);
+    CHECK(std::memcmp(&flat, &tilted, sizeof(flat)) != 0);
+    auto lit = [](const ui::Canvas& c, int x0, int x1, int y0, int y1) {
+        int n = 0;
+        for(int y = y0; y <= y1; ++y)
+            for(int x = x0; x <= x1; ++x)
+                n += c.Get(x, y) ? 1 : 0;
+        return n;
+    };
+    CHECK(lit(tilted, 120, 127, 10, 15) > 0 && lit(tilted, 0, 6, 25, 31) > 0); // high end up, low end down
+    u.Input({Ev::kClickLeft, 0}, t += 10);
+    u.Draw(off, m, t);
+    CHECK(lit(off, 0, 127, 10, 31) < lit(tilted, 0, 127, 10, 31));
+    u.Input({Ev::kClickLeft, 0}, t += 10);
+    st.Set(ParamId::kHpf, 38); // 30 Hz: its handle on the plot, not at the edge
+    m.knob[4] = 0.5f;
+    int filled = 0;
+    for(int i = 0; i < u.ItemCount(core::Page::kEq); ++i)
+    {
+        ui::Canvas c;
+        u.Draw(c, m, t);
+        // a filled handle: a lit 3 x 3 in a cleared 5 x 5
+        bool found = false;
+        for(int y = 12; y <= 29 && !found; ++y)
+            for(int x = 2; x <= 125 && !found; ++x)
+                found = lit(c, x - 1, x + 1, y - 1, y + 1) == 9 && lit(c, x - 2, x + 2, y - 2, y + 2) == 9;
+        filled += found ? 1 : 0;
+        u.Input({Ev::kClickRight, 0}, t += 10);
+    }
+    METRIC("EQ plot: %d of %d items show a filled handle (TILT has none)", filled, u.ItemCount(core::Page::kEq));
+    CHECK(filled == u.ItemCount(core::Page::kEq) - 1);
+}
