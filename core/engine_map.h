@@ -123,6 +123,7 @@ inline EngineParams ToEngine(const ParamSet& p, const KnobInputs& knobs = {})
 
     e.limiter_bypass       = !on(ParamId::kLimOn);
     e.limiter.ceiling_db   = ph(ParamId::kCeiling);
+    e.limiter.makeup       = true; // the ceiling lands on 0 dBFS: mini R's OUTPUT sets the level
     e.limiter.drive_db     = knb(ParamId::kLimDrive, knobs.limit);
     e.limiter.lookahead_ms = ph(ParamId::kLookahead);
     e.limiter.release_ms   = ph(ParamId::kLimRelease);

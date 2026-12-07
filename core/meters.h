@@ -32,7 +32,7 @@ struct Meters
     uint32_t blocks        = 0;    // blocks processed
     uint32_t clips         = 0;    // blocks with a sample at or over full scale, in or out
     uint32_t in_clips      = 0;    // blocks with an input sample at full scale (the converter's)
-    uint32_t out_clips     = 0;    // blocks with an output sample at or over full scale
+    uint32_t out_clips     = 0;    // blocks with an output sample over full scale (1.0 is the limiter's target)
     uint32_t hot_blocks    = 0;    // blocks over kCpuHot of the block time (the overload response)
     uint32_t warm_blocks   = 0;    // blocks over kCpuWarm
     float    knob[kKnobs]  = {0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 1.0f}; // positions 0..1, core::kKnobSlots order (K1 K6 K7 K8,
@@ -101,7 +101,7 @@ class MeterPublisher
             m_.trim_peak[c] = std::fmax(e.trim_peak[c], m_.trim_peak[c] * fall_);
             m_.out_peak[c]  = std::fmax(e.out_peak[c], m_.out_peak[c] * fall_);
             in_clip         = in_clip || e.in_peak[c] >= 1.0f;
-            out_clip        = out_clip || e.out_peak[c] >= 1.0f;
+            out_clip        = out_clip || e.out_peak[c] > 1.0f; // the limiter's makeup lands on 1.0 exactly: not a clip
         }
         const bool clip = in_clip || out_clip;
         for(int b = 0; b < 3; ++b)

@@ -186,14 +186,15 @@ All of it runs inside **4x oversampling**.
 
 | Setting | Range |
 |---|---|
-| CEILING | -12 to 0 dBFS |
+| CEILING | -12 to 0 dBFS: where the limiter holds peaks, then made up to 0 dBFS (the user, 2026-12-07), so lowering it limits harder at the same level. Mini R's OUTPUT sets the level |
 | LIMIT (knob) | Drive into the limiter, 0-30 dB: loudness, then crushing |
 | LOOKAHEAD | 1-5 ms (changing it fades the output out and back in, ~13 ms) |
 | RELEASE | 10-1000 ms, fixed, or AUTO (depends on the programme; RELEASE is then the fast part) |
 | TRUE PEAK | Off / 2x / 4x oversampled detection (4x holds the true peak within 0.1 dB of the ceiling for content up to 20 kHz) |
 
 - **How it works:** the gain comes from a sliding-window peak over the lookahead and is smoothed so it never overshoots. A final safety clip catches anything left.
-- **Ceiling in volts:** what dBFS means at the jack depends on the codec's output level, which Gate 0 measures.
+- **Makeup:** after the safety clip the output is multiplied by 1 / ceiling, following the smoothed ceiling, so limited peaks land on 0 dBFS (true peak within 0.1 dB of it with TRUE PEAK 4x). Switching the LIMIT block off drops the level by the ceiling.
+- **Level in volts:** what 0 dBFS means at the jack depends on the codec's output level, which Gate 0 measures.
 
 ## Spectrum scope
 

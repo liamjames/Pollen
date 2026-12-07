@@ -69,7 +69,10 @@ TEST(meters_hold_peaks_between_frames)
     pub.Block(e, 0.3f, lock);
     CHECK(lock.Read(m) && m.clips == 1 && m.in_clips == 1 && m.out_clips == 0);
     e.in_peak[1]  = 0.0f;
-    e.out_peak[0] = 1.0f; // and an output clip separately
+    e.out_peak[0] = 1.0f; // the limiter's makeup peaks at 1.0 exactly: not a clip
+    pub.Block(e, 0.3f, lock);
+    CHECK(lock.Read(m) && m.clips == 1 && m.out_clips == 0);
+    e.out_peak[0] = 1.01f; // over full scale: an output clip, counted separately
     pub.Block(e, 0.3f, lock);
     CHECK(lock.Read(m) && m.clips == 2 && m.in_clips == 1 && m.out_clips == 1);
 }

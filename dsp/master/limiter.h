@@ -10,6 +10,8 @@
 //               one-pole that can only recover as far as a slow envelope of h (AUTO)
 //   attack      s = two cascaded moving averages of r, lengths W1 + W2 - 1 = W
 //   output      s x the input delayed by L + G, then a safety clip at the ceiling
+//   makeup      (MAKEUP on) x 1 / ceiling, so the ceiling lands on 0 dBFS: CEILING then
+//               sets how hard it limits, not the level (Pollen's OUTPUT sets that)
 //
 // Every value inside the averaging window of the gain applied to a sample is at most
 // that sample's g_req (r <= h, and h holds g_req for W detections), so the gain reaches
@@ -52,6 +54,7 @@ struct LimiterSettings
     float    release_ms   = 80.0f; // 10..1000; with AUTO, the fast release
     bool     auto_release = true;
     TruePeak true_peak    = TruePeak::kOff;
+    bool     makeup       = false; // gain of 1 / ceiling after the clip: peaks at 0 dBFS
 };
 
 namespace limiter
@@ -129,6 +132,8 @@ class Limiter
         }
         auto_      = s.auto_release;
         true_peak_ = s.true_peak;
+        makeup_    = s.makeup;
+        inv_ceil_t_ = 1.0f / ceiling_t_;
         int l = static_cast<int>(std::lround(Clamp(s.lookahead_ms, 1.0f, 5.0f) * 0.001f * sample_rate_));
         if(l > limiter::kRing - limiter::kG - 1)
             l = limiter::kRing - limiter::kG - 1;
@@ -267,8 +272,18 @@ class Limiter
             const float    a  = std::fmax(std::fabs(yl), std::fabs(yr));
             if(a > over_ * cd) // divide only when the meter may move
                 over_ = std::fmax(over_, a / cd);
-            left[i]  = Clamp(yl, -cd, cd);
-            right[i] = Clamp(yr, -cd, cd);
+            if(makeup_)
+            {
+                // the clip at 0 dBFS after the makeup, so rounding in 1 / cd can't pass it
+                const float mk = cd == ceiling_t_ ? inv_ceil_t_ : 1.0f / cd;
+                left[i]        = Clamp(yl * mk, -1.0f, 1.0f);
+                right[i]       = Clamp(yr * mk, -1.0f, 1.0f);
+            }
+            else
+            {
+                left[i]  = Clamp(yl, -cd, cd);
+                right[i] = Clamp(yr, -cd, cd);
+            }
         }
         drive_.Settle(drive_t_, 1e-6f);
         ceiling_.Settle(ceiling_t_, 1e-6f);
@@ -362,7 +377,8 @@ class Limiter
 
     // settings
     float    ceiling_t_ = 0.0f, drive_t_ = 0.0f, release_ms_ = 0.0f, k_rel_ = 0.0f;
-    bool     auto_      = false;
+    float    inv_ceil_t_ = 0.0f;
+    bool     auto_      = false, makeup_ = false;
     TruePeak true_peak_ = TruePeak::kOff;
     int      lookahead_ = 0, lookahead_target_ = 0;
 

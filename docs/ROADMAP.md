@@ -128,7 +128,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 ## M3: Mastering on the module (M) → **v0.1**
 
-**Status:** started. On the module: the engine runs in the callback and every block is audible; K1 IN TRIM, wide knob ranges, HOME's input meters and the PRESETS page (load and save) passed there too; so did the touch view and KNOB POP. So did the EQ plot page. The SAT and LIMIT panels, the overload response, mini R OUTPUT and the KNOBS page (CV BASE) are built, to check there ([notes/M3.md](notes/M3.md)).
+**Status:** started. On the module: the engine runs in the callback and every block is audible; K1 IN TRIM, wide knob ranges, HOME's input meters and the PRESETS page (load and save) passed there too; so did the touch view and KNOB POP. So did the EQ plot page. So did the SAT and LIMIT panels, mini R OUTPUT and the KNOBS page (CV BASE). The overload response is tested on the host; the limiter's makeup (CEILING to 0 dBFS) is built, to check there. Left: the measured CPU per stage, the 2-hour run, the level at the jacks, D3 and the v0.1 release ([notes/M3.md](notes/M3.md)).
 
 **Goal:** the mastering chain running on Kali with enough UI to use it.
 
@@ -148,7 +148,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 |---|---|
 | CPU worst case | Under 60% average, 75% peak |
 | Stability | No dropouts in a 2-hour run at worst-case settings |
-| Ceiling | Measured at the jacks matches the setting |
+| Ceiling | Limited peaks measured at the jacks are at 0 dBFS's level whatever the ceiling (the makeup, 2026-12-07), and mini R lowers them |
 | v0.1 | Released through CI |
 
 **Decision gate D3:** with the measured CPU, choose whether to build **per-band saturation**, whether **true peak** defaults on, and the oversampler phase (linear or minimum). Recorded in SCOPE.md.
