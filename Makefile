@@ -97,13 +97,23 @@ FIRMWARE_DSP_FLAGS = -fno-tree-loop-distribute-patterns
 ARM_LINK = -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -mthumb -nostartfiles \
            --specs=nano.specs --specs=nosys.specs -T host/profile/bench.ld -Wl,--gc-sections
 
+# CMSIS-DSP's real FFT, as the firmware builds it: only the 1024-point tables.
+CMSIS_DSP       := lib/libDaisy/Drivers/CMSIS-DSP
+CMSIS_FFT_SRC   := $(addprefix $(CMSIS_DSP)/Source/TransformFunctions/,arm_rfft_fast_f32.c arm_rfft_fast_init_f32.c \
+                     arm_cfft_f32.c arm_cfft_init_f32.c arm_cfft_radix8_f32.c arm_bitreversal2.c) \
+                   $(addprefix $(CMSIS_DSP)/Source/CommonTables/,arm_common_tables.c arm_const_structs.c)
+CMSIS_FFT_DEFS  := -DARM_DSP_CONFIG_TABLES -DARM_FFT_ALLOW_TABLES -DARM_TABLE_TWIDDLECOEF_F32_512 \
+                   -DARM_TABLE_BITREVIDX_FLT_512 -DARM_TABLE_TWIDDLECOEF_RFFT_F32_1024
+CMSIS_FFT_INC   := -I$(CMSIS_DSP)/Include -I$(CMSIS_DSP)/PrivateInclude -Ilib/libDaisy/Drivers/CMSIS_5/CMSIS/Core/Include
+
 cpu-emu: build/arm/bench.elf
 	python3 host/profile/cpu_emu.py build/arm/bench.elf
 
 build/arm/bench.elf: host/profile/bench.cpp host/profile/bench.ld $(HEADERS)
 	@mkdir -p build/arm
 	$(ARM_CXX) $(subst fpv5-d16,fpv5-sp-d16,$(ARM_FLAGS)) $(FIRMWARE_DSP_FLAGS) -g -ffunction-sections -fdata-sections \
-	  $(subst fpv5-d16,fpv5-sp-d16,$(ARM_LINK)) -o $@ host/profile/bench.cpp -lm
+	  $(subst fpv5-d16,fpv5-sp-d16,$(ARM_LINK)) $(CMSIS_FFT_DEFS) $(CMSIS_FFT_INC) -o $@ host/profile/bench.cpp \
+	  -x c -std=gnu11 -w $(CMSIS_FFT_SRC) -x none -lm
 
 # QEMU's mps2-an500 is a Cortex-M7 with FPv5-D16, as on the module: the filter designs run
 # in hardware double precision here, with newlib-nano's libm, as in the firmware.
@@ -118,7 +128,8 @@ build/arm/engine_check.elf: host/arm/engine_check.cpp host/arm/start.s host/arm/
 	@mkdir -p build/arm
 	$(ARM_CXX) $(ARM_FLAGS) $(FIRMWARE_DSP_FLAGS) -ffunction-sections -fdata-sections \
 	  -nostartfiles --specs=nano.specs --specs=rdimon.specs -T host/arm/link.ld -Wl,--gc-sections \
-	  -Wl,--no-warn-rwx-segments -u _printf_float -o $@ host/arm/start.s $(ARM_RDIMON) host/arm/engine_check.cpp -lm
+	  -Wl,--no-warn-rwx-segments -u _printf_float $(CMSIS_FFT_DEFS) $(CMSIS_FFT_INC) -o $@ host/arm/start.s $(ARM_RDIMON) \
+	  host/arm/engine_check.cpp -x c -std=gnu11 -w $(CMSIS_FFT_SRC) -x none -lm
 
 clean:
 	rm -rf build

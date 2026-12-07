@@ -205,10 +205,10 @@ dry (bypass) ─> latency-matched delay ─────────────�
 
 | Step | How |
 |---|---|
-| **Input** | From ScopeRing: full-rate frames of 1024, Hann window, 50% overlap |
-| **Low band** | Decimated by 8 (halfband cascade): 1024-point frames at 6 kHz |
-| **FFT** | `arm_rfft_fast_f32` (CMSIS-DSP, compiled into Pollen from libDaisy's copy). The host build uses a plain C++ FFT behind the same interface |
-| **Columns** | Precomputed tables map bins to the 128 log-spaced columns (low-band FFT below ~400 Hz, full-band above). Power is summed per column, smoothed over 1/6 octave, converted to dB, tilted, then given ballistics (fast rise, FALL dB/s) |
+| **Input** | From ScopeRing. As built (M4): a frame every 2048 samples (23.4 a second); the full-band FFT takes the newest 1024 (Hann), so half the samples, to keep the cost down |
+| **Low band** | Decimated by 8 (a 64-tap Kaiser FIR, flat to 1.2 kHz, -70 dB past 4.8 kHz, read from the full-band ring): 1024-point frames at 6 kHz, 75% overlap |
+| **FFT** | `arm_rfft_fast_f32` (CMSIS-DSP, compiled into Pollen from libDaisy's copy with only the 1024-point tables; `app/cmsis_fft.h`). The host build uses `dsp::RealFft` (`dsp/analysis/fft.h`) behind the same interface; `make arm-test` checks they agree |
+| **Columns** | Precomputed weights map bins to the 128 log-spaced columns: each column is the mean power density over 1/6 octave about it, the bins linearly interpolated (low-band FFT for columns ending under 1.2 kHz, 0-74; full-band above: below ~1.1 kHz the full-band bins are too wide). Converted to dB (pink noise reads its RMS at 3 dB/oct), tilted about 1 kHz, then given ballistics (fast rise, FALL dB/s) |
 | **References** | 4 slots of 128 int8 values in 0.5 dB steps. Capture averages AVG TIME's worth of frames. NORMALISE aligns the 100 Hz-5 kHz mean before comparing. The band difference uses the compressor's live crossover frequencies |
 
 ## Memory

@@ -47,6 +47,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: CMSIS-DSP's FFT and CMSIS's core headers (the scope's FFT on the module)
+        run: |
+          git submodule update --init --depth 1 lib/libDaisy
+          git -C lib/libDaisy submodule update --init --depth 1 Drivers/CMSIS-DSP Drivers/CMSIS_5
+
       - name: Cache the Arm toolchain
         id: toolchain
         uses: actions/cache@v6

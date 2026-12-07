@@ -7,7 +7,7 @@ MEMORY
 }
 ENTRY(bench_init)
 /* the entry points cpu_emu.py calls */
-EXTERN(bench_fpu_on bench_num_presets bench_preset_name bench_run bench_engine_latency bench_out bench_double_check)
+EXTERN(bench_fpu_on bench_num_presets bench_preset_name bench_run bench_engine_latency bench_out bench_double_check bench_spectrum_frame bench_spectrum_frame_cmsis)
 SECTIONS
 {
     .text : { *(.text*) *(.rodata*) KEEP(*(.init)) KEEP(*(.fini)) } > SRAM

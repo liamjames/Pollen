@@ -10,6 +10,10 @@
 #include <cstdio>
 #include "core/engine_map.h"
 #include "core/params.h"
+#include "dsp/analysis/spectrum.h"
+#ifdef __arm__
+#include "app/cmsis_fft.h" // CMSIS-DSP's FFT, as the firmware's scope runs it
+#endif
 
 using namespace pollen;
 using core::ParamId;
@@ -41,6 +45,23 @@ double GainDb(const core::ParamSet& p, double hz, float amp, const core::KnobInp
                 acc += static_cast<double>(out[0][i]) * static_cast<double>(out[0][i]);
     }
     return 20.0 * std::log10(std::sqrt(acc / static_cast<double>(cnt)) / (static_cast<double>(amp) / std::sqrt(2.0)));
+}
+
+// The spectrum scope's reading (dB, TILT 0) of a column for 1 s of a sine.
+template <class F>
+double ScopeDb(double hz, int column)
+{
+    static dsp::Spectrum<F> s;
+    s.Init();
+    static float x[512];
+    long         t = 0;
+    for(int b = 0; b < 94; ++b)
+    {
+        for(float& v : x)
+            v = 0.5f * static_cast<float>(std::sin(2.0 * 3.14159265358979 * hz * static_cast<double>(t++) / 48000.0));
+        s.Push(x, 512);
+    }
+    return static_cast<double>(s.Raw()[column]);
 }
 
 int failures = 0;
@@ -85,6 +106,17 @@ int main()
     k     = {};
     k.sat = 1.0f;
     Check("K7 full (SAT DRIVE 48 dB), -40 dBFS", GainDb(sat, 1000, 0.01f, k), 22.84, 0.05);
+
+    // The scope: Pollen's FFT, then CMSIS-DSP's against it
+    using HostFft         = dsp::RealFft<1024>;
+    const int    c1k      = dsp::spectrum::HzColumn(1000), c100 = dsp::spectrum::HzColumn(100);
+    const double host_1k  = ScopeDb<HostFft>(1000, c1k), host_100 = ScopeDb<HostFft>(100, c100);
+    Check("scope, 1 kHz sine at -6 dBFS (RealFft)", host_1k, 8.71, 0.05);
+    Check("scope, 100 Hz sine at -6 dBFS (RealFft)", host_100, 17.58, 0.05);
+#ifdef __arm__
+    Check("scope, 1 kHz (CMSIS-DSP against RealFft)", ScopeDb<CmsisFft>(1000, c1k), host_1k, 0.01);
+    Check("scope, 100 Hz (CMSIS-DSP against RealFft)", ScopeDb<CmsisFft>(100, c100), host_100, 0.01);
+#endif
 
     std::printf("%s\n", failures == 0 ? "ARM CHECK PASSED" : "ARM CHECK FAILED");
     return 0;

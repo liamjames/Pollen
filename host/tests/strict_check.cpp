@@ -174,3 +174,15 @@ const uint8_t* StrictCheckUi(uint32_t now, bool l, bool r, int ls, int rs, const
     u.DrawBoot(canvas, "LAST STATE");
     return canvas.Data();
 }
+
+#include "dsp/analysis/spectrum.h"
+
+float StrictCheckSpectrum(const float* x, int n)
+{
+    static pollen::dsp::Spectrum<> s;
+    s.Init();
+    s.SetFall(20.0f);
+    s.SetAverage(5.0f);
+    (void)s.Push(x, n);
+    return s.Raw()[0] + s.Live()[1] + s.Average(2) + pollen::dsp::Spectrum<>::Read(s.Raw()[3], 3, 4.5f);
+}

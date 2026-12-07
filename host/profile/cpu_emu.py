@@ -206,7 +206,17 @@ def main():
         for (fn, n), nm in zip(top, names):
             print('  %5.1f%%  %6.0f per sample  %s' % (100 * n / total, n / MEASURE / 48, nm[:100]))
     print('\nEngine latency: %d samples.' % b.call('bench_engine_latency'))
-
+    for fn, what in (('bench_spectrum_frame', "Pollen's RealFft"), ('bench_spectrum_frame_cmsis', 'CMSIS-DSP')):
+        b.call(fn, ret='float')  # Init
+        frames = []
+        for _ in range(8):
+            v = b.call(fn, ret='float')
+            frames.append(b.count - b.soft + b.soft_calls)
+        per_s = 48000 / 2048
+        mean = sum(frames) / len(frames)
+        print('Spectrum scope (main loop), %s: %.1fk instructions a frame (max %.1fk), %.1f frames a second: '
+              '%.2f%% of the CPU (column 40 reads %.1f dB).' % (what, mean / 1000, max(frames) / 1000, per_s,
+                                                              100 * mean * CPI * per_s / (CYCLES * 1000), v))
 
 if __name__ == '__main__':
     try:
