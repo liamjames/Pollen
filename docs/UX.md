@@ -187,6 +187,8 @@ KNOB POP (KNOBS page) chooses what a turned knob does:
 
 A move of 1% of the knob's travel counts as a touch, so ADC noise never fires it. A knob that keeps moving for more than 2 s without a 1 s pause (CV through the knob) stops triggering the touch view until it pauses. That's the KALI SMASH rule; the 1 s pause lets an LFO's slow turning points count as movement (`ui/touch.h`).
 
+**Accepted limitation** (the user, 2026-12-07): the same rule applies to a hand, so a knob turned continuously for more than 2 s, with no 1 s pause, loses the touch view until it rests. Telling a long hand turn from CV by the movement's shape was judged too complicated for what it buys.
+
 ### MIDI learn
 
 (M7.) Any parameter can be driven by a MIDI CC from the TRS MIDI jack:
