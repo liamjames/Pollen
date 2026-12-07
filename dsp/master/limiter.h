@@ -47,7 +47,7 @@ enum class TruePeak
 struct LimiterSettings
 {
     float    ceiling_db   = -0.3f; // -12..0 dBFS
-    float    drive_db     = 0.0f;  // 0..18 (the LIMIT knob)
+    float    drive_db     = 0.0f;  // 0..30 (the LIMIT knob)
     float    lookahead_ms = 2.0f;  // 1..5
     float    release_ms   = 80.0f; // 10..1000; with AUTO, the fast release
     bool     auto_release = true;
@@ -120,7 +120,7 @@ class Limiter
     void Set(const LimiterSettings& s)
     {
         ceiling_t_ = DbToGain(Clamp(s.ceiling_db, -12.0f, 0.0f));
-        drive_t_   = DbToGain(Clamp(s.drive_db, 0.0f, 18.0f));
+        drive_t_   = DbToGain(Clamp(s.drive_db, 0.0f, 30.0f));
         const float r = Clamp(s.release_ms, 10.0f, 1000.0f);
         if(r != release_ms_)
         {

@@ -19,9 +19,12 @@
 // to within 0.02 dB at 20 kHz. Latency() = 37 + 3 = 40 samples.
 //
 // Curves are normalised to unity gain for small signals: wet = (K / g) S(g x / K),
-// with g the DRIVE gain (0..24 dB) and K = 4 the headroom: at full drive a 0 dBFS peak
-// goes 4x into the curve. DRIVE changes how hard peaks are rounded, not the level of
-// quiet material.
+// with g the DRIVE gain and K = 4 the headroom: at 24 dB a 0 dBFS peak goes 4x into
+// the curve. Up to 24 dB, DRIVE changes how hard peaks are rounded, not the level of
+// quiet material. Past 24 dB (to 48, the knob's extreme end) the compensation stays at
+// 24 dB's: wet = (K / g24) S(g x / K), so the extra drive is gain into a fixed ceiling
+// of K / g24 (-12 dBFS) and quiet material is pushed into the curve too, up to a
+// near-square wave at 48 dB. The two meet exactly at 24 dB (the same arithmetic below).
 //
 //   TAPE         +3 dB high shelf at 3 kHz before the curve and its exact inverse
 //                after (highs saturate first), symmetric curve (odd harmonics), head
@@ -56,7 +59,7 @@ constexpr int kNumSatTypes = 3;
 struct SaturatorSettings
 {
     SatType type      = SatType::kTape;
-    float   drive_db  = 0.0f; // 0..24 (the SATURATION knob)
+    float   drive_db  = 0.0f; // 0..48 (the SATURATION knob); past 24, gain into a fixed ceiling
     float   mix       = 1.0f; // 0..1
     float   output_db = 0.0f; // -12..+12
 };
@@ -64,6 +67,7 @@ struct SaturatorSettings
 namespace sat
 {
     constexpr float kHeadroom = 4.0f;
+    constexpr float kMaxDriveDb = 48.0f, kLevelledDb = 24.0f; // compensated up to kLevelledDb
     constexpr float kEmphHz = 3000.0f, kEmphDb = 3.0f;
     constexpr float kBumpHz = 70.0f, kBumpDb = 2.0f, kBumpQ = 0.9f;
     constexpr float kXfHz = 120.0f, kXfLoGain = 2.0f, kXfHiGain = 0.25f, kXfBias = 0.3f;
@@ -138,6 +142,7 @@ class Saturator
         k_tube_r_ = BlockSmoothingCoef(sat::kTubeReleaseMs, 4.0f * fs_, 1);
         fade_len_ = static_cast<int>(sat::kTypeFadeMs * 0.001f * 4.0f * fs_);
         dc_       = ToSvf1(sat::DcBlocker(HzToW(sat::kDcHz, fs_)));
+        g_cap_    = DbToGain(sat::kLevelledDb);
         xf_sb_    = sat::S(sat::kXfBias);
         xf_is_    = sat::InvSlope(sat::kXfBias);
         Set(SaturatorSettings{});
@@ -150,7 +155,7 @@ class Saturator
     // Clamps to the documented ranges.
     void Set(const SaturatorSettings& s)
     {
-        drive_t_ = DbToGain(Clamp(s.drive_db, 0.0f, 24.0f));
+        drive_t_ = DbToGain(Clamp(s.drive_db, 0.0f, sat::kMaxDriveDb));
         mix_t_   = Clamp(s.mix, 0.0f, 1.0f);
         out_t_   = DbToGain(Clamp(s.output_db, -12.0f, 12.0f));
         target_type_ = s.type;
@@ -252,14 +257,15 @@ class Saturator
         const float K = sat::kHeadroom;
         switch(t)
         {
-            case SatType::kTape: return (K / g) * tape_[c].Step(g * x / K);
+            case SatType::kTape: return (K / Levelled(g)) * tape_[c].Step(g * x / K);
             case SatType::kTransformer:
             {
                 xf_lp_[c] += (x - xf_lp_[c]) * k_xf_lp_;
                 const float lo = xf_lp_[c], hi = x - xf_lp_[c];
                 const float gl = g * sat::kXfLoGain, gh = g * sat::kXfHiGain;
-                return (K / gl) * (xf_lo_[c].Step(gl * lo / K + sat::kXfBias) - xf_sb_) * xf_is_
-                       + (K / gh) * (xf_hi_[c].Step(gh * hi / K + sat::kXfBias) - xf_sb_) * xf_is_;
+                const float ol = Levelled(g) * sat::kXfLoGain, oh = Levelled(g) * sat::kXfHiGain;
+                return (K / ol) * (xf_lo_[c].Step(gl * lo / K + sat::kXfBias) - xf_sb_) * xf_is_
+                       + (K / oh) * (xf_hi_[c].Step(gh * hi / K + sat::kXfBias) - xf_sb_) * xf_is_;
             }
             case SatType::kTube:
             default:
@@ -267,7 +273,7 @@ class Saturator
                 const float v = g * x / K;
                 const float a = std::fabs(v);
                 tube_env_[c] += (a - tube_env_[c]) * (a > tube_env_[c] ? k_tube_a_ : k_tube_r_);
-                return (K / g) * (tube_[c].Step(v + tube_b_[c]) - tube_sb_[c]) * tube_is_[c];
+                return (K / Levelled(g)) * (tube_[c].Step(v + tube_b_[c]) - tube_sb_[c]) * tube_is_[c];
             }
         }
     }
@@ -426,12 +432,12 @@ class Saturator
             for(int i = 0; i < m; ++i)
             {
                 gb[i]  = drive_.Next(drive_t_, k_drive_);
-                kgb[i] = K / gb[i];
+                kgb[i] = K / Levelled(gb[i]);
             }
         else
         {
             gb[0]  = drive_.value;
-            kgb[0] = K / gb[0];
+            kgb[0] = K / Levelled(gb[0]);
         }
         switch(type_)
         {
@@ -459,7 +465,7 @@ class Saturator
                     {
                         const int   j  = kMove ? i : 0;
                         const float gl = gb[j] * sat::kXfLoGain, gh = gb[j] * sat::kXfHiGain;
-                        const float kgl = K / gl, kgh = K / gh;
+                        const float kgl = K / (Levelled(gb[j]) * sat::kXfLoGain), kgh = K / (Levelled(gb[j]) * sat::kXfHiGain);
                         const float x   = u[i];
                         lp += (x - lp) * k_xf_lp_;
                         const float lo = lp, hi = x - lp;
@@ -500,6 +506,9 @@ class Saturator
         }
     }
 
+    // The gain the curve's output is compensated by: DRIVE's own up to 24 dB, then held.
+    float Levelled(float g) const { return g < g_cap_ ? g : g_cap_; }
+
     void UpdateTubeBias()
     {
         for(int c = 0; c < 2; ++c)
@@ -519,7 +528,7 @@ class Saturator
     Smooth2 drive_, mix_, out_;
     SatType type_ = SatType::kTape, old_type_ = SatType::kTape, target_type_ = SatType::kTape;
     int     fade_len_ = 0, fade_pos_ = 0;
-    float   xf_sb_ = 0.0f, xf_is_ = 0.0f;
+    float   xf_sb_ = 0.0f, xf_is_ = 0.0f, g_cap_ = 0.0f;
 
     BlockSmoother emph_db_, bump_db_;
     Svf1Coefs     emph_pre_, emph_de_, dc_;

@@ -65,9 +65,13 @@ TEST(meters_hold_peaks_between_frames)
     METRIC("a single-block peak, read 33 ms later: %.2f dB down", double(down));
     CHECK(down > 0.6f && down < 0.7f);
     CHECK(m.cpu == 0.3f && m.cpu_peak == 0.4f && m.blocks == 34 && m.clips == 0);
-    e.in_peak[1] = 1.0f; // a clip in one block is counted
+    e.in_peak[1] = 1.0f; // a clip in one block is counted, as an input clip
     pub.Block(e, 0.3f, lock);
-    CHECK(lock.Read(m) && m.clips == 1);
+    CHECK(lock.Read(m) && m.clips == 1 && m.in_clips == 1 && m.out_clips == 0);
+    e.in_peak[1]  = 0.0f;
+    e.out_peak[0] = 1.0f; // and an output clip separately
+    pub.Block(e, 0.3f, lock);
+    CHECK(lock.Read(m) && m.clips == 2 && m.in_clips == 1 && m.out_clips == 1);
 }
 
 TEST(scope_ring_keeps_order_and_drops_whole_blocks)

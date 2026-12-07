@@ -223,7 +223,7 @@ namespace detail
 
     constexpr ParamDef kOne[] = {
         Enum(ParamId::kBypass, "BYPASS", names::kOffOn, 0, Page::kSystem, 0, kSaved | kXfade),
-        Lin(ParamId::kInTrim, "IN TRIM", -120, 120, 0, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kSmooth),
+        Lin(ParamId::kInTrim, "IN TRIM", -240, 240, 0, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kSmooth | kKnob | kCv, 240),
         Lin(ParamId::kBrightness, "BRIGHTNESS", 1, 16, 8, 1.0f, Unit::kNone, Page::kSystem, 2, kSaved),
         Lin(ParamId::kSaver, "SAVER", 0, 60, 10, 1.0f, Unit::kMin, Page::kSystem, 3, kSaved | kOffAtMin),
         Enum(ParamId::kBoot, "BOOT", names::kBoot, 0, Page::kSystem, 4, kSaved),
@@ -244,7 +244,7 @@ namespace detail
         Log(ParamId::kBellQ, "BELL Q", -21, 24, -6, 1.0f, 40.0f, Unit::kNone, Page::kEq, 7, kSound | kSmooth),
         Lin(ParamId::kHighGain, "HIGH GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 8, kSound | kSmooth),
         Log(ParamId::kHighFreq, "HIGH FREQ", 184, 256, 232, 10.0f, 80.0f, Unit::kHz, Page::kEq, 9, kSound | kSmooth),
-        Lin(ParamId::kTilt, "TILT", -60, 60, 0, 0.1f, Unit::kDb, Page::kEq, 10, kSound | kSmooth | kKnob, 120),
+        Lin(ParamId::kTilt, "TILT", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 10, kSound | kSmooth | kKnob, 240),
 
         Enum(ParamId::kCompOn, "COMP", names::kOffOn, 1, Page::kComp, 0, kSound | kXfade),
         Log(ParamId::kXoverLo, "XOVER LO", 62, 136, 86, 10.0f, 80.0f, Unit::kHz, Page::kComp, 10, kSound | kSmooth),
@@ -252,17 +252,17 @@ namespace detail
         Enum(ParamId::kStereo, "STEREO", names::kStereo, 0, Page::kComp, 12, kSound | kXfade),
         Log(ParamId::kScHpf, "SC HPF", 23, 104, 23, 10.0f, 80.0f, Unit::kHz, Page::kComp, 13,
             kSound | kSmooth | kOffAtMin),
-        Lin(ParamId::kCompDrive, "COMP", 0, 240, 0, 0.1f, Unit::kDb, Page::kKnobs, 5, kSound | kSmooth | kKnob | kCv, 240),
+        Lin(ParamId::kCompDrive, "COMP", 0, 360, 0, 0.1f, Unit::kDb, Page::kKnobs, 5, kSound | kSmooth | kKnob | kCv, 360),
 
         Enum(ParamId::kSatOn, "SAT", names::kOffOn, 1, Page::kSat, 0, kSound | kXfade),
         Enum(ParamId::kSatType, "TYPE", names::kSatType, 0, Page::kSat, 1, kSound | kXfade),
-        Lin(ParamId::kSatDrive, "DRIVE", 0, 240, 0, 0.1f, Unit::kDb, Page::kSat, 2, kSound | kSmooth | kKnob | kCv, 240),
+        Lin(ParamId::kSatDrive, "DRIVE", 0, 480, 0, 0.1f, Unit::kDb, Page::kSat, 2, kSound | kSmooth | kKnob | kCv, 480),
         Lin(ParamId::kSatMix, "MIX", 0, 100, 100, 0.01f, Unit::kPct, Page::kSat, 3, kSound | kSmooth),
         Lin(ParamId::kSatOutput, "OUTPUT", -120, 120, 0, 0.1f, Unit::kDb, Page::kSat, 4, kSound | kSmooth),
 
         Enum(ParamId::kLimOn, "LIMIT", names::kOffOn, 1, Page::kLimit, 0, kSound | kXfade),
         Lin(ParamId::kCeiling, "CEILING", -120, 0, -3, 0.1f, Unit::kDb, Page::kLimit, 1, kSound | kSmooth),
-        Lin(ParamId::kLimDrive, "LIMIT", 0, 180, 0, 0.1f, Unit::kDb, Page::kLimit, 2, kSound | kSmooth | kKnob | kCv, 180),
+        Lin(ParamId::kLimDrive, "LIMIT", 0, 300, 0, 0.1f, Unit::kDb, Page::kLimit, 2, kSound | kSmooth | kKnob | kCv, 300),
         Lin(ParamId::kLookahead, "LOOKAHEAD", 10, 50, 20, 0.1f, Unit::kMs, Page::kLimit, 3, kSound | kXfade),
         Log(ParamId::kLimRelease, "RELEASE", 40, 120, 76, 1.0f, 40.0f, Unit::kMs, Page::kLimit, 4, kSound | kSmooth),
         Enum(ParamId::kLimRelMode, "REL MODE", names::kRelMode, 1, Page::kLimit, 5, kSound | kXfade),

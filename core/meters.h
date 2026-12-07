@@ -21,6 +21,7 @@ namespace pollen::core
 struct Meters
 {
     float    in_peak[2]    = {};  // linear, before TRIM
+    float    trim_peak[2]  = {};  // linear, after TRIM (HOME's IN meters)
     float    out_peak[2]   = {};  // linear
     float    band_gr_db[3] = {};  // LO, MD, HI
     float    limiter_gr_db = 0.0f;
@@ -28,6 +29,8 @@ struct Meters
     float    cpu_peak      = 0.0f; // the most since the last ResetCpuPeak
     uint32_t blocks        = 0;    // blocks processed
     uint32_t clips         = 0;    // blocks with a sample at or over full scale, in or out
+    uint32_t in_clips      = 0;    // blocks with an input sample at full scale (the converter's)
+    uint32_t out_clips     = 0;    // blocks with an output sample at or over full scale
 };
 
 template <typename T>
@@ -79,13 +82,16 @@ class MeterPublisher
 
     void Block(const EngineMeters& e, float cpu, Seqlock<Meters>& out)
     {
-        bool clip = false;
+        bool in_clip = false, out_clip = false;
         for(int c = 0; c < 2; ++c)
         {
-            m_.in_peak[c]  = std::fmax(e.in_peak[c], m_.in_peak[c] * fall_);
-            m_.out_peak[c] = std::fmax(e.out_peak[c], m_.out_peak[c] * fall_);
-            clip           = clip || e.in_peak[c] >= 1.0f || e.out_peak[c] >= 1.0f;
+            m_.in_peak[c]   = std::fmax(e.in_peak[c], m_.in_peak[c] * fall_);
+            m_.trim_peak[c] = std::fmax(e.trim_peak[c], m_.trim_peak[c] * fall_);
+            m_.out_peak[c]  = std::fmax(e.out_peak[c], m_.out_peak[c] * fall_);
+            in_clip         = in_clip || e.in_peak[c] >= 1.0f;
+            out_clip        = out_clip || e.out_peak[c] >= 1.0f;
         }
+        const bool clip = in_clip || out_clip;
         for(int b = 0; b < 3; ++b)
             m_.band_gr_db[b] = e.band_gr_db[b];
         m_.limiter_gr_db = e.limiter_gr_db;
@@ -93,6 +99,8 @@ class MeterPublisher
         m_.cpu_peak      = std::fmax(m_.cpu_peak, cpu);
         m_.blocks += 1;
         m_.clips += clip ? 1u : 0u;
+        m_.in_clips += in_clip ? 1u : 0u;
+        m_.out_clips += out_clip ? 1u : 0u;
         out.Write(m_);
     }
     void ResetCpuPeak() { m_.cpu_peak = 0.0f; }

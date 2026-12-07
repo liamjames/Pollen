@@ -291,10 +291,11 @@ TEST(engine_meters_and_trim)
     EngineMeters       m;
     Run(e, l, r, [](int) {}, &m);
     const double gain = Db(measure::Peak(l, 12000) / 0.1);
-    METRIC("TRIM +6 dB: %+.3f dB through the neutral chain; meters in %.3f / %.3f, out %.3f / %.3f", gain, m.in_peak[0],
-           m.in_peak[1], m.out_peak[0], m.out_peak[1]);
+    METRIC("TRIM +6 dB: %+.3f dB through the neutral chain; meters in %.3f / %.3f, after trim %.3f / %.3f, out %.3f / %.3f",
+           gain, m.in_peak[0], m.in_peak[1], m.trim_peak[0], m.trim_peak[1], m.out_peak[0], m.out_peak[1]);
     CHECK(std::fabs(gain - 6.02) < 0.1);
     CHECK(std::fabs(m.in_peak[0] - 0.1) < 1e-3 && std::fabs(m.in_peak[1] - 0.05) < 1e-3);
+    CHECK(std::fabs(m.trim_peak[0] - 0.2) < 1e-3 && std::fabs(m.trim_peak[1] - 0.1) < 1e-3);
     CHECK(std::fabs(m.out_peak[0] - 0.2) < 0.01);
 
     Engine e2;

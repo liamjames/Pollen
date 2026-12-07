@@ -134,7 +134,20 @@ TEST(saturator_aliasing_15k_full_drive)
             METRIC("  %-11s 15 kHz at %3.0f dBFS, drive 24 dB: worst alias %.1f dB (the 13th harmonic's at 3 kHz: %.1f dB)",
                    kTypeName[t], Db(amp), alias, a3k);
         }
-    METRIC("aliasing of a 15 kHz sine at full drive: worst %.1f dB (target < -60)", worst);
+    METRIC("aliasing of a 15 kHz sine at drive 24 dB: worst %.1f dB (target < -60)", worst);
+    // The knob's extreme end, 48 dB: measured, no target (a square wave's harmonics)
+    for(int t = 0; t < kNumSatTypes; ++t)
+        for(double amp : {1.0, 0.1})
+        {
+            Saturator s = Make(SatType(t), 48.0f);
+            const int n = 24000 + 32768;
+            auto      l = measure::Sine(15000, amp, n), r = l;
+            Run(s, l, r);
+            const auto   m     = measure::Spectrum(l, 24000, 32768);
+            const double tone  = measure::ToneAmp(m, 15000, 32768);
+            const double alias = Db(measure::MaxBetween(m, 20, 20000, {15000}, 32768) / tone);
+            METRIC("  %-11s 15 kHz at %3.0f dBFS, drive 48 dB: worst alias %.1f dB", kTypeName[t], Db(amp), alias);
+        }
 }
 
 TEST(saturator_harmonic_signatures)
@@ -235,6 +248,7 @@ TEST(saturator_moves_are_click_free)
     const SatType T = SatType::kTape, X = SatType::kTransformer, U = SatType::kTube;
     const Move    moves[] = {
         mk("drive 0 -> 24 dB", T, 0, 1, 0, T, 24, 1, 0),        mk("drive 24 -> 0 dB", U, 24, 1, 0, U, 0, 1, 0),
+        mk("drive 24 -> 48 dB", X, 24, 1, 0, X, 48, 1, 0),      mk("drive 48 -> 0 dB", T, 48, 1, 0, T, 0, 1, 0),
         mk("mix 0 -> 100%", X, 18, 0, 0, X, 18, 1, 0),          mk("mix 100 -> 0%", T, 18, 1, 0, T, 18, 0, 0),
         mk("output 0 -> +12 dB", T, 12, 1, 0, T, 12, 1, 12),    mk("TAPE -> TRANSFORMER", T, 18, 1, 0, X, 18, 1, 0),
         mk("TRANSFORMER -> TUBE", X, 18, 1, 0, U, 18, 1, 0),    mk("TUBE -> TAPE", U, 18, 1, 0, T, 18, 1, 0),
@@ -263,4 +277,42 @@ TEST(saturator_moves_are_click_free)
                   added);
     }
     METRIC("saturator setting moves: worst rise over max(steady, -80 dB) = %.1f dB", worst);
+}
+
+TEST(saturator_past_24_db_is_gain_into_a_ceiling)
+{
+    // The knob's extreme half (24..48 dB): quiet material gains what DRIVE adds past
+    // 24 dB, and the output stays bounded however hard it is driven: TAPE and TUBE near
+    // K / g24 (-12 dBFS), TRANSFORMER higher at low frequencies (its high branch is
+    // driven 12 dB softer, so it keeps 12 dB more headroom). The limiter follows.
+    const double ceiling = 4.0; // dBFS, any type
+    double       worst_gain = 0, worst_peak = -1e9;
+    for(int t = 0; t < kNumSatTypes; ++t)
+    {
+        for(float d : {24.0f, 30.0f, 36.0f, 42.0f, 48.0f})
+        {
+            Saturator s = Make(SatType(t), d);
+            const int n = 48000 + 16384;
+            auto      l = measure::Sine(1000, 0.001, n), r = l;
+            Run(s, l, r);
+            const auto   m    = measure::Spectrum(l, 48000, 16384);
+            const double gain = Db(measure::ToneAmp(m, 1000, 16384) / 0.001);
+            const double e    = gain - (d - sat::kLevelledDb);
+            worst_gain        = std::max(worst_gain, std::fabs(e));
+            CHECK_MSG(std::fabs(e) < 0.5, "%s drive %.0f: -60 dBFS gains %.2f dB", kTypeName[t], double(d), gain);
+        }
+        for(double amp : {0.01, 0.1, 1.0})
+        {
+            Saturator s = Make(SatType(t), 48.0f);
+            const int n = 48000;
+            auto      l = measure::Sine(100, amp, n), r = l;
+            Run(s, l, r);
+            const double pk = Db(measure::Peak(l, 24000));
+            worst_peak      = std::max(worst_peak, pk);
+            METRIC("  %-11s drive 48 dB, 100 Hz at %3.0f dBFS: output peak %.1f dBFS", kTypeName[t], Db(amp), pk);
+            CHECK_MSG(pk < ceiling, "%s: peak %.1f dBFS", kTypeName[t], pk);
+        }
+    }
+    METRIC("drive past 24 dB: small-signal gain within %.2f dB of DRIVE - 24; output peak at most %+.1f dBFS (bound %+.0f)",
+           worst_gain, worst_peak, ceiling);
 }

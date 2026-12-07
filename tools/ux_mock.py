@@ -181,12 +181,12 @@ def home(bypass=False, glitch=True):
         s.rect(10, y + 1, 10 + n, y + 3, fill=True)
         s.set(58, y + 2)
         s.text(62, y, "%.1f" % gr, F4)
-    # output meters L and R (-36..0 dBFS over 22 px), 0 dBFS tick above
-    for c, lvl in enumerate((-6.0, -7.5)):
-        x = 79 + c * 5
+    # IN (after TRIM) and OUT meters, L and R, 2 px each (-36..0 dBFS over 22 px), 0 dBFS tick above
+    for x, pk in ((79, 0.25), (82, 0.21), (86, 0.5), (89, 0.42)):  # host/screens.cpp's figures
+        lvl = 20 * math.log10(pk)
         n = round((lvl + 36) / 36 * 21)
-        s.rect(x, 31 - n, x + 3, 31, fill=True)
-    s.hline(78, 88, 9, step=2)
+        s.rect(x, 32 - n, x + 1, 31, fill=True)
+    s.hline(78, 90, 9, step=2)
     # right box: glitch in progress, or bypass
     if bypass:
         s.rect(92, 8, 127, 31, fill=True)

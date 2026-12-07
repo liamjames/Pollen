@@ -33,7 +33,7 @@ namespace pollen
 {
 struct EngineParams
 {
-    float                  trim_db = 0.0f; // -12..12
+    float                  trim_db = 0.0f; // -24..24 (BASE + K1)
     dsp::EqSettings        eq;
     dsp::MultibandSettings comp;
     dsp::SaturatorSettings sat;
@@ -47,8 +47,9 @@ struct EngineParams
 
 struct EngineMeters
 {
-    float in_peak[2]  = {}; // |x| before TRIM, the most during the last call
-    float out_peak[2] = {};
+    float in_peak[2]   = {}; // |x| before TRIM (the converter's), the most during the last call
+    float trim_peak[2] = {}; // |x| after TRIM: what the chain is given
+    float out_peak[2]  = {};
     float band_gr_db[3] = {};
     float limiter_gr_db = 0.0f;
 };
@@ -166,7 +167,7 @@ class Engine
     // New settings; they glide (each block smooths its own).
     void Set(const EngineParams& p)
     {
-        trim_t_ = dsp::DbToGain(dsp::Clamp(p.trim_db, -12.0f, 12.0f));
+        trim_t_ = dsp::DbToGain(dsp::Clamp(p.trim_db, -24.0f, 24.0f));
         eq_.SetTarget(p.eq);
         comp_.SetTarget(p.comp);
         sat_.Set(p.sat);
@@ -213,7 +214,7 @@ class Engine
     void Process(const float* const in[2], float* const out[2], int n, EngineMeters& m)
     {
         for(int c = 0; c < 2; ++c)
-            m.in_peak[c] = m.out_peak[c] = 0.0f;
+            m.in_peak[c] = m.trim_peak[c] = m.out_peak[c] = 0.0f;
         for(float& g : m.band_gr_db)
             g = 0.0f;
         int done = 0;
@@ -268,6 +269,8 @@ class Engine
             const float g = trim_.Next(trim_t_, k_trim_);
             l[i]          = in[0][i] * g;
             r[i]          = in[1][i] * g;
+            m.trim_peak[0] = std::fmax(m.trim_peak[0], std::fabs(l[i]));
+            m.trim_peak[1] = std::fmax(m.trim_peak[1], std::fabs(r[i]));
         }
         trim_.Settle(trim_t_, 1e-6f);
 

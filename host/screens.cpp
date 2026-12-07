@@ -80,6 +80,8 @@ class Rig
         meters_.band_gr_db[1] = 2.0f;
         meters_.band_gr_db[2] = 6.0f;
         meters_.limiter_gr_db = 1.5f;
+        meters_.trim_peak[0]  = 0.25f;
+        meters_.trim_peak[1]  = 0.21f;
         meters_.out_peak[0]   = 0.5f;
         meters_.out_peak[1]   = 0.42f;
         meters_.cpu           = 0.41f;
@@ -193,8 +195,8 @@ int main(int argc, char** argv)
 
     r.Page(core::Page::kSat);
     r.Item(ui::Action::kParam, P::kSatDrive);
-    r.Do(Ev::kTurnRight, 3); // a fast turn: accelerated, 3 detents x 5 steps
-    r.Turn(105);              // then slowly, to 12 dB
+    r.Do(Ev::kTurnRight, 3); // a fast turn: accelerated, 3 detents x 10 steps (0..48 dB)
+    r.Turn(90);               // then slowly, to 12 dB
     r.Do(Ev::kClickLeft);
     r.Shot("sat-off", "SAT switched off: tag outlined, OFF in the panel");
     r.Do(Ev::kClickLeft);

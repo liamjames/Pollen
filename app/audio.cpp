@@ -3,7 +3,8 @@
 // reduction, CPU from the DWT cycle counter).
 //
 // The engine's settings are rebuilt (core::ToEngine) only when something moved: a UI
-// edit, a command (preset load, INIT ALL), or a knob by more than kKnobStep. Each block
+// edit, a command (preset load, INIT ALL), or a knob by more than kKnobStep. Knobs:
+// K1 IN TRIM, K6 COMP, K7 SAT, K8 LIMIT, mini L TILT (core/engine_map.h). Each block
 // of the engine glides to its new settings itself.
 #include <cmath>
 #include "app/app.h"
@@ -15,7 +16,8 @@ namespace pollen::app
 namespace
 {
     // A knob must move this far (of its 0..1 travel) to change the engine's settings:
-    // the ADC's last bits flicker, and each knob range is under 256 raw steps.
+    // the ADC's last bits flicker. The widest knob range (SAT, 480 raw steps) then moves
+    // in 0.2 dB steps, which the engine's smoothing glides across.
     constexpr float kKnobStep = 1.0f / 256.0f;
 
     Engine               engine;          // 37 KB, in DTCM with the rest of .bss
@@ -29,6 +31,7 @@ namespace
     core::KnobInputs ReadKnobs()
     {
         core::KnobInputs k;
+        k.trim  = hw.GetKnob(kali::KNOB_1);
         k.comp  = hw.GetKnob(kali::KNOB_6);
         k.sat   = hw.GetKnob(kali::KNOB_7);
         k.limit = hw.GetKnob(kali::KNOB_8);
@@ -42,7 +45,7 @@ namespace
     void Follow(bool commanded)
     {
         const core::KnobInputs k = ReadKnobs();
-        const bool knob = Moved(k.comp, knobs_applied.comp) || Moved(k.sat, knobs_applied.sat)
+        const bool knob = Moved(k.trim, knobs_applied.trim) || Moved(k.comp, knobs_applied.comp) || Moved(k.sat, knobs_applied.sat)
                           || Moved(k.limit, knobs_applied.limit) || Moved(k.tilt, knobs_applied.tilt);
         const uint32_t edits = store.Edits();
         if(!knob && !commanded && edits == edits_seen)

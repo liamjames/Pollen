@@ -13,6 +13,7 @@ namespace pollen::core
 {
 struct KnobInputs
 {
+    float trim  = 0.0f; // K1
     float comp  = 0.0f; // K6
     float sat   = 0.0f; // K7
     float limit = 0.0f; // K8
@@ -43,7 +44,7 @@ inline EngineParams ToEngine(const ParamSet& p, const KnobInputs& knobs = {})
     auto knb = [&](ParamId id, float k) { return ToPhysical(id, WithKnob(p, id, k)); };
 
     EngineParams e;
-    e.trim_db = ph(ParamId::kInTrim);
+    e.trim_db = knb(ParamId::kInTrim, knobs.trim);
     e.bypass  = on(ParamId::kBypass);
 
     e.eq_bypass  = !on(ParamId::kEqOn);

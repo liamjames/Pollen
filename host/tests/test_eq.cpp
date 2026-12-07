@@ -88,7 +88,7 @@ TEST(eq_shelves_and_tilt_match_analog_to_20k)
                 worst_high = e, wh_f = fc, wh_g = g;
         }
     }
-    for(double t : {-6.0, -4.5, -3.0, -1.5, -0.5, 0.5, 1.5, 3.0, 4.5, 6.0})
+    for(double t : {-12.0, -9.0, -6.0, -4.5, -3.0, -1.5, -0.5, 0.5, 1.5, 3.0, 4.5, 6.0, 9.0, 12.0})
     {
         const BiquadDesign d = eq::Tilt(W(eq::kTiltPivotHz), t, kWm);
         worst_tilt = std::fmax(worst_tilt, WorstError([&](double f) { return d.Response(W(f)); },
@@ -231,7 +231,7 @@ TEST(eq_parameter_moves_are_click_free)
          [](EqSettings& s) { s.low_db = 12; }},
         {"high shelf 2 -> 16 kHz at +12 dB", 300, [] { EqSettings s; s.high_db = 12; s.high_hz = 2000; return s; }(),
          [](EqSettings& s) { s.high_hz = 16000; }},
-        {"tilt -6 -> +6 dB", 300, [] { EqSettings s; s.tilt_db = -6; return s; }(), [](EqSettings& s) { s.tilt_db = 6; }},
+        {"tilt -12 -> +12 dB", 300, [] { EqSettings s; s.tilt_db = -12; return s; }(), [](EqSettings& s) { s.tilt_db = 12; }},
         {"HPF off -> on at 150 Hz", 100, EqSettings{}, [](EqSettings& s) { s.hpf_on = true; s.hpf_hz = 150; }},
         {"HPF 12 -> 24 dB at 150 Hz", 100, [] { EqSettings s; s.hpf_on = true; s.hpf_hz = 150; return s; }(),
          [](EqSettings& s) { s.hpf_24db = true; }},

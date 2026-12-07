@@ -169,10 +169,15 @@ class Ui
     void Draw(Canvas& c, const core::Meters& m, uint32_t now)
     {
         c.Clear();
-        if(m.clips != last_clips_)
+        if(m.in_clips != last_in_clips_)
         {
-            last_clips_ = m.clips;
-            clip_until_ = now + kClipMs;
+            last_in_clips_ = m.in_clips;
+            in_clip_until_ = now + kClipMs;
+        }
+        if(m.out_clips != last_out_clips_)
+        {
+            last_out_clips_ = m.out_clips;
+            out_clip_until_ = now + kClipMs;
         }
         const Page p = CurrentPage();
         if(p == Page::kHome)
@@ -531,26 +536,34 @@ class Ui
             fmt::Fixed(v, fmt::Round(gr * 10.0f), 1, false);
             c.Text(62, y, v, kFont4x6, true, 78);
         }
-        // output, L and R: -36..0 dBFS over 22 px; a clip fills to the tick and holds 1 s
-        const bool clip = static_cast<int32_t>(clip_until_ - now) > 0;
+        // IN (after TRIM, x 79-83) and OUT (x 86-90), L and R, 2 px each: -36..0 dBFS over
+        // 22 px. A clip (IN: at the converter; OUT: at the jack) fills the pair to the tick
+        // and holds 1 s.
+        const bool in_clip  = static_cast<int32_t>(in_clip_until_ - now) > 0;
+        const bool out_clip = static_cast<int32_t>(out_clip_until_ - now) > 0;
         for(int ch = 0; ch < 2; ++ch)
         {
-            const int   x  = 79 + ch * 5;
-            const float pk = m.out_peak[ch];
-            int         n  = 0;
-            if(clip)
-                n = 22;
-            else if(pk > 0.0f)
-            {
-                const float db = 20.0f * std::log10(pk);
-                n              = db <= -36.0f ? 0 : static_cast<int>(std::lround((db + 36.0f) / 36.0f * 21.0f));
-                n              = n > 21 ? 21 : n;
-            }
-            if(n > 0)
-                c.Rect(x, 32 - n, x + 3, 31, true);
+            MeterColumn(c, 79 + ch * 3, m.trim_peak[ch], in_clip);
+            MeterColumn(c, 86 + ch * 3, m.out_peak[ch], out_clip);
         }
-        c.HLine(78, 88, 9, 2);
+        c.HLine(78, 90, 9, 2);
         DrawStatusBox(c, 92, 8, false);
+    }
+
+    // A 2 px level column at x, bottom at row 31.
+    static void MeterColumn(Canvas& c, int x, float pk, bool clip)
+    {
+        int n = 0;
+        if(clip)
+            n = 22;
+        else if(pk > 0.0f)
+        {
+            const float db = 20.0f * std::log10(pk);
+            n              = db <= -36.0f ? 0 : static_cast<int>(std::lround((db + 36.0f) / 36.0f * 21.0f));
+            n              = n > 21 ? 21 : n;
+        }
+        if(n > 0)
+            c.Rect(x, 32 - n, x + 1, 31, true);
     }
 
     void DrawHomeBig(Canvas& c) const
@@ -589,8 +602,10 @@ class Ui
     int               confirm_                = 0;
     char              notice_[24]             = {};
     uint32_t          notice_until_           = 0;
-    uint32_t          last_clips_             = 0;
-    uint32_t          clip_until_             = 0;
+    uint32_t          last_in_clips_          = 0;
+    uint32_t          last_out_clips_         = 0;
+    uint32_t          in_clip_until_          = 0;
+    uint32_t          out_clip_until_         = 0;
 };
 
 } // namespace pollen::ui

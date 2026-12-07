@@ -119,15 +119,15 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 
 ## M3: Mastering on the module (M) → **v0.1**
 
-**Status:** started; the engine runs in the callback ([notes/M3.md](notes/M3.md)).
+**Status:** started. On the module: the engine runs in the callback and every block is audible; K1 IN TRIM, wide knob ranges and HOME's input meters are built but not yet checked there ([notes/M3.md](notes/M3.md)).
 
 **Goal:** the mastering chain running on Kali with enough UI to use it.
 
 **Deliverables:**
 
 - The engine in the audio callback.
-- Knob mapping for K6 COMP, K7 SAT, K8 LIMIT, mini L TILT, mini R OUTPUT, with CV BASE.
-- Pages: HOME (meters, loaded preset), EQ (the plot page: response, band handles and the compressor's crossover splits; the spectrum and target join in M4), COMP (BAND LO/MD/HI/ALL; per band CHARACTER, THRESHOLD, RATIO, KNEE, ATTACK, RELEASE, MAKEUP, SOLO, MUTE), SAT, LIMIT, PRESETS (load), SYSTEM (with BYPASS).
+- Knob mapping for K1 IN TRIM, K6 COMP, K7 SAT, K8 LIMIT, mini L TILT, mini R OUTPUT, with CV BASE. Knob ranges reach extremes (SCOPE.md, Panel mapping).
+- Pages: HOME (input and output meters, gain reduction, loaded preset), EQ (the plot page: response, band handles and the compressor's crossover splits; the spectrum and target join in M4), COMP (BAND LO/MD/HI/ALL; per band CHARACTER, THRESHOLD, RATIO, KNEE, ATTACK, RELEASE, MAKEUP, SOLO, MUTE), SAT, LIMIT, PRESETS (load), SYSTEM (with BYPASS).
 - The 8 factory whole-mix presets (F1-F8, drafts until M9), loaded with the three-turn confirm through the Command queue.
 - Block on/off on left click.
 - Overload response steps.
@@ -202,7 +202,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 - All 10 glitch types, with DECAY, FILTER, CRUSH and MIX MODE.
 - QUANTISE, CHANCE, RANDOM / VARIATION.
 - FREEZE button and gate in MOMENT and ONE SHOT.
-- Knobs K1-K5.
+- Knobs K2-K5, and GRID wherever D7 puts it.
 - Clock R out (glitch gate); CV 5 and 6 (repeat envelope, random per glitch).
 - GLITCH page with its panel.
 - HOME glitch box and BIG view.
@@ -275,6 +275,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 | D4 | M4 | Default tilt 3 or 4.5 dB/oct; which preset curves ship | 4.5; flat, warm, bright |
 | D5 | M6 | TRANSIENTS trigger in v1.0? | Only if M6 finishes inside its size |
 | D6 | M7 | Number of user preset slots | 16 (plus 8 factory, in the firmware) |
+| D7 | M6 | Where GRID goes now that K1 is IN TRIM (2026-12-07) | A GLITCH page setting, with CV from the CV page if M7 adds CV routing to settings |
 
 ## Risks
 
@@ -283,7 +284,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 | Gate input jitter too high for 24 PPQN | Medium | Glitch timing feels loose | M0 measures; EXTI timestamps (D1); averaging in the tracker |
 | CPU over budget with everything on | Low-medium | Features cut | M3 measures early; overload steps; per-band saturation optional; fast math |
 | Screen buzz in the audio | Medium | Audible noise | M0 checks; only send changed frames; burst/DMA transport; option to slow the scope |
-| Input clips on hot Eurorack levels | Medium | Distortion before Pollen can do anything | M0 measures; IN TRIM range set from the measurement |
+| Input clips on hot Eurorack levels | Medium | Distortion before Pollen can do anything | M0 measures; HOME's IN meters show converter clips; K1 IN TRIM brings quiet sources up |
 | OPTO / FET models don't feel right | Medium | Characters sound generic | Listening sign-off in M2; models are parametric, tunable without rewrites |
 | QSPI write disturbs audio | Low | Dropout on save | Code runs from SRAM; saves are small; measured in M1 |
 | OLED burn-in on long sets | Medium over years | Ghost labels | Saver and pixel shift (M7) |

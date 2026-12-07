@@ -71,7 +71,7 @@ y:26 n/N or ▪··· NEXT PARAMETER (4x6, to x 77)           ┊  (x 80-127, y 
 |---|---|
 | Top row (6x8, y 0) | Tempo `128.0` + `BPM` (4x6), the grid `1/16`, the loaded preset (4x6, `PUNCH*`: `*` once edited since it was loaded or saved); beat pips at the right |
 | Left, rows y 8 / 14 / 20 / 26 (4x6) | Gain reduction for **LO, MD, HI** bands and the **LM** limiter: label, bar (x 10-58, 0-12 dB at 4 px/dB), dB value |
-| Middle (x 79-87) | Output level, L and R, -36..0 dBFS, with a 0 dBFS tick |
+| Middle (x 79-90) | Levels, -36..0 dBFS over 22 px, with a 0 dBFS tick: **IN** L and R (x 79-83, after IN TRIM, so K1's effect shows), then **OUT** L and R (x 86-90), 2 px each. An input clip (at the converter, before TRIM) fills the IN pair for 1 s, an output clip the OUT pair |
 | Right box (x 92-127) | **Glitch in progress**: filled, type and repeat count (`ROLL` / `x3`). **Idle**: outlined, `--`. **Bypass**: filled, `BYP` (below) |
 
 ![HOME, bypass](ux/home-bypass.png)
@@ -207,7 +207,7 @@ The order follows a set, roughly: watch, glitch, then shape the sound, then setu
 | CV | CV | Six output bars | OUT 1-6: SOURCE, POLARITY, OFFSET (18), then CLOCK L, CLOCK R |
 | KNOBS | KNB | Knob positions | CV BASE for K1-K8, KNOB POP |
 | PRESETS | PRE | Slot list | SLOT (F1-F8, U1-U16), LOAD (3 turns), SAVE (3 turns) |
-| SYSTEM | SYS | CPU now / peak | BYPASS, IN TRIM, BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), DEBUG PAGE, UPDATE (3 turns), INIT ALL (3 turns), version |
+| SYSTEM | SYS | CPU now / peak | BYPASS, IN TRIM base (K1 adds to it), BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), DEBUG PAGE, UPDATE (3 turns), INIT ALL (3 turns), version |
 
 ![SAT](ux/sat.png)
 ![LIMIT](ux/limit.png)
@@ -275,7 +275,7 @@ At power-up:
 | Bypass | HOME right box `BYP` | HOME |
 | Block off | Outlined tag, `OFF` in panel | Its page |
 | CV patched on a knob | `+CV` in the touch view | Touch view |
-| Clip (input or output) | The output meter column fills to the 0 dBFS tick and holds 1 s | HOME |
+| Clip (input or output) | That pair of HOME's meter columns (IN or OUT) fills to the 0 dBFS tick and holds 1 s | HOME |
 | CPU overload step | Notice: `CPU: TRUE PEAK OFF` | Any (notice) |
 | Saved / loaded / captured | Notice for 1.5 s | Any |
 | Loaded preset, edited since | Name on HOME's top row, `*` when edited | HOME |
