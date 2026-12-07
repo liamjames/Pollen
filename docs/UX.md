@@ -21,7 +21,7 @@ How Pollen is played and edited: the screen layouts, the controls, navigation, f
 2. **One thing big.** On every screen, one value is in the large font: the parameter being edited, the knob just turned, or the tempo and glitch on HOME. Everything else is context. The exceptions are the two plot pages, SCOPE and EQ, where the picture is the thing: what EQ does only makes sense against the spectrum it is shaping.
 3. **Two levels deep, never more.** Left encoder = where (page), right encoder = what (parameter and value). There are no submenus. Pages with many settings list them in order, and you scroll to them with the right encoder's click.
 4. **Musical units, not percentages.** Show `1/16T`, `128.0 BPM`, `-0.3 dB`, `120 HZ`, `4:1`. A percentage only where nothing else fits (DRIVE, MIX).
-5. **Destructive actions take three turns.** Load, save, capture, init and update all step `-` `>` `>>` `GO`, as in KALI SMASH. A stray nudge can't wipe a preset mid-set.
+5. **Destructive actions take three turns.** Load, save, capture and init all step `-` `>` `>>` `GO`, as in KALI SMASH. A stray nudge can't wipe a preset mid-set.
 6. **Nothing important only blinks.** Every state that matters has a steady indicator; blinking is only the beat.
 7. **The screen is never in the way of audio.** Drawing runs at low priority outside the audio interrupt (see ARCHITECTURE.md). A busy screen can't cause a dropout.
 
@@ -151,7 +151,7 @@ Each of the three bands has its own **CHARACTER, THRESHOLD, RATIO, KNEE, ATTACK,
 |---|---|---|---|
 | **Left encoder** | Change page | Switch the page's **block on/off** (GLITCH, EQ, COMP, SAT, LIMIT). On other pages: back to the first parameter | Back to **HOME** |
 | **Right encoder** | Change the value. On HOME: change view. On SCOPE: edit line | Next parameter (wraps) | Reset the parameter to its default. On SCOPE: **freeze** the plot |
-| **Both encoders** | | | 3 s: **UPDATE?** confirm screen (turn right to `GO`), never straight into the bootloader mid-set |
+| **Both encoders** | | | Nothing (no clicks or holds of either while both are down). There is no UPDATE: firmware uploads go through the Patch SM's RESET and BOOT buttons (FLASHING.md), so a performance can't fall into the bootloader |
 | **Knobs K1-K8, minis** | Set their parameter directly. **Touch view** (below) | | |
 | **FREEZE button / gate** | Glitch trigger: MOMENT (repeats while held) or ONE SHOT | | |
 | **SYNC jack** | Clock in. The button only taps tempo when no clock is patched | | |
@@ -218,7 +218,7 @@ The order follows a set, roughly: watch, glitch, then shape the sound, then setu
 | KNOBS | KNB | Knob positions | CV BASE for K1-K8, KNOB POP |
 | MIDI | MID | Last message received | CHANNEL, LEARN, CLEAR LEARN (3 turns), PROG CHANGE, CLOCK SOURCE (M7; see below) |
 | PRESETS | PRE | Slot list | SLOT (F1-F8, U1-U16), LOAD (3 turns), SAVE (3 turns) |
-| SYSTEM | SYS | CPU now / peak | BYPASS, IN TRIM base (K1 adds to it), BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), DEBUG PAGE, UPDATE (3 turns), INIT ALL (3 turns), version |
+| SYSTEM | SYS | CPU now / peak | BYPASS, IN TRIM base (K1 adds to it), BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), DEBUG PAGE, INIT ALL (3 turns), version |
 
 ![SAT](ux/sat.png)
 ![LIMIT](ux/limit.png)

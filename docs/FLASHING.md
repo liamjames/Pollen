@@ -37,9 +37,7 @@ In PowerShell, `-d ,0483:df11` (libDaisy's Makefile form, with the leading comma
 
 ## 2. Upload Pollen
 
-1. Enter the Daisy bootloader. Straight after step 1 it is already there (no app in QSPI yet). Later, either:
-   - in Pollen: SYSTEM → UPDATE, three turns to `GO` (or hold both encoders 3 s), or
-   - press RESET, then press BOOT within the bootloader's 2 s window (the Patch SM's LED pulses); it then waits indefinitely.
+1. Enter the Daisy bootloader. Straight after step 1 it is already there (no app in QSPI yet). Later: press RESET on the Patch SM, then press BOOT within the bootloader's 2 s window (its LED pulses); it then waits indefinitely. Pollen has no menu route into the bootloader, so a performance can't fall into it by accident.
 2. Upload:
 
    ```sh

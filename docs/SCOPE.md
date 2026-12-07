@@ -291,7 +291,7 @@ The 8 big knobs carry CV, so they get the performance controls. The minis have n
 | SYNC + gate | **CLOCK** in (tap tempo only with nothing patched) | |
 | Left encoder | Pages | |
 | Right encoder | Settings | |
-| Both encoders held | Update mode, as in the blank app | |
+| Both encoders held | Nothing: no UPDATE in the UI (the Patch SM's RESET + BOOT reach the bootloader), so a performance can't fall into it | |
 
 GRID (repeat length) was on K1 until IN TRIM took it; where it goes is decision D7 in [ROADMAP.md](ROADMAP.md), settled when the glitch engine is built (M6).
 

@@ -331,9 +331,6 @@ class Autosave
         return seen_ != saved_ && now_ms - changed_ >= static_cast<uint32_t>(kAutosaveMs);
     }
     void Saved() { saved_ = seen_; }
-    // Edits not yet saved (before a reset into the bootloader, say), whatever the time.
-    bool Pending(uint32_t edits) const { return edits != saved_; }
-    void SavedNow(uint32_t edits) { seen_ = saved_ = edits; }
     // At power-up: nothing to save until something is edited.
     void Reset(uint32_t edits)
     {

@@ -15,11 +15,10 @@ namespace
 {
 struct CountingHost : ui::UiHost
 {
-    int  init = 0, boot = 0, loaded = 0, saved = 0;
+    int  init = 0, loaded = 0, saved = 0;
     int  used[25] = {}; // user slots in use: origin + 1
     bool full     = false;
     void InitAll() override { ++init; }
-    void EnterBootloader() override { ++boot; }
     bool LoadPreset(int slot) override
     {
         if(full)
@@ -251,13 +250,15 @@ TEST(ui_pages_and_edits)
     go(Ev::kTurnRight, 1);
     CHECK(h.init == 1 && u.ConfirmStep() == 0);
 
-    // both encoders held: the UPDATE confirm, never straight into the bootloader
+    // no UPDATE: the bootloader is the Patch SM's buttons only, and holding both
+    // encoders does nothing (a performance can't fall into it)
     go(Ev::kHoldLeft);
     go(Ev::kBothHold);
-    CHECK(u.CurrentPage() == core::Page::kSystem && u.CurrentItem().action == ui::Action::kUpdate);
-    CHECK(h.boot == 0);
-    go(Ev::kTurnRight, 3);
-    CHECK(h.boot == 1);
+    CHECK(u.CurrentPage() == core::Page::kHome);
+    go(Ev::kTurnLeft, -1); // SYSTEM again, still on INIT ALL
+    go(Ev::kBothHold);
+    CHECK(u.CurrentPage() == core::Page::kSystem && u.CurrentItem().action == ui::Action::kInitAll);
+    CHECK(u.ConfirmStep() == 0 && h.init == 1);
 }
 
 TEST(ui_draws_every_item_and_times_out_notices)

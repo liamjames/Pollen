@@ -84,30 +84,9 @@ namespace
             origin = info.origin;
             return true;
         }
-
-        // SYSTEM -> UPDATE: say so on the screen (the bootloader can't draw, so the OLED keeps
-        // this frame), fade the audio out, save any edits the autosave hasn't, then reset
-        // into the Daisy bootloader, which waits for USB with no timeout.
-        void EnterBootloader() override;
     };
     Host   host;
     ui::Ui ui_main(store, host);
-
-    void Host::EnterBootloader()
-    {
-        ui::UpdateMode(canvas);
-        ShowFrame(canvas);
-        FadeOutAudio();
-        const uint32_t edits = store.Edits();
-        if(autosave.Pending(edits))
-        {
-            store.Snapshot(save_set);
-            if(storage.SaveSettings(save_set))
-                autosave.SavedNow(edits);
-        }
-        System::Delay(kFadeOutMs);
-        hw.EnterBootloader(); // returns only if there's no Daisy bootloader (a BOOT_NONE build)
-    }
 
     // Safe boot: the left encoder held at power-up. The encoders are only debounced in
     // the audio callback, so debounce by hand here (one sample a millisecond).

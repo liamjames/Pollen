@@ -29,7 +29,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 | ID | Found | Symptom | Cause | Fix | Status |
 |---|---|---|---|---|---|
-| F1 | 2026-12-07, M3 build | SYSTEM → UPDATE crashes the module: after GO the screen freezes and the audio stops | Probably not a crash. UPDATE resets the chip into the Daisy bootloader, which waits for USB with no timeout; it can't draw, so the OLED kept the last frame, and nothing said what was happening | M3: an UPDATE screen ("WAITING FOR USB"), the audio faded out and unsaved edits saved before the reset (`app/main.cpp`, `ui::UpdateMode`) | Built, to check on the module: the screen reads UPDATE, the Patch SM's LED pulses, `dfu-util -l` lists the bootloader, and an upload works. If the LED doesn't pulse it's a real fault: next, a `POLLEN_DIAG` build |
+| F1 | 2026-12-07, M3 build | SYSTEM → UPDATE crashes the module: after GO the screen freezes and the audio stops | Probably not a crash. UPDATE resets the chip into the Daisy bootloader, which waits for USB with no timeout; it can't draw, so the OLED kept the last frame, and nothing said what was happening M3: UPDATE removed from the UI (the user, 2026-12-07: too easy to reach by accident in a performance). The bootloader is reached with the Patch SM's RESET and BOOT buttons only (FLASHING.md); holding both encoders does nothing | Closed (removed) |
 | F2 | 2026-12-07, M3 build | The frequency spectrum (FFT) isn't working: HOME's SCOPE view shows the meters, and there is no SCOPE page | Not built yet: the analyser, the SCOPE page and HOME's SCOPE MINI view are M4 | M4, straight after M3. Meanwhile HOME's SCOPE view says so | Open (M4) |
 
 **Sizes** are relative effort: **S** about 1-3 focused days, **M** about 1-2 weeks, **L** about 2-4 weeks. They are estimates to plan with, not promises. Each milestone ends with a tagged build from CI and, from M3 on, a hardware check.
@@ -128,7 +128,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 ## M3: Mastering on the module (M) → **v0.1**
 
-**Status:** started. On the module: the engine runs in the callback and every block is audible; K1 IN TRIM, wide knob ranges, HOME's input meters and the PRESETS page (load and save) are built but not yet checked there ([notes/M3.md](notes/M3.md)).
+**Status:** started. On the module: the engine runs in the callback and every block is audible; K1 IN TRIM, wide knob ranges, HOME's input meters and the PRESETS page (load and save) passed there too ([notes/M3.md](notes/M3.md)).
 
 **Goal:** the mastering chain running on Kali with enough UI to use it.
 
@@ -234,7 +234,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 - **Remaining pages:** SCOPE settings complete, CLOCK, CV, KNOBS, PRESETS, SYSTEM.
 - **Overlays:** touch view with knob vs CV, notices, three-turn confirms everywhere they're specified.
-- **Navigation:** encoder acceleration, both-hold UPDATE confirm, KNOB POP modes.
+- **Navigation:** encoder acceleration, KNOB POP modes.
 - **Outputs and storage:** CV out sources, polarities and offsets for all six outs; the 16 user preset slots with SAVE and the edited marker; SYSTEM → BOOT (LAST / a preset / INIT).
 - **Display care:** screen saver and burn-in shift; brightness.
 - **MIDI** on the Kali's TRS MIDI jack (requested 2026-12-07):

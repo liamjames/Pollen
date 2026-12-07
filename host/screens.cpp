@@ -25,7 +25,6 @@ constexpr uint8_t kOn[3] = {236, 244, 255}, kOff[3] = {14, 16, 22}, kGap[3] = {6
 struct NullHost : ui::UiHost
 {
     void InitAll() override {}
-    void EnterBootloader() override {}
     bool LoadPreset(int) override { return true; }
     bool SavePreset(int) override { return true; }
     // U2 started from F2 GLUE; the other user slots are empty
@@ -134,14 +133,6 @@ class Rig
         ui_.Draw(s.canvas, meters_, now_);
         shots_.push_back(s);
     }
-    void UpdateShot()
-    {
-        Screen s;
-        s.name    = "update";
-        s.caption = "SYSTEM: UPDATE after GO, held while the bootloader waits for USB";
-        ui::UpdateMode(s.canvas);
-        shots_.push_back(s);
-    }
     void BootShot(const char* how, const char* caption)
     {
         Screen s;
@@ -241,7 +232,6 @@ int main(int argc, char** argv)
     r.Do(Ev::kTurnRight, -2);
     r.Item(ui::Action::kVersion);
     r.Shot("system-version", "SYSTEM: version");
-    r.UpdateShot();
 
     r.Page(core::Page::kHome);
     r.ui_.Notice("U3 SAVED", r.now_);

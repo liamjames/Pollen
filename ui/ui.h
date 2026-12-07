@@ -8,8 +8,10 @@
 //   - generic edit pages built from the parameter table (header, focus value, footer,
 //     panel); COMP's BAND (LO/MD/HI/ALL) in front of the per-band settings, with the
 //     band GR panel;
-//   - SYSTEM with the CPU panel and the UPDATE and INIT ALL three-turn confirms;
-//   - HOME (METERS and BIG views), notices, both encoders held for UPDATE;
+//   - SYSTEM with the CPU panel and the INIT ALL three-turn confirm (no UPDATE: the
+//     bootloader is reached with the Patch SM's RESET and BOOT buttons, so a performance
+//     can't fall into it);
+//   - HOME (METERS and BIG views), notices;
 //   - PRESETS (M3): SLOT browses F1-F8 and U1-U16, LOAD and SAVE (user slots only) take
 //     three turns; the host loads through the Command queue and saves to storage.
 // The page plots (EQ, SCOPE), the touch view and the rest come with their milestones
@@ -39,8 +41,7 @@ using core::ParamId;
 class UiHost
 {
   public:
-    virtual void InitAll()         = 0; // every parameter to its default (a Command)
-    virtual void EnterBootloader() = 0;
+    virtual void InitAll() = 0; // every parameter to its default (a Command)
 
     // PRESETS. Slots as kUiPreset numbers them: 1-8 F1-F8, 9-24 U1-U16.
     // Posts the preset's sound as one Command; false if a user slot is empty or the
@@ -59,7 +60,6 @@ enum class Action : uint8_t
 {
     kParam,
     kBand,
-    kUpdate,
     kInitAll,
     kVersion,
     kSlot, // PRESETS: browse F1-F8, U1-U16
@@ -173,12 +173,7 @@ class Ui
                 if(p != Page::kHome)
                     ResetItem();
                 break;
-            case Ev::kBothHold:
-                GoTo(Page::kSystem);
-                for(int i = 0; i < count_[Index(Page::kSystem)]; ++i)
-                    if(items_[Index(Page::kSystem)][i].action == Action::kUpdate)
-                        SetItem(Page::kSystem, i);
-                break;
+            case Ev::kBothHold: break; // bound to nothing (UPDATE was removed)
         }
     }
 
@@ -263,7 +258,6 @@ class Ui
             }
             if(p == Page::kSystem)
             {
-                items_[pi][n++] = {Action::kUpdate, ParamId::kCount};
                 items_[pi][n++] = {Action::kInitAll, ParamId::kCount};
                 items_[pi][n++] = {Action::kVersion, ParamId::kCount};
             }
@@ -379,20 +373,14 @@ class Ui
                 Notice(msg, now);
                 break;
             }
-            case Action::kUpdate:
             case Action::kInitAll:
                 confirm_ += steps;
                 confirm_ = confirm_ < 0 ? 0 : confirm_ > 3 ? 3 : confirm_;
                 if(confirm_ == 3)
                 {
                     confirm_ = 0;
-                    if(it.action == Action::kInitAll)
-                    {
-                        host_.InitAll();
-                        Notice("ALL AT DEFAULTS", now);
-                    }
-                    else
-                        host_.EnterBootloader();
+                    host_.InitAll();
+                    Notice("ALL AT DEFAULTS", now);
                 }
                 break;
             case Action::kVersion: break;
@@ -434,7 +422,6 @@ class Ui
         switch(it.action)
         {
             case Action::kBand: Join(out, cap, "BAND", BandName(band_), ""); return;
-            case Action::kUpdate: Join(out, cap, "UPDATE", "", ""); return;
             case Action::kInitAll: Join(out, cap, "INIT ALL", "", ""); return;
             case Action::kVersion: Join(out, cap, "VERSION", "", ""); return;
             case Action::kSlot: Join(out, cap, "SLOT", core::names::kPresetSlot[slot_], ""); return;
@@ -480,7 +467,6 @@ class Ui
                     Join(name, sizeof(name), core::Def(it.id).name, "", "");
                 break;
             case Action::kBand: Join(name, sizeof(name), "BAND", "", ""); break;
-            case Action::kUpdate: Join(name, sizeof(name), "UPDATE", "", ""); break;
             case Action::kInitAll: Join(name, sizeof(name), "INIT ALL", "", ""); break;
             case Action::kVersion: Join(name, sizeof(name), "VERSION", "", ""); break;
             case Action::kSlot: Join(name, sizeof(name), "SLOT", "", ""); break;
@@ -536,13 +522,11 @@ class Ui
                 c.Text(28, 19, line, kFont4x6, true, layout::kFocusRight);
                 break;
             }
-            case Action::kUpdate:
             case Action::kInitAll:
             {
                 FocusValue(c, ConfirmText(confirm_), "");
-                const char* what = it.action == Action::kUpdate ? "UPDATE" : "INIT ALL";
                 c.Text(28, 13, confirm_ == 2 ? "ONE MORE" : "3 TURNS:", kFont4x6, true, layout::kFocusRight);
-                c.Text(28, 19, what, kFont4x6, true, layout::kFocusRight);
+                c.Text(28, 19, "INIT ALL", kFont4x6, true, layout::kFocusRight);
                 break;
             }
         }
