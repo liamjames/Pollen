@@ -119,6 +119,8 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 
 ## M3: Mastering on the module (M) → **v0.1**
 
+**Status:** started; the engine runs in the callback ([notes/M3.md](notes/M3.md)).
+
 **Goal:** the mastering chain running on Kali with enough UI to use it.
 
 **Deliverables:**
