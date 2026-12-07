@@ -9,6 +9,7 @@
 //
 // The main loop: encoder turns and presses -> ui::InputModel -> ui::Ui; a frame at most
 // every 33 ms; brightness; autosave 3 s after the last edit.
+#include <cstring>
 #include "app/app.h"
 #include "core/boot.h"
 #include "core/settings.h"
@@ -69,19 +70,51 @@ namespace
     // Bring-up: each power-up stage shows a letter for 1.5 s. A is sent a byte at a time
     // (kali-blank's way), B as whole pages (Pollen's burst transport), the rest a byte at a
     // time so they show whatever B does. The last letter seen is where power-up stopped.
-    void Stage(const char* label, bool burst = false)
+    void Stage(const char* label, bool burst = false, const char* sub = "POLLEN DIAG", uint32_t ms = 1500)
     {
         canvas.Clear();
         canvas.Text(2, 2, label, ui::kFont11x18);
-        canvas.Text(2, 24, "POLLEN DIAG", ui::kFont4x6);
+        canvas.Text(2, 23, sub, ui::kFont6x8);
         if(burst)
             ShowFrame(canvas);
         else
             ShowFrameBytewise(canvas);
-        System::Delay(1500);
+        System::Delay(ms);
+    }
+
+    // The storage area before core::PowerUp touches it: a map of the 16 sectors
+    // ('.' blank, 'P' a Pollen record, 'X' anything else), then the erase PowerUp would
+    // do on a non-blank spare sector, step by step.
+    void ProbeStorage()
+    {
+        Stage("D0 READ", false, "READING QSPI");
+        char map[17];
+        for(int s = 0; s < 16; ++s)
+        {
+            const uint8_t* d     = flash.Read(s);
+            bool           blank = true;
+            for(int i = 0; i < QspiFlash::kSectorSize && blank; ++i)
+                blank = d[i] == 0xFF;
+            uint32_t magic;
+            std::memcpy(&magic, d, 4);
+            map[s] = blank ? '.' : magic == core::kRecordMagic ? 'P' : 'X';
+        }
+        map[16] = 0;
+        Stage("D1 MAP", false, map, 4000);
+        if(map[15] == '.')
+            return;
+        Stage("D2 ERASE", false, "SECTOR 15");
+        const bool ok = flash.Erase(15);
+        Stage(ok ? "D3 OK" : "D3 FAIL", false, "ERASE RETURNED");
+        const uint8_t* d     = flash.Read(15);
+        bool           blank = true;
+        for(int i = 0; i < QspiFlash::kSectorSize && blank; ++i)
+            blank = d[i] == 0xFF;
+        Stage(blank ? "D4 BLANK" : "D4 NOT", false, "SECTOR 15 READ");
     }
 #else
     void Stage(const char*, bool = false) {}
+    void ProbeStorage() {}
 #endif
 } // namespace
 } // namespace pollen::app
@@ -98,6 +131,7 @@ int main()
     Stage("B BURST", true);
     const bool safe = LeftHeldAtPowerUp();
     Stage("C SAFE");
+    ProbeStorage();
 
     const core::BootResult boot = core::PowerUp(storage, safe, boot_set);
     Stage("D FLASH");
