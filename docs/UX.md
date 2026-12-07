@@ -18,7 +18,7 @@ How Pollen is played and edited: the screen layouts, the controls, navigation, f
 ## Principles
 
 1. **Play from the knobs; the screen confirms.** The 8 knobs, 2 minis and 2 buttons do everything needed mid-set without looking. The screen says what just happened and what state you're in.
-2. **One thing big.** On every screen, one value is in the large font: the parameter being edited, the knob just turned, or the tempo and glitch on HOME. Everything else is context.
+2. **One thing big.** On every screen, one value is in the large font: the parameter being edited, the knob just turned, or the tempo and glitch on HOME. Everything else is context. The exceptions are the two plot pages, SCOPE and EQ, where the picture is the thing: what EQ does only makes sense against the spectrum it is shaping.
 3. **Two levels deep, never more.** Left encoder = where (page), right encoder = what (parameter and value). There are no submenus. Pages with many settings list them in order, and you scroll to them with the right encoder's click.
 4. **Musical units, not percentages.** Show `1/16T`, `128.0 BPM`, `-0.3 dB`, `120 HZ`, `4:1`. A percentage only where nothing else fits (DRIVE, MIX).
 5. **Destructive actions take three turns.** Load, save, capture, init and update all step `-` `>` `>>` `GO`, as in KALI SMASH. A stray nudge can't wipe a preset mid-set.
@@ -42,9 +42,9 @@ These came out of the mock-ups: each rule is there because breaking it produced 
 
 ## Screen anatomy
 
-### Edit pages (EQ, COMP, SAT, LIMIT, GLITCH, CLOCK, CV, KNOBS, PRESETS, SYSTEM)
+### Edit pages (COMP, SAT, LIMIT, GLITCH, CLOCK, CV, KNOBS, PRESETS, SYSTEM)
 
-![EQ page](ux/eq.png)
+![COMP page](ux/comp.png)
 
 ```
 x:0                                    77 78 80                             127
@@ -61,7 +61,7 @@ y:26 n/N or ▪··· NEXT PARAMETER (4x6, to x 77)           ┊  (x 80-127, y 
 | **Glitch marker** | A 4 x 4 square at x 105-108 while a glitch is playing, on every page |
 | **Focus value** | 11x18 at y 10, up to x 77. The unit is 6x8 at y 18, right after |
 | **Footer** | Position: dots (filled = current) for up to 5 parameters, else `2/9`; then the **next** parameter and its value in 4x6, up to x 77 |
-| **Panel** | x 80-127, y 11-31, behind a dotted divider at x 78. A live picture of the page: EQ curve, gain reduction bars, transfer curve, limiter history, repeat shape, clock pulses, CV out bars |
+| **Panel** | x 80-127, y 11-31, behind a dotted divider at x 78. A live picture of the page: gain reduction bars, transfer curve, limiter history, repeat shape, clock pulses, CV out bars |
 
 ### HOME
 
@@ -69,7 +69,7 @@ y:26 n/N or ▪··· NEXT PARAMETER (4x6, to x 77)           ┊  (x 80-127, y 
 
 | Region | Content |
 |---|---|
-| Top row (6x8, y 0) | Tempo `128.0` + `BPM` (4x6), the grid `1/16`; beat pips at the right |
+| Top row (6x8, y 0) | Tempo `128.0` + `BPM` (4x6), the grid `1/16`, the loaded preset (4x6, `PUNCH*`: `*` once edited since it was loaded or saved); beat pips at the right |
 | Left, rows y 8 / 14 / 20 / 26 (4x6) | Gain reduction for **LO, MD, HI** bands and the **LM** limiter: label, bar (x 10-58, 0-12 dB at 4 px/dB), dB value |
 | Middle (x 79-87) | Output level, L and R, -36..0 dBFS, with a 0 dBFS tick |
 | Right box (x 92-127) | **Glitch in progress**: filled, type and repeat count (`ROLL` / `x3`). **Idle**: outlined, `--`. **Bypass**: filled, `BYP` (below) |
@@ -104,6 +104,46 @@ SCOPE's settings are edited without leaving the plot:
 - The plot keeps running.
 
 ![SCOPE edit](ux/scope-edit.png)
+
+### EQ
+
+EQ is a plot page, like SCOPE: the curve is drawn over the music it shapes, against the target, with the compressor's band splits marked, so a move can be judged by eye as well as by ear.
+
+![EQ](ux/eq.png)
+![EQ, low shelf](ux/eq-low.png)
+
+| Region | Content |
+|---|---|
+| Header (6x8, y 0-8) | `EQ` tag, the parameter name, its value inverse at the right (≤ 4 characters: `1.0K`, `+5.0`, `0.7`), beat pips |
+| Plot (y 10-31, 22 px x 128 columns) | 20 Hz-20 kHz, log scale, the same columns as SCOPE |
+| Output spectrum | 25% dither area: SCOPE's live trace of the output (after its TILT), so the EQ's effect shows up in it |
+| Target | Dashed line (2 on, 2 off) that inverts what it crosses: the reference trace in SCOPE's current SLOT. None if the slot is empty |
+| EQ response | Solid line with a 1 px cleared halo, 0 dB at the middle row, ±12 dB over the plot: the sum of HPF, LOW, BELL and HIGH as set |
+| Band handles | A 3 x 3 box on the curve at each band's frequency, in a cleared 5 x 5: hollow, or **filled** for the band being edited, with a dotted line down from it |
+| Band splits | The compressor's XOVER LO and XOVER HI as dashed vertical lines, so a shelf or bell can be placed in or across a compressor band |
+
+- The value has no big font here; with the plot, the handle moving and the header value are the feedback. The touch view still shows it large if a knob is turned.
+- Before the scope exists (M4) the plot shows only the response, handles and splits.
+- With the EQ switched off the tag is outlined and the response is drawn dotted; the spectrum and target keep running.
+
+### COMP
+
+![COMP](ux/comp.png)
+![COMP character](ux/comp-char.png)
+![COMP, all bands](ux/comp-all.png)
+
+Each of the three bands has its own **CHARACTER, THRESHOLD, RATIO, KNEE, ATTACK, RELEASE and MAKEUP**. The settings mean the same on every character; the character is how the compressor senses level, moves its gain and colours the sound:
+
+| Character | Shown | In a sentence |
+|---|---|---|
+| **VCA** | `VCA` | Clean and smooth: an RMS detector, so transients pass and the gain barely ripples. Glue |
+| **FET** | `FET` | Fast and grabby: follows peaks, releases faster after a short burst than after a long one, adds odd harmonics when pushed. Punch and bite |
+| **OPTO** | `OPT` (panel), `OPTO` (value) | Slow and soft: a light cell that grabs deep peaks quickly, lets go in two stages and remembers long compression; a little tube warmth. Levelling |
+
+- **BAND** is the first parameter: `LO`, `MD`, `HI` or `ALL`. The other parameters show and edit the chosen band; the header names it (`MD THRESH`). Changing BAND keeps you on the same parameter, so comparing three thresholds is click, turn, turn.
+- **ALL** moves every band at once: a turn steps each band's value by the same number of steps, so their differences stay. The big value is the mid band's; the footer shows the other two (`LO 20MS HI 8MS`). For CHARACTER, SOLO and MUTE, ALL sets all three to the value chosen.
+- **Panel:** a gain reduction bar per band (0-12 dB, hanging from the top), the band's character under it, and a line under the band(s) being edited.
+- XOVER LO, XOVER HI, STEREO and SC HPF come after the band parameters and ignore BAND.
 
 ## Controls
 
@@ -160,18 +200,15 @@ The order follows a set, roughly: watch, glitch, then shape the sound, then setu
 | SCOPE | — | (plot) | VIEW, SLOT, CAPTURE (3 turns), SOURCE (OUT/IN), AVG TIME, TILT, RANGE, CHANNEL, NORMALISE, FALL |
 | GLITCH | GLT | Repeat shape | TYPE base, RANDOM, TRIGGER (MOMENT/ONE SHOT), MIX MODE, QUANTISE, SMOOTH, DECAY base, FILTER, FILTER AMT, CRUSH |
 | CLOCK | CLK | Tempo, jitter, pulses | PPQN, BAR LEN, CLK OUT (DIV), CLK OUT DELAY, TAP/INT BPM |
-| EQ | EQ | Response curve, current band marked | HPF, HPF SLOPE, LOW GAIN, LOW FREQ, BELL GAIN, BELL FREQ, BELL Q, HIGH GAIN, HIGH FREQ |
-| COMP | CMP | GR per band, current band outlined | BAND (LO/MD/HI), CHARACTER, THRESHOLD, RATIO, ATTACK, RELEASE, MAKEUP, SOLO; then XOVER LO, XOVER HI, STEREO, SC HPF |
+| EQ | EQ | (whole-screen plot: spectrum, target, response, handles, band splits) | HPF, HPF SLOPE, LOW GAIN, LOW FREQ, BELL GAIN, BELL FREQ, BELL Q, HIGH GAIN, HIGH FREQ |
+| COMP | CMP | GR and character per band, edited band underlined | BAND (LO/MD/HI/ALL), then for that band: CHARACTER (VCA/FET/OPTO), THRESHOLD, RATIO, KNEE, ATTACK, RELEASE, MAKEUP, SOLO, MUTE; then XOVER LO, XOVER HI, STEREO, SC HPF |
 | SAT | SAT | Transfer curve | TYPE, DRIVE base, MIX, OUTPUT |
 | LIMIT | LIM | GR history (~5 s) | CEILING, LIMIT base, LOOKAHEAD, RELEASE, TRUE PEAK |
 | CV | CV | Six output bars | OUT 1-6: SOURCE, POLARITY, OFFSET (18), then CLOCK L, CLOCK R |
 | KNOBS | KNB | Knob positions | CV BASE for K1-K8, KNOB POP |
-| PRESETS | PRE | Slot list | SLOT, LOAD (3 turns), SAVE (3 turns) |
-| SYSTEM | SYS | CPU now / peak | BYPASS, IN TRIM, BRIGHTNESS, SAVER, DEBUG PAGE, UPDATE (3 turns), INIT ALL (3 turns), version |
+| PRESETS | PRE | Slot list | SLOT (F1-F8, U1-U16), LOAD (3 turns), SAVE (3 turns) |
+| SYSTEM | SYS | CPU now / peak | BYPASS, IN TRIM, BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), DEBUG PAGE, UPDATE (3 turns), INIT ALL (3 turns), version |
 
-**COMP's band selection** is its first parameter, BAND. Changing it keeps you on the same parameter (say, THRESHOLD) for the new band, so comparing three thresholds is click, turn, turn.
-
-![COMP](ux/comp.png)
 ![SAT](ux/sat.png)
 ![LIMIT](ux/limit.png)
 ![GLITCH](ux/glitch.png)
@@ -183,12 +220,50 @@ The order follows a set, roughly: watch, glitch, then shape the sound, then setu
 Left click on GLITCH, EQ, COMP, SAT and LIMIT switches that block on or off, with a 10 ms crossfade. When a block is off:
 
 - Its tag is outlined instead of filled.
-- Its panel shows `OFF`.
+- Its panel shows `OFF` (on EQ, the response is drawn dotted instead).
 - Its values stay editable, so you can set it up before bringing it in.
 
+![SAT off](ux/sat-off.png)
 ![EQ off](ux/eq-off.png)
 
 **BYPASS** (all of Pollen) is a SYSTEM setting, as decided. It's also shown on HOME so it can't be missed.
+
+## Presets and the saved state
+
+### Presets
+
+| Kind | Slots | What they are |
+|---|---|---|
+| **Factory** | `F1`-`F8` | Whole-mix starting points, built into the firmware and read-only. Candidates (names and settings settle at the M7 listening check): **CLEAN** (a light VCA, the limiter only catching), **GLUE** (VCA 2:1, slow attack, all bands), **PUNCH** (FET, slower attack so transients come through, fast release), **WARM** (OPTO, tube colour, tape saturation), **BRIGHT** (a high shelf, FET on the high band), **LOUD** (more compression, limiter driven), **SPLIT** (OPTO low, VCA mid, FET high), **LIVE** (GLUE with auto-glitch CHANCE up) |
+| **User** | `U1`-`U16` | Your own, in QSPI (D6). A used slot is labelled by the preset it started from with a `+` (`U2 GLUE+`), or `USER` if it started from INIT; an empty one shows `-`. Typed names are not in v1.0 |
+
+**What a preset holds:** the sound. Glitch settings, EQ, every COMP band (character and all six settings, SOLO and MUTE), crossovers, STEREO, SC HPF, SAT, LIMIT, each block's on/off, and the knobs' BASE values. **Not** in a preset: SYSTEM settings, CLOCK setup, CV output routing, KNOB POP, SCOPE settings and the reference traces. Those belong to the rig, not the sound, so loading a preset never breaks a patch.
+
+**Knobs:** a knob adds to its parameter's BASE, which is what a preset stores. With every knob fully left you hear exactly what was saved; a turned knob pushes the loaded preset just as it pushed the last one. So nothing jumps or needs picking up when a preset loads.
+
+**PRESETS page:**
+
+![Load](ux/preset-load.png)
+![Save](ux/preset-save.png)
+
+- **SLOT** browses: the big value is the slot's name, the panel lists the slots around it, and nothing changes yet.
+- **LOAD** takes three turns, `-` `>` `>>` `GO`. On `GO` the whole preset goes over as one command between blocks: continuous settings glide over 10 ms, switched ones (character, saturation type) crossfade. Notice `F3 PUNCH LOADED`.
+- **SAVE** takes three turns into the selected **user** slot, overwriting it; the small text says where (`ONE MORE TURN: U3`). With a factory slot selected, SAVE shows `USER SLOTS ONLY` and does nothing. Notice `U3 SAVED`.
+- The loaded preset's name is on HOME's top row, with `*` once anything a preset holds has been changed since it was loaded or saved.
+
+### The saved state, and power-up
+
+Everything is saved as you go: **3 s after the last edit**, the whole state goes to the current-settings ring in QSPI (see ARCHITECTURE.md). That covers every parameter, which preset is loaded and whether it's been edited, the page you were on and the HOME view.
+
+![Boot](ux/boot.png)
+
+At power-up:
+
+1. The newest valid record in the ring is loaded while the output is held silent (BOOT = LAST, the default). The audio fades in over about 100 ms once the engine has its settings, so there's no thump or burst of default sound.
+2. The screen shows `POLLEN`, the version and what was restored (`LAST STATE`, `PUNCH*  HOME`) for about a second, then the page you left.
+3. **SYSTEM → BOOT** can instead start from a chosen preset (sound from the preset, rig settings from the last state) or from INIT.
+4. If the newest record is damaged (a cut mid-write), the one before it is used; if none is valid, defaults, with the notice `SETTINGS RESET`.
+5. **Safe boot:** hold the left encoder while powering up to start from defaults whatever BOOT says. Nothing is erased: the saved state is only overwritten by the next edit.
 
 ## Feedback and states
 
@@ -203,15 +278,15 @@ Left click on GLITCH, EQ, COMP, SAT and LIMIT switches that block on or off, wit
 | Clip (input or output) | The output meter column fills to the 0 dBFS tick and holds 1 s | HOME |
 | CPU overload step | Notice: `CPU: TRUE PEAK OFF` | Any (notice) |
 | Saved / loaded / captured | Notice for 1.5 s | Any |
+| Loaded preset, edited since | Name on HOME's top row, `*` when edited | HOME |
+| State restored at power-up | Boot screen, about 1 s | Power-up |
 
 ### Notices and confirmations
 
 ![Notice](ux/message.png)
 
-- **Notices** are a centred inverse box over the current screen for 1.5 s: `REF 2 CAPTURED`, `PRESET 3 SAVED`, `NO CLOCK`. Notices only report; they never ask a question.
+- **Notices** are a centred inverse box over the current screen for 1.5 s: `REF 2 CAPTURED`, `U3 SAVED`, `NO CLOCK`. Notices only report; they never ask a question.
 - **Confirmations** are the three-turn pattern, in the focus value. The small text says what the last turn will do.
-
-![Preset save](ux/preset-save.png)
 
 ## Live-use details
 
@@ -231,7 +306,8 @@ Left click on GLITCH, EQ, COMP, SAT and LIMIT switches that block on or off, wit
 |---|---|---|
 | Page tags (≤ 3) | 6x8, inverse | `GLT` `CLK` `EQ` `CMP` `SAT` `LIM` `CV` `KNB` `PRE` `SYS` |
 | Parameter names (≤ 10) | 6x8 | `LOW GAIN` `THRESHOLD` `LOOKAHEAD` `CV BASE K3` |
-| Values (≤ 7) | 11x18 | `+3.5` `1/16T` `-0.3` `ROLL` `GR LO` `4:1` |
+| Values (≤ 7) | 11x18 | `+3.5` `1/16T` `-0.3` `ROLL` `GR LO` `4:1` `OPTO` `PUNCH` |
+| Preset slots | 6x8 / 4x6 | `F1`-`F8` factory, `U1`-`U16` user |
 | Units | 6x8 after big values; 4x6 capitals elsewhere | `dB` `HZ` `MS` `%` `BPM` |
 | Small context | 4x6 capitals | `FREQ 120HZ` `JIT 0.3MS` `L+1.5 M-0.5 H-2.0` |
 

@@ -4,10 +4,11 @@ Eurorack firmware for the dsp.coffee Kali (Daisy Patch SM, STM32H750, 48 kHz). R
 
 ## Status
 
-- Working on M2 DSP offline, ahead of M0/M1 (no hardware in the loop yet). Progress and measured results: `docs/notes/M2.md`. Keep it updated as blocks land.
+- M2 (mastering DSP, offline) is done: listening sign-off from the user on 2026-12-07. Results: `docs/notes/M2.md`. Next: M1's host-side core (parameter table, ParamStore, Command queue, tagged settings and presets with power-cut tests, factory presets), still ahead of the hardware.
 - Done: `dsp/util` (math, fastmath, smooth, biquad designs, SVF realisation), `dsp/master/eq.h`, `crossover.h`, `comp_vca.h`, `comp_fet.h`, `comp_opto.h`, `multiband.h` (all three characters per band, crossfaded on a switch), `limiter.h`, `saturator.h` (with `dsp/util/oversampler.h` from KALI SMASH), `dsp/engine.h` (the chain, per-block and global bypass, `Latency()`).
 - Compressor rule (from the user, 2026-12-07): THRESHOLD, RATIO, KNEE, ATTACK, RELEASE and MAKEUP are user settings with the same meaning on every character; VCA / FET / OPTO differ only in modelled behaviour (detector, gain dynamics, colour), never by fixing or overriding those values.
-- M2 still to do: the listening sign-off. Renders and CPU figures are in `docs/notes/M2.md`; after the optimisation pass the emulator puts the chain at 43-56% with the settings still, 69% with every parameter moving (KALI SMASH's 1.6 cycles per instruction), inside M3's budget. Optimisations must keep renders bit-identical unless there's a reason (compare against a build of the previous commit).
+- CPU (emulator, KALI SMASH's 1.6 cycles per instruction): 43-56% with the settings still, 69% with every parameter moving, inside M3's budget. Optimisations must keep renders bit-identical unless there's a reason (compare against a build of the previous commit).
+- UX decisions from the user (2026-12-07): per-band CHARACTER / THRESHOLD / RATIO / KNEE / ATTACK / RELEASE / MAKEUP on COMP with BAND = ALL; 8 factory + 16 user presets (presets hold the sound, not SYSTEM / CLOCK / CV routing / scope); last state restored at power-up with a fade-in; EQ page shows the spectrum, target and crossover splits. See `docs/UX.md`.
 - M0: the existing hello-world pages passed on hardware (2026-12-06). The knobs need rack power; on USB power alone they read +5 V. Still to build on kali-blank: CLOCK IN and SCREEN pages, audio and CV calibration.
 - The board layer (`board/kali/kali.h`), firmware and UI come from `liamjames/kali-blank` in M1.
 

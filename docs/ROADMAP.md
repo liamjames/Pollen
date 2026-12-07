@@ -21,7 +21,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 - **The glitch half builds on a proven clock (M5)** and a chain that is already tuned. Glitches feed into it, so the chain must be stable first.
 - **UX polish (M7) comes after the DSP is real**, so pages show real behaviour, not guesses.
 
-**DSP ahead of the hardware milestones.** M2's offline DSP needs no hardware, so it is being built now, before M0 and M1, block by block. Progress and measured results: [notes/M2.md](notes/M2.md).
+**DSP ahead of the hardware milestones.** M2's offline DSP needed no hardware, so it was built before M0 and M1, block by block, and signed off by ear on 2026-12-07 ([notes/M2.md](notes/M2.md)). M1's host-side core (parameter table, storage, presets) comes next, also ahead of the hardware.
 
 **Sizes** are relative effort: **S** about 1-3 focused days, **M** about 1-2 weeks, **L** about 2-4 weeks. They are estimates to plan with, not promises. Each milestone ends with a tagged build from CI and, from M3 on, a hardware check.
 
@@ -68,7 +68,9 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 - **Core:**
   - The parameter table with a handful of real parameters.
   - ParamStore, Command queue, Meters seqlock, ScopeRing.
-  - The tagged storage format with the 6-sector settings ring, tested on the host with simulated power cuts (truncated writes).
+  - The tagged storage format with the 6-sector settings ring, tested on the host with simulated power cuts (truncated writes). The record also holds the loaded preset, its edited flag, the page and the HOME view.
+  - User preset slots in the same format (16, 2 per sector), and the factory preset table in the firmware.
+  - Boot restore: the newest valid record, else the one before, else defaults with a notice; output held silent until the engine has its settings, then faded in; safe boot (left encoder held at power-up) starts from defaults without erasing anything.
 - **UI:**
   - The canvas with clipped text and padded inverse text.
   - The widgets: header, focus value, footer, panel, notice, three-turn confirm.
@@ -83,11 +85,13 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
   - Screen PNGs as an artifact.
   - BOOT_SRAM firmware with the 450 KB size check.
   - Releases on tags.
-- **On the module:** passthrough with the HOME skeleton and SYSTEM page, settings saved and restored across power cycles.
+- **On the module:** passthrough with the HOME skeleton and SYSTEM page, settings saved and restored across power cycles, no thump at power-up.
 
 **Done when:** CI is green on all three jobs; settings survive 50 power cycles, including pulls during a save; screen renders match on host and module; the audio callback with passthrough uses under 5% CPU.
 
 ## M2: Mastering DSP, offline (L)
+
+**Status:** done; listening sign-off 2026-12-07 ([notes/M2.md](notes/M2.md)).
 
 **Goal:** the whole mastering chain, correct and measured, before it touches hardware.
 
@@ -119,7 +123,8 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 
 - The engine in the audio callback.
 - Knob mapping for K6 COMP, K7 SAT, K8 LIMIT, mini L TILT, mini R OUTPUT, with CV BASE.
-- Pages: HOME (meters), EQ, COMP, SAT, LIMIT, SYSTEM (with BYPASS).
+- Pages: HOME (meters, loaded preset), EQ (the plot page: response, band handles and the compressor's crossover splits; the spectrum and target join in M4), COMP (BAND LO/MD/HI/ALL; per band CHARACTER, THRESHOLD, RATIO, KNEE, ATTACK, RELEASE, MAKEUP, SOLO, MUTE), SAT, LIMIT, PRESETS (load), SYSTEM (with BYPASS).
+- The 8 factory whole-mix presets (F1-F8), tuned by ear on host renders first, loaded with the three-turn confirm through the Command queue.
 - Block on/off on left click.
 - Overload response steps.
 - **Measured CPU per stage** (DWT) for worst-case settings, written into SCOPE.md in place of the estimates.
@@ -147,6 +152,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 - 4 reference slots: capture from OUT or IN with three-turn confirm, NORMALISE, the band readout using live crossover frequencies, preset curves.
 - References stored in QSPI.
 - HOME's SCOPE MINI view.
+- The EQ page's output spectrum and target trace behind the EQ curve.
 - CV sources: band difference from the reference.
 
 **Done when:**
@@ -216,7 +222,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 - **Remaining pages:** SCOPE settings complete, CLOCK, CV, KNOBS, PRESETS, SYSTEM.
 - **Overlays:** touch view with knob vs CV, notices, three-turn confirms everywhere they're specified.
 - **Navigation:** encoder acceleration, both-hold UPDATE confirm, KNOB POP modes.
-- **Outputs and storage:** CV out sources, polarities and offsets for all six outs; 16 presets; autosave.
+- **Outputs and storage:** CV out sources, polarities and offsets for all six outs; the 16 user preset slots with SAVE and the edited marker; SYSTEM → BOOT (LAST / a preset / INIT).
 - **Display care:** screen saver and burn-in shift; brightness.
 - `make screens` in CI replaces the mock-ups.
 
@@ -224,7 +230,8 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 
 - Every row of UX.md's controls table checked on the module.
 - The UX checks pass: arm's-length read, 30-minute set looking only at HOME, and anything hard to find noted and fixed.
-- Presets round-trip all parameters.
+- Presets round-trip every parameter they hold, and loading one never changes SYSTEM, CLOCK, CV routing or the scope's settings.
+- Power-up comes back to the last state, page included, every time.
 
 ## M8: Hardening (M) → **v0.9 release candidate**
 
@@ -262,7 +269,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 | D3 | M3 | Per-band saturation? True peak on by default? Linear or minimum-phase oversampler? | No / on / linear |
 | D4 | M4 | Default tilt 3 or 4.5 dB/oct; which preset curves ship | 4.5; flat, warm, bright |
 | D5 | M6 | TRANSIENTS trigger in v1.0? | Only if M6 finishes inside its size |
-| D6 | M7 | Number of preset slots | 16 |
+| D6 | M7 | Number of user preset slots | 16 (plus 8 factory, in the firmware) |
 
 ## Risks
 
@@ -288,7 +295,7 @@ These were considered and left for later to keep v1.0 focused:
 - Per-band saturation (unless D3 says yes).
 - TRANSIENTS trigger (unless D5 says yes).
 - Saving glitch recordings to flash.
-- Preset names.
+- Typed preset names (a user slot is labelled by the preset it started from, `U2 GLUE+`).
 - A second reference capture source (USB).
 
 ## Versions and releases

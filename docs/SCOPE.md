@@ -26,6 +26,8 @@ Either half also works alone: glitch off is a mastering processor, and mastering
 | Compressor character | **Per band** |
 | Bypass | **A menu setting** |
 | Clock | **Patched clock on SYNC**, PPQN set in a menu |
+| Compressor settings | **THRESHOLD, RATIO, KNEE, ATTACK, RELEASE and MAKEUP per band**, the same meaning on every character (2026-12-07) |
+| Presets | **8 factory whole-mix presets and 16 user slots**; the last state is restored at power-up (2026-12-07) |
 
 ## Verdict
 
@@ -125,6 +127,8 @@ The TYPE knob scans through these and can be moved by CV. A RANDOM setting picks
 | HIGH SHELF | 2-16 kHz, ±12 dB | "Air" |
 | TILT | ±6 dB around 800 Hz | On a mini knob, for quick set-and-forget |
 
+**On screen** the EQ page is a plot: the response curve over SCOPE's live output spectrum and the current reference (the target), with a handle per band and the compressor's crossovers marked, so the move is visible against what it's shaping (UX.md, EQ).
+
 **Analog modelling here means curve shape.** A plain digital (bilinear) high shelf bends out of shape near 20 kHz at 48 kHz. The plan is to use filters designed to match the analog response up to Nyquist (Vicanek's matched second-order filters), and gentle broad shelves of the Baxandall type.
 
 ### 3-band compressor
@@ -135,12 +139,15 @@ The TYPE knob scans through these and can be moved by CV. A RANDOM setting picks
 
 | Setting | Range |
 |---|---|
-| CHARACTER | FET / OPTO / VCA |
+| CHARACTER | VCA / FET / OPTO |
 | THRESHOLD | -48 to 0 dBFS |
-| RATIO | 1:1 to 50:1 (50 reads as ∞); soft knee 6 dB (0-24 dB, not on a page) |
+| RATIO | 1:1 to 50:1 (50 reads as ∞) |
+| KNEE | 0-24 dB soft knee (default 6) |
 | ATTACK and RELEASE | 0.1-100 ms and 10 ms-3 s |
 | MAKEUP | -12 to +24 dB |
 | SOLO / MUTE | For setting up the bands |
+
+All of these are on the COMP page for each band, and a fourth BAND choice, ALL, moves the three bands together (UX.md, COMP).
 
 **Global:**
 
@@ -152,7 +159,7 @@ The TYPE knob scans through these and can be moved by CV. A RANDOM setting picks
 
 | Character | Modelled on | How it behaves | How it's modelled |
 |---|---|---|---|
-| **FET** | 1176-style feedback FET | Reacts to instantaneous peaks, so it grabs transients; release depends on the programme; added harmonics when pushed; an "ALL" ratio mode with the odd overshoot | Peak-sensing log-domain detector with exact attack and release (a feedback detector with the same curve is the same thing once its times are corrected), and a release stretched by how long it has been compressing. Asymmetric soft clip on the gain element, rising with the square root of the gain reduction; more distortion with fast release (the ripple a peak detector leaves). The 20-100 µs attacks and the "ALL" mode wait for the listening sign-off |
+| **FET** | 1176-style feedback FET | Reacts to instantaneous peaks, so it grabs transients; release depends on the programme; added harmonics when pushed | Peak-sensing log-domain detector with exact attack and release (a feedback detector with the same curve is the same thing once its times are corrected), and a release stretched by how long it has been compressing. Asymmetric soft clip on the gain element, rising with the square root of the gain reduction; more distortion with fast release (the ripple a peak detector leaves). The 1176's "all buttons" mode is left out: it would override RATIO |
 | **OPTO** | LA-2A-style vactrol (T4B cell) | Deep reduction arrives sooner than the ATTACK setting and lets go slowly at first; release in two stages (fast to about half at RELEASE, then 8-80 times slower); recovers more slowly the longer and harder it has been compressing | A light-dependent-resistor model: the gain is 20 log10(1 + c) of the cell's conductance, and the cell charges and empties in conductance, not dB, in a fast and a slow store whose rates depend on its history (after Parker & D'Angelo's vactrol model). A soft second harmonic from the tube make-up stage |
 | **VCA** | Clean bus compressor (VCA + RMS detector, THAT 2180 / 2252 style) | Smooth: transients pass before the gain moves, little ripple; exact attack, release, ratio and knee after the detector; no added colour | True-RMS level detector (10 ms, read so a steady sine reads its peak), then a feed-forward log-domain gain computer (Giannoulis, Massberg & Reiss 2012) |
 
@@ -225,6 +232,8 @@ R2 OVERLAY   L+1.5 M-0.5 H-2.0         <- header, 4x6 font (32 characters across
 
 **Level matching:** with NORMALISE on (the default), the reference is level-matched to the live signal over 100 Hz-5 kHz before comparing. The trace then shows a difference in tonal shape, not in loudness, since loudness is the limiter's job.
 
+**On the EQ page** the same live trace and the current slot's reference sit behind the EQ curve, so the EQ can be steered towards the target without switching pages.
+
 **Storage:** each trace is 128 values. All four slots fit in a few hundred bytes of the QSPI settings area, saved with the settings and kept across power cycles.
 
 **CV out option:** each band's difference from the reference as a CV (±5 V for ±10 dB), so the drift can drive something else.
@@ -246,6 +255,16 @@ R2 OVERLAY   L+1.5 M-0.5 H-2.0         <- header, 4x6 font (32 characters across
 libDaisy's SSD1306 transport sends **each byte as its own I2C transaction**, so a full frame takes over 10 ms. The spectrum changes every frame, so every frame is a full frame.
 
 The fix is a burst transport in `kali.h` that sends each 128-byte page as one I2C transaction. That's about 5 ms a frame at 1 MHz, with less bus traffic to leak into the audio as buzz. A DMA transport later would take it off the CPU altogether. The burst transport is a small change and is worth doing in M1 (see ROADMAP.md), because every screen benefits.
+
+## Presets and the saved state
+
+| | |
+|---|---|
+| **Factory presets** | 8 whole-mix starting points in the firmware, read-only (F1-F8): the mastering chain, glitch settings, block on/off and knob BASEs. Candidates CLEAN, GLUE, PUNCH, WARM, BRIGHT, LOUD, SPLIT (a different character per band), LIVE; settled by listening in M7 |
+| **User presets** | 16 slots in QSPI (U1-U16), saved and loaded from the PRESETS page with the three-turn confirm. No typed names in v1.0 |
+| **What a preset holds** | The sound only. Not SYSTEM, CLOCK setup, CV out routing or the scope's settings and references, so a preset never breaks the patch around it |
+| **Loading** | One command between blocks: values glide, switched settings crossfade. Knobs add to the preset's BASE values, so nothing jumps |
+| **Autosave and power-up** | The whole state is saved 3 s after the last edit (a 6-sector ring, safe against power cuts) and restored at power-up, then the output fades in. SYSTEM → BOOT can start from a preset or INIT instead; holding the left encoder at power-up starts from defaults |
 
 ## Panel mapping
 

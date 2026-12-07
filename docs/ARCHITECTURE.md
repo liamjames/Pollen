@@ -209,13 +209,17 @@ The last 64 KB of QSPI is sixteen 4 KB sectors:
 | Sectors | Use |
 |---|---|
 | 0-5 | **Current settings**, a ring of 6. Each save goes to the next sector with sequence number + 1. At boot the newest valid one wins, so a power cut mid-write loses at most the last change |
-| 6-13 | **Presets**: 16 slots, 2 per sector |
+| 6-13 | **User presets**: 16 slots, 2 per sector |
 | 14 | **Reference traces**: 4 x 128 bytes + names |
 | 15 | Spare |
 
 - **Format:** a header (`'POLN'`, format version, payload size, sequence, CRC-32), then **tagged** values: `(ParamId, int32)` pairs.
   - Unknown IDs are skipped, and missing ones take their defaults.
   - So adding or removing parameters never breaks old saves. That's an improvement on storing a raw struct, which forces a reset whenever its layout changes.
+- **What goes where:** the current-settings record holds every parameter flagged SAVED, plus the UI state that comes back at power-up: the loaded preset (F1-F8, U1-U16 or none), its edited flag, the page and the HOME view. A user preset holds only the parameters flagged PRESET (the sound: glitch, EQ, COMP, SAT, LIMIT, block on/off, knob BASEs) and the preset it started from, for its label. SYSTEM, CLOCK, CV routing and SCOPE settings are SAVED but not PRESET.
+- **Factory presets** (F1-F8) are `constexpr` tables in the firmware in the same tagged form, so they load through the same code and a missing parameter takes its default.
+- **Loading** a preset posts one Command; the callback applies it at a block start. Continuous values glide (their own smoothing), NEEDS_XFADE ones crossfade. The edited flag is set by any change to a PRESET parameter after a load or save.
+- **Power-up:** read the ring, take the newest record whose CRC checks, else the one before, else defaults (and post the `SETTINGS RESET` notice). SYSTEM → BOOT may load a preset over it, or INIT. The engine gets its settings (`Set`, then `Snap`) before the first block, the output is held silent until then and faded in over about 100 ms. Holding the left encoder at power-up skips the ring (defaults, nothing erased).
 - **Writing while audio runs:** under BOOT_SRAM all code runs from SRAM, so erasing and writing QSPI doesn't stall the processor. libDaisy leaves memory-mapped mode while it writes, so nothing may read QSPI-mapped memory during a write. Under BOOT_SRAM nothing does; this is enforced by a check in the storage layer.
 - **Wear:** autosave waits 3 s after the last edit, so a session of tweaking is a handful of saves, not hundreds. The flash is rated for about 100,000 erases per sector, so the 6-sector ring gives about 600,000 saves. At a heavy 100 saves a day, that is over 15 years.
 

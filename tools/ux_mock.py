@@ -170,6 +170,7 @@ def home(bypass=False, glitch=True):
     s.text(0, 0, "128.0", F6)
     s.text(31, 1, "BPM", F4)
     s.text(48, 0, "1/16", F6)
+    s.text(76, 1, "PUNCH*", F4, right=104)  # the loaded preset; * = edited since
     beat_pips(s, 2)
     # gain reduction rows: low, mid, high, limiter. 0..12 dB over 48 px, number on the right
     rows = [("LO", 4.5), ("MD", 2.0), ("HI", 6.0), ("LM", 1.5)]
@@ -263,51 +264,131 @@ def touch():
     return s
 
 
-def eq():
+def spectrum(col):
+    """Illustrative output spectrum (0..1 of the plot height, after the scope's tilt)."""
+    f = col / 127
+    return (0.42 + 0.22 * math.exp(-((f - 0.18) / 0.10) ** 2) - 0.25 * f
+            + 0.05 * math.sin(col * 0.31) + 0.03 * math.sin(col * 0.77))
+
+
+def target(col):
+    """Illustrative reference trace (a captured target)."""
+    f = col / 127
+    return 0.48 + 0.16 * math.exp(-((f - 0.2) / 0.12) ** 2) - 0.14 * f
+
+
+def col_of(hz):
+    return round(math.log(hz / 20, 1000) * 127)
+
+
+def eq_mag(f):
+    """Illustrative EQ: HPF 30 Hz, low shelf +5 dB at 120 Hz, bell -4 dB at 1 kHz, high shelf +3 dB at 10 kHz."""
+    hp = -12 * max(0.0, math.log2(30 / f)) if f < 30 else 0.0
+    ls = 5.0 / (1 + (f / 120) ** 2)
+    bell = -4.0 * math.exp(-(math.log2(f / 1000) / 0.8) ** 2)
+    hs = 3.0 / (1 + (10000 / f) ** 2)
+    return max(-12.0, hp + ls + bell + hs)
+
+
+EQ_BANDS = [("HPF", 30), ("LOW", 120), ("BELL", 1000), ("HIGH", 10000)]
+XOVERS = (150, 2500)
+
+
+def eq(sel=2, name="BELL FREQ", value="1.0K", spectrum_on=True, on=True):
+    """EQ: a plot page. The output spectrum against the target, the EQ's response on top, a handle per band
+    (the one being edited filled, with its line), the compressor's crossover splits dashed."""
     s = Screen()
-    header(s, "EQ", "LOW GAIN", beat=3)
-    focus_value(s, "+3.5", "dB")
-    footer(s, 1, 9, "FREQ 120HZ")
-    panel(s)
-    # response: low shelf +3.5 dB at 120 Hz, bell -2 dB at 2.5 kHz, high shelf +1.5 dB; +-12 dB over the panel
-    x0, x1, yc = 80, 127, 20
-
-    def mag(f):
-        ls = 3.5 / (1 + (f / 120) ** 2)
-        bell = -2.0 * math.exp(-(math.log2(f / 2500) / 0.8) ** 2)
-        hs = 1.5 / (1 + (8000 / f) ** 2)
-        return ls + bell + hs
-
-    s.hline(x0, x1, yc, step=3)
-    prev = None
-    for x in range(x0, x1 + 1):
-        f = 20 * (1000 ** ((x - x0) / (x1 - x0)))
-        y = round(yc - mag(f) / 12 * 11)
-        if prev:
-            s.line(prev[0], prev[1], x, y)
-        prev = (x, y)
-    # the band being edited
-    bx = x0 + round(math.log(120 / 20, 1000) * (x1 - x0))
-    by = round(yc - mag(120) / 12 * 11)
-    s.rect(bx - 1, by - 1, bx + 1, by + 1, fill=True)
+    if on:
+        x = s.inv_text(0, 0, "EQ", F6)
+    else:  # block off: tag outlined
+        s.rect(0, 0, 15, 9)
+        s.text(2, 1, "EQ", F6)
+        x = 16
+    s.text(x + 3, 1, name, F6, right=104)
+    vx = 104 - s.width(value) - 1
+    s.inv_text(vx - 1, 0, value, F6)
+    beat_pips(s, 3)
+    y0, y1 = 10, 31
+    hgt = y1 - y0 + 1
+    yc = (y0 + y1) // 2  # 0 dB of the EQ curve; +-12 dB over the plot
+    if spectrum_on:
+        for col in range(W):  # live output: 25% dither area, no edge (the only solid line is the EQ)
+            top = y1 - round(max(0, min(1, spectrum(col))) * (hgt - 1))
+            for y in range(top, y1 + 1):
+                if (col + 2 * y) % 4 == 0:
+                    s.set(col, y)
+        for col in range(W):  # target: dashed (2 on, 2 off), inverting what it crosses
+            if col % 4 < 2:
+                s.xor(col, y1 - round(target(col) * (hgt - 1)))
+    for xo in XOVERS:  # the compressor's band splits
+        for y in range(y0, y1 + 1, 3):
+            s.set(col_of(xo), y)
+    # the EQ response: solid, 1 px cleared halo
+    pts = [round(yc - eq_mag(20 * 1000 ** (c / 127)) / 12 * (hgt // 2 - 1)) for c in range(W)]
+    for c in range(W):
+        a, b = sorted((pts[c], pts[c - 1] if c else pts[c]))
+        for y in range(a - 1, b + 2):
+            if y0 <= y <= y1:
+                s.set(c, y, False)
+    for c in range(W):
+        a, b = sorted((pts[c], pts[c - 1] if c else pts[c]))
+        if on or c % 3 == 0:  # dotted while the EQ is off
+            s.vline(c, max(y0, a), min(y1, b))
+    # band handles: hollow 3x3 on the curve, the edited band filled with a dotted drop line
+    for i, (_, hz) in enumerate(EQ_BANDS):
+        c = col_of(hz)
+        hy = min(max(pts[c], y0 + 1), y1 - 1)
+        s.rect(c - 2, hy - 2, c + 2, hy + 2, fill=True, on=False)
+        if i == sel:
+            s.rect(c - 1, hy - 1, c + 1, hy + 1, fill=True)
+            for y in range(hy + 3, y1 + 1, 2):
+                s.set(c, y)
+        else:
+            s.rect(c - 1, hy - 1, c + 1, hy + 1)
     return s
+
+
+def comp_panel(s, sel=1, chars=("VCA", "FET", "OPT"), grs=(4, 7, 2)):
+    """Per band: GR bar hanging from the top, the band's character under it; edited band(s) underlined."""
+    for i in range(3):
+        x = 81 + i * 16
+        n = round(grs[i] / 12 * 11)
+        s.rect(x + 2, 11, x + 10, 22)
+        s.rect(x + 2, 11, x + 10, 11 + n, fill=True)
+        s.text(x, 24, chars[i], F4)
+        if sel == 3 or i == sel:
+            s.hline(x, x + 11, 31)
 
 
 def comp():
     s = Screen()
-    header(s, "CMP", "MID FET", beat=0)
+    header(s, "CMP", "MD THRESH", beat=0)
     focus_value(s, "-18", "dB")
-    footer(s, 0, 7, "RATIO 4:1")
+    footer(s, 2, 14, "RATIO 4:1")
     panel(s)
-    # three bands: gain reduction bars hanging from the top, selected band label inverted
-    for i, (lab, gr) in enumerate((("L", 4), ("M", 7), ("H", 2))):
-        x = 84 + i * 15
-        s.text(x + 1, 26, lab, F4)
-        if i == 1:
-            s.rect(x - 1, 25, x + 7, 31)
-        n = round(gr / 12 * 15)
-        s.rect(x, 11, x + 6, 11 + n, fill=True)
-        s.rect(x, 11, x + 6, 24)
+    comp_panel(s, sel=1)
+    return s
+
+
+def comp_char():
+    """CHARACTER per band: the low band switched to OPTO."""
+    s = Screen()
+    header(s, "CMP", "LO CHAR", beat=1)
+    focus_value(s, "OPTO", "")
+    footer(s, 1, 14, "THRESH -22DB")
+    panel(s)
+    comp_panel(s, sel=0, chars=("OPT", "FET", "OPT"))
+    return s
+
+
+def comp_all():
+    """BAND = ALL: a turn moves every band's value by the same step; the footer shows the other two."""
+    s = Screen()
+    header(s, "CMP", "ALL ATTACK", beat=2)
+    focus_value(s, "12", "MS")
+    s.text(0, 26, "LO 20MS HI 8MS", F4, right=77)
+    panel(s)
+    comp_panel(s, sel=3)
     return s
 
 
@@ -395,17 +476,42 @@ def cvout():
     return s
 
 
+def preset_list(s, rows, cur):
+    """Three slot lines around the selected one; > marks the selection, * the loaded preset if edited."""
+    for i, line in enumerate(rows):
+        s.text(81, 12 + i * 7, (">" if i == cur else " ") + line, F4, right=W)
+
+
+def preset_load():
+    s = Screen()
+    header(s, "PRE", "SLOT", beat=0)
+    focus_value(s, "PUNCH", "")
+    s.text(66, 13, "F3", F4, right=77)
+    footer(s, 0, 3, "LOAD -")
+    panel(s)
+    preset_list(s, ["F2 GLUE", "F3 PUNCH", "F4 WARM"], 1)
+    return s
+
+
 def preset_save():
     s = Screen()
     header(s, "PRE", "SAVE", beat=0)
     focus_value(s, ">>", "")
     s.text(28, 13, "ONE MORE", F4)
-    s.text(28, 19, "TURN: SAVE", F4)
-    footer(s, 2, 4, "SLOT 3", )
+    s.text(28, 19, "TURN: U3", F4)
+    footer(s, 2, 3, "SLOT U3")
     panel(s)
-    s.text(82, 12, " 1 SET A", F4)
-    s.text(82, 18, " 2 -", F4)
-    s.text(82, 24, ">3 SET B", F4)
+    preset_list(s, ["U2 GLUE+", "U3 -", "U4 -"], 1)
+    return s
+
+
+def boot():
+    """Power-up: the last state is restored (autosaved), the output fades in."""
+    s = Screen()
+    s.text(0, 2, "POLLEN", F11)
+    s.text(70, 4, "V0.1", F4)
+    s.text(70, 12, "LAST STATE", F4)
+    s.text(0, 24, "PUNCH*  HOME", F6)
     return s
 
 
@@ -443,14 +549,19 @@ def home_tempo():
 
 
 def eq_off():
-    """A page whose block is off (left click): tag outlined, OFF in the panel; values still editable."""
+    """EQ switched off (left click): tag outlined, response dotted; spectrum and target keep running."""
+    return eq(1, "LOW GAIN", "+5.0", on=False)
+
+
+def sat_off():
+    """A panel page whose block is off: tag outlined, OFF in the panel; values still editable."""
     s = Screen()
-    s.rect(0, 0, 15, 9)
-    s.text(2, 1, "EQ", F6)
-    s.text(19, 1, "LOW GAIN", F6, right=104)
+    s.rect(0, 0, 21, 9)
+    s.text(2, 1, "SAT", F6)
+    s.text(25, 1, "TAPE DRIVE", F6, right=104)
     beat_pips(s, 3)
-    focus_value(s, "+3.5", "dB")
-    footer(s, 1, 9, "FREQ 120HZ")
+    focus_value(s, "62", "%")
+    footer(s, 1, 4, "MIX 100%")
     panel(s)
     s.text(91, 15, "OFF", F7)
     return s
@@ -462,18 +573,24 @@ SCREENS = [
     ("scope-overlay", "SCOPE, OVERLAY: live filled, reference dotted", lambda: scope("OVERLAY")),
     ("scope-diff", "SCOPE, DIFF: live minus reference", lambda: scope("DIFF")),
     ("touch", "Knob touched: name, value, knob vs CV", touch),
-    ("eq", "EQ: focus value, footer, response curve", eq),
-    ("comp", "COMP: mid band (FET) threshold, GR per band", comp),
+    ("eq", "EQ: output spectrum vs target, EQ curve, band handles, crossover splits", eq),
+    ("eq-low", "EQ: editing the low shelf's gain", lambda: eq(1, "LOW GAIN", "+5.0")),
+    ("comp", "COMP: mid band threshold; GR and character per band", comp),
+    ("comp-char", "COMP: low band CHARACTER set to OPTO", comp_char),
+    ("comp-all", "COMP: BAND = ALL moves every band together", comp_all),
     ("sat", "SAT: drive, transfer curve", sat),
     ("limit", "LIMIT: ceiling, GR history", limit),
     ("glitch", "GLITCH: type, repeat shape", glitch),
     ("clock", "CLOCK: PPQN, measured tempo and jitter", clock),
     ("cvout", "CV OUTS: source for out 1, all six outs", cvout),
-    ("preset-save", "PRESETS: three-step save", preset_save),
+    ("preset-load", "PRESETS: factory slot F3 selected, LOAD next", preset_load),
+    ("preset-save", "PRESETS: three-step save to user slot U3", preset_save),
+    ("boot", "Power-up: last state restored", boot),
     ("message", "A notice over HOME", message),
     ("scope-edit", "SCOPE: editing a setting in the header", scope_edit),
     ("home-tempo", "HOME, BIG view: tempo, grid, glitch", home_tempo),
     ("eq-off", "EQ with the block switched off", eq_off),
+    ("sat-off", "SAT with the block switched off", sat_off),
 ]
 
 
