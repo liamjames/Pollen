@@ -1,7 +1,7 @@
 # Pollen firmware (BOOT_SRAM: stored in QSPI by the Daisy bootloader, run from SRAM).
 # Build from the top level with `make firmware`, which builds libDaisy first.
 TARGET = Pollen
-CPP_SOURCES = main.cpp audio.cpp storage_qspi.cpp display.cpp scope.cpp
+CPP_SOURCES = main.cpp audio.cpp storage_qspi.cpp display.cpp scope.cpp clock.cpp
 
 # libDaisy is a git submodule, pinned to v9.0.0
 LIBDAISY_DIR ?= ../lib/libDaisy

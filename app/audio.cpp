@@ -1,6 +1,6 @@
 // Pollen firmware: the audio callback. The mastering engine (dsp/engine.h) on the
-// store's settings and the knobs, the power-up fade-in, and the meters (peaks, gain
-// reduction, CPU from the DWT cycle counter).
+// store's settings and the knobs, the power-up fade-in, the clock (clock.cpp), and the
+// meters (peaks, gain reduction, CPU from the DWT cycle counter).
 //
 // The engine's settings are rebuilt (core::ToEngine) only when something moved: a UI
 // edit, a command (preset load, INIT ALL), or a knob by more than kKnobStep. Knobs:
@@ -80,6 +80,7 @@ namespace
     {
         const uint32_t t0 = kali::Cycles::Now();
         hw.ProcessAllControls();
+        publisher.Clock(ClockBlock(static_cast<int>(size))); // SYNC's edges first: their stamps are fresh
         const bool commanded = commands.Drain(store) > 0;
         Follow(commanded);
 
@@ -128,6 +129,7 @@ void StartAudio()
     kali::Cycles::Init();
     engine.SetClock(&kali::Cycles::Now); // the DEBUG page's per-stage figures
     cycles_block = static_cast<float>(daisy::System::GetSysClkFreq()) * block / fs;
+    ClockInit(fs, cycles_block / block);
     publisher.Init(block / fs);
     fade_len  = static_cast<uint32_t>(kFadeInMs * 0.001f * fs);
     fade_left = fade_len;

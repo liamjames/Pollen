@@ -182,8 +182,10 @@ TEST(ui_pages_and_edits)
     go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kScope);
     go(Ev::kTurnLeft, 1);
+    CHECK(u.CurrentPage() == core::Page::kClock); // M5
+    go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kEq);
-    go(Ev::kTurnLeft, -3);
+    go(Ev::kTurnLeft, -4);
     CHECK(u.CurrentPage() == core::Page::kSystem);
     go(Ev::kTurnLeft, -1);
     CHECK(u.CurrentPage() == core::Page::kPresets); // just before SYSTEM
@@ -193,7 +195,7 @@ TEST(ui_pages_and_edits)
     CHECK(u.Enabled(core::Page::kScope) && !u.Enabled(core::Page::kGlitch));
 
     // EQ: left click switches the block; right turns edit and mark the preset edited
-    go(Ev::kTurnLeft, 2);
+    go(Ev::kTurnLeft, 3);
     go(Ev::kClickLeft);
     CHECK(s.Get(ParamId::kEqOn) == 0);
     go(Ev::kClickLeft);
@@ -908,4 +910,64 @@ TEST(ui_scope_capture_takes_three_turns_and_the_eq_shows_the_target)
             changed += with.Get(x, y) != without.Get(x, y) ? 1 : 0;
     METRIC("EQ target: a flat reference changes %d pixels (dashed, 2 on 2 off: 64 expected)", changed);
     CHECK(changed == 64);
+}
+
+TEST(ui_clock_pips_tempo_and_page)
+{
+    // M5 (UX.md): beat pips on every page but SCOPE (a dash with no clock, outlined while
+    // locking, the beat filled once locked, stopped in HOLD); HOME's tempo; the CLOCK page.
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    static core::Meters m;
+    static ui::Canvas   c;
+    const uint32_t      t = 5000;
+    auto pip = [&](int b) { return c.Get(111 + b * 4 + 1, 2); }; // a pip's centre: lit only when filled
+    auto outlined = [&](int b) { return c.Get(111 + b * 4, 1) && !c.Get(111 + b * 4 + 1, 2); };
+
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kHome));
+    u.Draw(c, m, t); // NO CLOCK: the dash, the internal tempo
+    CHECK(c.Get(117, 2) && !c.Get(111, 1));
+
+    m.clock.state = static_cast<uint8_t>(core::ClockState::kLocking);
+    u.Draw(c, m, t);
+    CHECK(outlined(0) && outlined(3) && !pip(0));
+
+    m.clock.state = static_cast<uint8_t>(core::ClockState::kLocked);
+    m.clock.beat  = 6; // beat 7 of an 8-beat bar: pip 3
+    m.clock.bpm   = 128.0f;
+    u.Draw(c, m, t);
+    CHECK(pip(2) && !pip(0) && !pip(3));
+    m.clock.state = static_cast<uint8_t>(core::ClockState::kHold);
+    m.clock.beat  = 1;
+    u.Draw(c, m, t);
+    CHECK(pip(2) && !pip(1)); // HOLD: the pips stop where they were
+
+    // every page but SCOPE carries them
+    int with = 0, pages = 0;
+    for(core::Page p : {core::Page::kClock, core::Page::kEq, core::Page::kComp, core::Page::kSat, core::Page::kLimit,
+                        core::Page::kKnobs, core::Page::kPresets, core::Page::kSystem, core::Page::kScope})
+    {
+        s.Set(ParamId::kUiPage, static_cast<int32_t>(p));
+        u.Draw(c, m, t);
+        ++pages;
+        with += pip(2) ? 1 : 0;
+        if(p == core::Page::kScope)
+            CHECK(!pip(2));
+    }
+    CHECK(with == pages - 1);
+
+    // CLOCK: live (its pulses scroll), and its panel ticks one per pulse, 4 px apart
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kClock));
+    m.clock.state   = static_cast<uint8_t>(core::ClockState::kLocked);
+    m.clock.edges   = 3;
+    m.clock.edge_ok = 0b101; // the middle one a stray
+    m.clock.edge_age[0] = 0.0f;
+    m.clock.edge_age[1] = 0.5f;
+    m.clock.edge_age[2] = 1.0f;
+    u.Draw(c, m, t);
+    CHECK(c.Get(125, 28) && c.Get(121, 28));      // pulses: full ticks
+    CHECK(!c.Get(123, 28) && c.Get(123, 30));     // the stray: a short one
+    CHECK(u.FrameMs(t + 5000) == 33);
 }

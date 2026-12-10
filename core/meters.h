@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include "core/clock.h"
 #include "dsp/engine.h"
 
 namespace pollen::core
@@ -39,6 +40,7 @@ struct Meters
     uint32_t warm_blocks   = 0;    // blocks over kCpuWarm
     float    knob[kKnobs]  = {0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 1.0f}; // positions 0..1, core::kKnobSlots order (K1 K6 K7 K8,
                                                                  // mini L at its centre, mini R fully up: the BASEs)
+    ClockView clock; // the clock tracker (M5): state, tempo, beat, the last edges
 };
 
 template <typename T>
@@ -133,6 +135,8 @@ class MeterPublisher
         for(float& p : m_.stage_peak)
             p = 0.0f;
     }
+    // The clock the next Block publishes.
+    void Clock(const ClockView& v) { m_.clock = v; }
     // The knob positions the next Block publishes.
     void Knobs(const float (&pos)[Meters::kKnobs])
     {

@@ -9,6 +9,7 @@
 //
 // The main loop: encoder turns and presses -> ui::InputModel -> ui::Ui; meters and knobs
 // every 33 ms, a frame as often as the page needs (Ui::FrameMs: 33 or 100 ms); brightness; autosave 3 s after the last edit.
+#include <cmath>
 #include <cstring>
 #include "app/app.h"
 #include "core/boot.h"
@@ -346,6 +347,7 @@ int main()
     uint32_t           last_draw  = last_frame;
     core::OverloadGuard overload;
     core::Meters m;
+    uint32_t     taps_seen = 0;
     for(;;)
     {
         const uint32_t now = System::GetNow();
@@ -371,6 +373,11 @@ int main()
                 ui.Notice(step, now);
             overload_level = overload.Get();
             ui.Track(m, now); // LIMIT's history and the clip lights, every tick
+            if(m.clock.taps != taps_seen) // a tap on SYNC set the internal tempo: keep it in INT BPM
+            {
+                taps_seen = m.clock.taps;
+                store.Edit(ParamId::kIntBpm, static_cast<int32_t>(std::lround(m.clock.int_bpm * 10.0f)));
+            }
             if(now - last_draw >= ui.FrameMs(now) - 1) // paced: fewer I2C frames near the audio (F3)
             {
                 last_draw         = now;

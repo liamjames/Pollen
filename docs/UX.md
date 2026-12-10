@@ -69,7 +69,7 @@ y:26 n/N or ▪··· NEXT PARAMETER (4x6, to x 77)           ┊  (x 80-127, y 
 
 | Region | Content |
 |---|---|
-| Top row (6x8, y 0) | Tempo `128.0` + `BPM` (4x6), the grid `1/16`, the loaded preset (4x6, `PUNCH*`: `*` once edited since it was loaded or saved); beat pips at the right |
+| Top row (6x8, y 0) | Tempo `128.0` + `BPM` (4x6; with no clock, the internal tempo: INT BPM or taps), the grid `1/16` (M6), the loaded preset (4x6, `PUNCH*`: `*` once edited since it was loaded or saved); beat pips at the right |
 | Left, rows y 8 / 14 / 20 / 26 (4x6) | Gain reduction for **LO, MD, HI** bands and the **LM** limiter: label, bar (x 10-58, 0-12 dB at 4 px/dB), dB value |
 | Middle (x 79-90) | Levels, -36..0 dBFS over 22 px, with a 0 dBFS tick: **IN** L and R (x 79-83, after IN TRIM, so K1's effect shows), then **OUT** L and R (x 86-90), 2 px each. An input clip (at the converter, before TRIM) fills the IN pair for 1 s, an output clip the OUT pair |
 | Right box (x 92-127) | **Glitch in progress**: filled, type and repeat count (`ROLL` / `x3`). **Idle**: outlined, `--`. **Bypass**: filled, `BYP` (below) |
@@ -231,7 +231,7 @@ The order follows a set, roughly: watch, glitch, then shape the sound, then setu
 | HOME | — | (meters) | — (right encoder: view) |
 | SCOPE | — | (plot) | VIEW, SLOT, FROM (AVG / FLAT / WARM / BRIGHT / CLEAR), CAPTURE (3 turns), SOURCE (OUT/IN), AVG TIME, TILT, RANGE, CHANNEL, NORMALISE, FALL |
 | GLITCH | GLT | Repeat shape | TYPE base, RANDOM, TRIGGER (MOMENT/ONE SHOT), MIX MODE, QUANTISE, SMOOTH, DECAY base, FILTER, FILTER AMT, CRUSH |
-| CLOCK | CLK | Tempo, jitter, pulses | PPQN, BAR LEN, CLK OUT (DIV), CLK OUT DELAY, TAP/INT BPM |
+| CLOCK | CLK | Tempo; `JIT 0.3MS` when locked, else NO CLOCK / LOCKING / HOLD; the last 12 edges scrolling 4 px a pulse (a stray a short tick) | PPQN (1, 2, 4, 8, 24), BAR LEN (1-16), CLK OUT (OFF, BAR, 1/2 ... 1/32, PULSE), OUT DELAY (0-50 ms), INT BPM (40-300; taps set it) |
 | EQ | EQ | (whole-screen plot: spectrum, target, response, handles, band splits) | HPF, HPF SLOPE, LOW GAIN, LOW FREQ, BELL GAIN, BELL FREQ, BELL Q, HIGH GAIN, HIGH FREQ |
 | COMP | CMP | GR and character per band, edited band underlined | BAND (LO/MD/HI/ALL), then for that band: CHARACTER (VCA/FET/OPTO), THRESHOLD, RATIO, KNEE, ATTACK, RELEASE, MAKEUP, SOLO, MUTE; then XOVER LO, XOVER HI, STEREO, SC HPF |
 | SAT | SAT | Transfer curve: the TYPE's curve at the DRIVE playing now (BASE plus K7), input across, output up | TYPE, DRIVE base, MIX, OUTPUT |

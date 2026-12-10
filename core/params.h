@@ -41,6 +41,7 @@ enum class Unit : uint8_t
     kSec,
     kDbOct, // dB per octave
     kDbSec, // dB per second
+    kBpm,
 };
 enum class Page : uint8_t
 {
@@ -144,6 +145,12 @@ enum class ParamId : uint16_t
     kGate, // F3: the input gate (SYSTEM, after IN TRIM; appended: ids are storage keys)
     kDebugPage, // M3: SYSTEM -> DEBUG PAGE adds the DEBUG page to the ring
     kScopeFrom, // M4: what CAPTURE puts in the slot (the average or a preset curve, or CLEAR)
+    // CLOCK (M5)
+    kClockPpqn,
+    kBarLen,
+    kClockOut,
+    kClockDelay,
+    kIntBpm,
 
     kCount
 };
@@ -192,6 +199,8 @@ namespace names
     inline constexpr const char* kScopeSrc[]  = {"OUT", "IN"};
     inline constexpr const char* kScopeFrom[] = {"AVG", "FLAT", "WARM", "BRIGHT", "CLEAR"};
     inline constexpr const char* kScopeChan[] = {"MONO", "L", "R", "SIDE"};
+    inline constexpr const char* kPpqn[]      = {"1", "2", "4", "8", "24"}; // core::kPpqnValues
+    inline constexpr const char* kClockOut[]  = {"OFF", "BAR", "1/2", "1/4", "1/8", "1/16", "1/32", "PULSE"};
 } // namespace names
 
 // Character raw values, in the UI's order.
@@ -314,6 +323,15 @@ namespace detail
         Enum(ParamId::kDebugPage, "DEBUG PAGE", names::kOffOn, 0, Page::kSystem, 5, kSaved),
         // SCOPE: FROM, then CAPTURE (a UI action, three turns) puts it in SLOT.
         Enum(ParamId::kScopeFrom, "FROM", names::kScopeFrom, 0, Page::kScope, 2, kSaved),
+
+        // CLOCK (M5, UX.md): the rig's, saved, never in a preset. PPQN of the clock on SYNC;
+        // BAR LEN in beats (the pips, ROLL's bar, CLK OUT BAR); what Clock L carries
+        // (core::ClockDiv) and how late; the tempo with no clock (taps set it too).
+        Enum(ParamId::kClockPpqn, "PPQN", names::kPpqn, 2, Page::kClock, 0, kSaved),
+        Lin(ParamId::kBarLen, "BAR LEN", 1, 16, 4, 1.0f, Unit::kNone, Page::kClock, 1, kSaved),
+        Enum(ParamId::kClockOut, "CLK OUT", names::kClockOut, 3, Page::kClock, 2, kSaved),
+        Lin(ParamId::kClockDelay, "OUT DELAY", 0, 500, 0, 0.1f, Unit::kMs, Page::kClock, 3, kSaved),
+        Lin(ParamId::kIntBpm, "INT BPM", 400, 3000, 1200, 0.1f, Unit::kBpm, Page::kClock, 4, kSaved),
     };
 
     struct Table

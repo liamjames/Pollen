@@ -5,12 +5,14 @@
 //   storage_qspi.cpp   core::Storage's flash: 64 KB of the QSPI chip, below its last 64 KB
 //   display.cpp        canvas -> OLED, brightness
 //   scope.cpp          the spectrum scope: the analyser in the main loop
+//   clock.cpp          the clock tracker, Clock L and the gate edge stamps (callback)
 //
 // Threads: the audio callback (SAI DMA interrupt) and the main loop. The callback only
 // reads the ParamStore and drains the CommandQueue; the main loop edits the store, posts
 // commands and reads the Meters seqlock.
 #pragma once
 #include <cstdint>
+#include "core/clock.h"
 #include "core/commands.h"
 #include "core/meters.h"
 #include "core/overload.h"
@@ -73,6 +75,14 @@ float                                  ScopeCpu(); // the analyser's share of th
 // with no frame yet), and a slot's trace for the UI (RunScope sends it with the next call).
 bool ScopeCapture(int from, core::RefTrace& out);
 void SetScopeReference(int slot, bool valid, const core::RefTrace& t);
+
+// clock.cpp (M5): ClockInit before the audio starts (it also arms the gate edge stamps and
+// lowers the audio DMA's interrupt priority below them, kali::GateStamps); ClockBlock once
+// a block in the callback, after the controls are read: SYNC's edges into the tracker,
+// Clock L, and the view for the meters.
+void            ClockInit(float sample_rate, float cycles_per_sample);
+core::ClockView ClockBlock(int size);
+void            GateStampsInterrupt();
 
 // display.cpp
 void ShowFrame(const ui::Canvas& c); // skipped by the driver if nothing changed

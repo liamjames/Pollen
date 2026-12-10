@@ -68,12 +68,12 @@ IN L/R ─ IN TRIM (K1) ─ GATE
 ### Clock and grid
 
 - **Clock in on the SYNC jack.** PPQN is a menu setting: 1, 2, 4, 8 or 24.
-- **Tempo:** averaged over the last few pulses, so a jittery clock still gives a steady grid. A tempo change is followed within a beat.
-- **Clock stops:** no pulse for 2 s means the grid holds the last tempo. The SYNC button merges with the clock (they share one input), so presses while a clock is patched add stray pulses. That's why the clock is the primary source and tap tempo is only a fallback when nothing is patched.
+- **Tempo:** averaged over the last few pulses (about two beats at 24 PPQN), so a jittery clock still gives a steady grid; ramps are followed without lag. A tempo jump is followed within a beat at 24 PPQN (see Timing below).
+- **Clock stops:** no pulse for 2 s means the grid holds the last tempo. The SYNC button merges with the clock (they share one input), so presses while a clock is patched add stray pulses. That's why the clock is the primary source and tap tempo is only a fallback when nothing is patched. As built (M5): presses read as taps when they come slower than a clock could at the set PPQN (under 40 BPM), and then set INT BPM, the tempo with no clock. At PPQN 8 and 24 that is any tap tempo; at PPQN 4, taps under 160 BPM; at PPQN 2, under 80; at PPQN 1 a tap is a clock pulse (it locks, then HOLDs).
 - **Grid** for repeats and quantising: 1 bar down to 1/64, with triplet and dotted options. A **BAR LENGTH** setting (default 4 beats) gives ROLL its bar.
 - **Quantise on**: a trigger starts on the next grid line, like Ableton's Beat Repeat. **Quantise off**: it starts at once.
 
-**Timing caveat:** gates are read once per audio block, which is every 1 ms by default, so an edge can be up to 48 samples late. Because the tempo is averaged, the grid itself stays tight. At 24 PPQN and 120 BPM pulses arrive every 20.8 ms, so 1 ms of jitter is about 5%, but averaging over a beat still settles it.
+**Timing:** gates are read once per audio block (1 ms), but each edge is timestamped to the sample by an interrupt (ROADMAP D1, decided in M5), so the grid follows a steady clock to about 0.02 ms. A tempo jump is followed within a beat at 24 PPQN; at PPQN 1 and 4, where a beat has only one or four edges, it takes 5 and 1.5 beats (three strays, then a fresh lock).
 
 If that isn't tight enough, the options are:
 

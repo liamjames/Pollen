@@ -194,8 +194,21 @@ int main(int argc, char** argv)
 
     r.store_.Set(P::kUiPreset, 3); // F3 PUNCH, edited
     r.store_.Set(P::kUiEdited, 1);
+    // A clock on SYNC, as the mock-ups have it: 128 BPM, locked, beat 3 of the bar, the
+    // last 12 pulses one each 4 px on CLOCK's panel.
+    {
+        core::ClockView& k = r.meters_.clock;
+        k.state            = static_cast<uint8_t>(core::ClockState::kLocked);
+        k.bpm              = 128.0f;
+        k.beat             = 2;
+        k.jitter_ms        = 0.3f;
+        k.edges            = core::ClockView::kEdges;
+        k.edge_ok          = 0xFFF;
+        for(int i = 0; i < k.edges; ++i)
+            k.edge_age[i] = static_cast<float>(i);
+    }
     r.BootShot("LAST STATE", "Power-up: the last state restored");
-    r.Shot("home", "HOME, METERS (tempo and glitch arrive in M5/M6)");
+    r.Shot("home", "HOME, METERS (the glitch arrives in M6)");
     r.Do(Ev::kTurnRight, 1);
     r.Shot("home-big", "HOME, BIG view");
     r.Do(Ev::kTurnRight, 1);
@@ -309,6 +322,19 @@ int main(int argc, char** argv)
     r.Do(Ev::kTurnRight, 2);
     r.Shot("preset-save", "PRESETS: SAVE to U3, two turns of three");
     r.Do(Ev::kTurnRight, -2);
+
+    r.Page(core::Page::kClock);
+    r.store_.Set(P::kClockPpqn, 4); // 24
+    r.meters_.clock.beat = 0;
+    r.Shot("clock", "CLOCK: PPQN; the tempo, the jitter and the last pulses");
+    r.meters_.clock.state = static_cast<uint8_t>(core::ClockState::kHold);
+    r.meters_.clock.edges = 0;
+    r.Item(ui::Action::kParam, P::kClockOut);
+    r.Shot("clock-hold", "CLOCK in HOLD (no pulse for 2 s): the last tempo, the pips stopped; CLK OUT");
+    r.meters_.clock.state = static_cast<uint8_t>(core::ClockState::kLocked);
+    r.meters_.clock.edges = core::ClockView::kEdges;
+    r.meters_.clock.beat  = 2;
+    r.store_.Set(P::kClockPpqn, 2);
 
     r.Page(core::Page::kSystem);
     r.Item(ui::Action::kParam, P::kBrightness);
