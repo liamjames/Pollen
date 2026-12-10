@@ -579,3 +579,65 @@ TEST(limiter_lookahead_change_fades_through)
     CHECK(err == 0.0);
     CHECK(quiet / 48.0 < 25.0);
 }
+
+TEST(limiter_makeup_puts_the_ceiling_at_0_dbfs)
+{
+    // MAKEUP (what Pollen runs): the output is the plain limiter's times 1 / ceiling, so
+    // peaks land on 0 dBFS whatever the ceiling, with the same gain reduction; CEILING
+    // moves stay click-free with the makeup following them.
+    double worst_rel = 0, worst_peak = 0;
+    for(float ceil : {-12.0f, -6.0f, -0.3f, 0.0f})
+        for(TruePeak tp : {TruePeak::kOff, TruePeak::k4x})
+        {
+            LimiterSettings st;
+            st.ceiling_db = ceil;
+            st.drive_db   = 9.0f;
+            st.true_peak  = tp;
+            Limiter a, b;
+            a.Init();
+            b.Init();
+            a.Set(st);
+            a.Snap();
+            st.makeup = true;
+            b.Set(st);
+            b.Snap();
+            auto la = run::SoftTone(200, 0.6, 48000), ra = run::SoftTone(330, 0.5, 48000);
+            auto lb = la, rb = ra;
+            Run(a, la, ra, [](size_t) {});
+            Run(b, lb, rb, [](size_t) {});
+            const double inv = 1.0 / std::pow(10.0, ceil / 20.0);
+            for(size_t i = 0; i < la.size(); ++i)
+            {
+                worst_rel  = std::max(worst_rel, std::fabs(lb[i] - la[i] * inv));
+                worst_peak = std::max(worst_peak, double(std::fmax(std::fabs(lb[i]), std::fabs(rb[i]))));
+            }
+        }
+    METRIC("MAKEUP: largest difference from plain x 1/ceiling %.2g; peak %.6f (0 dBFS = 1)", worst_rel, worst_peak);
+    CHECK(worst_rel < 1e-6);
+    CHECK(worst_peak <= 1.0 && worst_peak > 0.999);
+
+    double worst = -1e9;
+    for(auto [from, to] : {std::pair{-9.0f, -3.0f}, std::pair{-3.0f, -12.0f}, std::pair{-12.0f, 0.0f}})
+    {
+        LimiterSettings s;
+        s.lookahead_ms = 5.0f;
+        s.release_ms   = 1000.0f;
+        s.auto_release = false;
+        s.makeup       = true;
+        s.ceiling_db   = from;
+        Limiter lim;
+        lim.Init();
+        lim.Set(s);
+        lim.Snap();
+        s.ceiling_db = to;
+        auto l = run::SoftTone(300, 0.5, 96000), r = l;
+        Run(lim, l, r, [&](size_t blk) {
+            if(blk == 1000)
+                lim.Set(s);
+        });
+        const double db = Db(measure::Peak(run::ClickResidual(l), 24000) / 1.0); // re the 0 dBFS output
+        worst           = std::max(worst, db);
+        METRIC("  MAKEUP, ceiling %+.0f -> %+.0f dB: residual above 6 kHz %.1f dB re 0 dBFS", from, to, db);
+    }
+    CHECK(worst <= -80.0);
+}

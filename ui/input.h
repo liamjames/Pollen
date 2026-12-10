@@ -5,7 +5,8 @@
 //   click       press and release within 0.8 s
 //   hold        still pressed at 0.8 s: fires once, and the release then does nothing
 //   both held   both pressed together: no clicks or holds of either; at 3 s, BOTH_HOLD
-//               fires once (the UPDATE confirm). Clears when both are released.
+//               fires once (bound to nothing since UPDATE was removed). Clears when
+//               both are released.
 // The main loop feeds it the buttons' states and the detents since the last call.
 #pragma once
 #include <cstdint>

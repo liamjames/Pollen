@@ -9,6 +9,8 @@
 #   make renders                 the listening corpus (tools/make_corpus.py) through every preset -> build/renders
 #   make cpu-host                time each block on this computer (a sanity check, not the module)
 #   make cpu-emu                 count instructions per block on a Cortex-M7 in Unicorn (pip install unicorn)
+#   make arm-test                the engine built as the firmware builds it, run on an emulated Cortex-M7
+#                                with its double-precision FPU (qemu-system-arm), against the host's figures
 #   make firmware                libDaisy, then build/firmware/Pollen.bin (BOOT_SRAM), with the 450 KB check
 #                                (arm-none-eabi-gcc on PATH; lib/libDaisy's submodules initialised)
 #   make flash                   build, then upload over USB to the Daisy bootloader (dfu-util)
@@ -26,7 +28,8 @@ TEST_SRC  := $(wildcard host/tests/*.cpp)
 TEST_SRC  := $(filter-out host/tests/strict_check.cpp,$(TEST_SRC))
 HEADERS   := $(wildcard dsp/*.h dsp/*/*.h core/*.h ui/*.h host/tests/*.h host/*.h)
 
-.PHONY: host-test strict arm-check render renders screens cpu-host cpu-emu firmware libdaisy flash clean
+
+.PHONY: host-test strict arm-check arm-test render renders screens cpu-host cpu-emu firmware libdaisy flash clean
 
 host-test: $(BUILD)/tests strict
 	$(BUILD)/tests
@@ -94,13 +97,39 @@ FIRMWARE_DSP_FLAGS = -fno-tree-loop-distribute-patterns
 ARM_LINK = -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -mthumb -nostartfiles \
            --specs=nano.specs --specs=nosys.specs -T host/profile/bench.ld -Wl,--gc-sections
 
+# CMSIS-DSP's real FFT, as the firmware builds it: only the 1024-point tables.
+CMSIS_DSP       := lib/libDaisy/Drivers/CMSIS-DSP
+CMSIS_FFT_SRC   := $(addprefix $(CMSIS_DSP)/Source/TransformFunctions/,arm_rfft_fast_f32.c arm_rfft_fast_init_f32.c \
+                     arm_cfft_f32.c arm_cfft_init_f32.c arm_cfft_radix8_f32.c arm_bitreversal2.c) \
+                   $(addprefix $(CMSIS_DSP)/Source/CommonTables/,arm_common_tables.c arm_const_structs.c)
+CMSIS_FFT_DEFS  := -DARM_DSP_CONFIG_TABLES -DARM_FFT_ALLOW_TABLES -DARM_TABLE_TWIDDLECOEF_F32_512 \
+                   -DARM_TABLE_BITREVIDX_FLT_512 -DARM_TABLE_TWIDDLECOEF_RFFT_F32_1024
+CMSIS_FFT_INC   := -I$(CMSIS_DSP)/Include -I$(CMSIS_DSP)/PrivateInclude -Ilib/libDaisy/Drivers/CMSIS_5/CMSIS/Core/Include
+
 cpu-emu: build/arm/bench.elf
 	python3 host/profile/cpu_emu.py build/arm/bench.elf
 
 build/arm/bench.elf: host/profile/bench.cpp host/profile/bench.ld $(HEADERS)
 	@mkdir -p build/arm
 	$(ARM_CXX) $(subst fpv5-d16,fpv5-sp-d16,$(ARM_FLAGS)) $(FIRMWARE_DSP_FLAGS) -g -ffunction-sections -fdata-sections \
-	  $(subst fpv5-d16,fpv5-sp-d16,$(ARM_LINK)) -o $@ host/profile/bench.cpp -lm
+	  $(subst fpv5-d16,fpv5-sp-d16,$(ARM_LINK)) $(CMSIS_FFT_DEFS) $(CMSIS_FFT_INC) -o $@ host/profile/bench.cpp \
+	  -x c -std=gnu11 -w $(CMSIS_FFT_SRC) -x none -lm
+
+# QEMU's mps2-an500 is a Cortex-M7 with FPv5-D16, as on the module: the filter designs run
+# in hardware double precision here, with newlib-nano's libm, as in the firmware.
+ARM_RDIMON = $(shell $(ARM_CXX) -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -mthumb -print-file-name=rdimon-crt0.o)
+
+arm-test: build/arm/engine_check.elf
+	timeout 300 qemu-system-arm -M mps2-an500 -nographic -monitor none -serial none \
+	  -semihosting-config enable=on,target=native -kernel $< | tee build/arm/engine_check.log
+	grep -q 'ARM CHECK PASSED' build/arm/engine_check.log
+
+build/arm/engine_check.elf: host/arm/engine_check.cpp host/arm/start.s host/arm/link.ld $(HEADERS)
+	@mkdir -p build/arm
+	$(ARM_CXX) $(ARM_FLAGS) $(FIRMWARE_DSP_FLAGS) -ffunction-sections -fdata-sections \
+	  -nostartfiles --specs=nano.specs --specs=rdimon.specs -T host/arm/link.ld -Wl,--gc-sections \
+	  -Wl,--no-warn-rwx-segments -u _printf_float $(CMSIS_FFT_DEFS) $(CMSIS_FFT_INC) -o $@ host/arm/start.s $(ARM_RDIMON) \
+	  host/arm/engine_check.cpp -x c -std=gnu11 -w $(CMSIS_FFT_SRC) -x none -lm
 
 clean:
 	rm -rf build
@@ -110,6 +139,7 @@ clean:
 LIBDAISY   := lib/libDaisy
 FW_BUILD   := build/firmware
 FW_LIMIT   := 460800 # 450 KB: the SRAM the Daisy bootloader leaves an app, with room to spare
+DTCM_LIMIT := 114688 # 112 KB of DTCM's 128 for .data and .bss: 16 KB stay for the stacks
 
 libdaisy:
 	$(MAKE) -C $(LIBDAISY)
@@ -120,6 +150,9 @@ firmware: libdaisy
 	@size=$$(wc -c < $(FW_BUILD)/Pollen.bin); \
 	 echo "Pollen.bin: $$size bytes of $(strip $(FW_LIMIT))"; \
 	 test $$size -le $(FW_LIMIT) || { echo "firmware over the 450 KB limit"; exit 1; }
+	@dtcm=$$(arm-none-eabi-size -A $(FW_BUILD)/Pollen.elf | awk '$$1 == ".data" || $$1 == ".bss" || $$1 == ".dtcmram_bss" { n += $$2 } END { print n }'); \
+	 echo "DTCM: $$dtcm bytes of $(strip $(DTCM_LIMIT)) (.data and .bss; the rest is the stack)"; \
+	 test $$dtcm -le $(DTCM_LIMIT) || { echo "DTCM over its limit: the stack would have under 16 KB"; exit 1; }
 
 flash: firmware
 	$(MAKE) -C app BUILD_DIR=../$(FW_BUILD) program-dfu

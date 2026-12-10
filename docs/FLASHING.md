@@ -2,7 +2,7 @@
 
 Pollen is built for the Daisy bootloader (`APP_TYPE = BOOT_SRAM`): the bootloader sits in the STM32's 128 KB internal flash, stores `Pollen.bin` in QSPI flash at `0x90040000`, and copies it into SRAM at every power-up. The stock Kali firmware instead lives in internal flash and has no Daisy bootloader. So the first time there are two steps: install the bootloader (this replaces the stock firmware), then upload Pollen. After that, updates are only the second step.
 
-Not yet tested on the module (see [notes/M1.md](notes/M1.md), On the module).
+Tested on the module from Windows (PowerShell, dfu-util 0.11) on 2026-12-07; what went wrong on the way is in [notes/M1.md](notes/M1.md), Found on the module.
 
 ## You need
 
@@ -37,9 +37,7 @@ In PowerShell, `-d ,0483:df11` (libDaisy's Makefile form, with the leading comma
 
 ## 2. Upload Pollen
 
-1. Enter the Daisy bootloader. Straight after step 1 it is already there (no app in QSPI yet). Later, either:
-   - in Pollen: SYSTEM → UPDATE, three turns to `GO` (or hold both encoders 3 s), or
-   - press RESET, then press BOOT within the bootloader's 2 s window (the Patch SM's LED pulses); it then waits indefinitely.
+1. Enter the Daisy bootloader. Straight after step 1 it is already there (no app in QSPI yet). Later: press RESET on the Patch SM, then press BOOT within the bootloader's 2 s window (its LED pulses); it then waits indefinitely. Pollen has no menu route into the bootloader, so a performance can't fall into it by accident.
 2. Upload:
 
    ```sh

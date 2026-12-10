@@ -23,6 +23,16 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 
 **DSP ahead of the hardware milestones.** M2's offline DSP needed no hardware, so it was built before M0 and M1, block by block, and signed off by ear on 2026-12-07 ([notes/M2.md](notes/M2.md)). M1's host-side core (parameter table, storage with power-cut tests, commands, factory presets) followed the same way ([notes/M1.md](notes/M1.md)); its board, firmware and on-module parts wait for the hardware.
 
+## Fix list
+
+Bugs found on the module, and features found missing that the user expected. Each is fixed in the milestone named, and checked on the module before it is closed.
+
+| ID | Found | Symptom | Cause | Fix | Status |
+|---|---|---|---|---|---|
+| F1 | 2026-12-07, M3 build | SYSTEM → UPDATE crashes the module: after GO the screen freezes and the audio stops | Probably not a crash. UPDATE resets the chip into the Daisy bootloader, which waits for USB with no timeout; it can't draw, so the OLED kept the last frame, and nothing said what was happening M3: UPDATE removed from the UI (the user, 2026-12-07: too easy to reach by accident in a performance). The bootloader is reached with the Patch SM's RESET and BOOT buttons only (FLASHING.md); holding both encoders does nothing | Closed (removed) |
+| F2 | 2026-12-07, M3 build | The frequency spectrum (FFT) isn't working: HOME's SCOPE view shows the meters, and there is no SCOPE page | Not built yet: the analyser, the SCOPE page and HOME's SCOPE MINI view are M4 | M4, straight after M3. Built (analyser, SCOPE page, SCOPE MINI, EQ's spectrum); to check on the module | Built, to check |
+| F3 | 2026-12-10, M3 build | High-pitched noise at the output with nothing patched, louder with TILT right; screen refreshes (constantly on HOME's meters) and knob turns add to it; none in BYPASS | The engine adds no noise of its own (zero in gives exactly zero out), but it is all gain on the input's noise floor, where the screen's I2C traffic is picked up: TILT right +5.6 dB at the top, K1 / K7 +24 dB each, K8 +30 dB; every block on and every knob full is +79 dB on a -80 dBFS tone. BYPASS is unity, so the same floor stays below hearing there | A gate after IN TRIM, keyed from the input (SYSTEM → GATE, default -70 dBFS): -90 dBFS noise with every knob full comes out as exactly 0. And a quieter screen: frames paced to 10 a second unless a page shows a live spectrum or something moves (the OLED driver already sent only changed pages). Module check 2026-12-10: the noise remains **only with nothing patched**: it rises as soon as a cable is pulled (an open input picks up more than -70 dBFS, and the compressor and limiter then lift it like an automatic gain), and screen animation is strong in it then. None with a cable in, none in BYPASS | **Deferred to after v0.9** (the user, 2026-12-10: not a big issue). Next ideas: detect an open input (the Kali's jacks may have a normalling or switch pin, HARDWARE.md), or a higher default GATE |
+
 **Sizes** are relative effort: **S** about 1-3 focused days, **M** about 1-2 weeks, **L** about 2-4 weeks. They are estimates to plan with, not promises. Each milestone ends with a tagged build from CI and, from M3 on, a hardware check.
 
 ## M0: Hardware gate (S)
@@ -119,13 +129,15 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 
 ## M3: Mastering on the module (M) → **v0.1**
 
+**Status:** done, released as v0.1 (2026-12-10), with the jack-level check open. On the module: the engine runs in the callback and every block is audible; K1 IN TRIM, wide knob ranges, HOME's input meters and the PRESETS page (load and save) passed there too; so did the touch view and KNOB POP. So did the EQ plot page. So did the SAT and LIMIT panels, mini R OUTPUT and the KNOBS page (CV BASE). The overload response is tested on the host; the limiter's makeup (CEILING to 0 dBFS) is built, to check there. Worst case measured on the module (2026-12-10): **65% peak** CPU, and the 2-hour run passed with no dropouts. D3 taken at the defaults (2026-12-10). CPU per stage measured on the DEBUG page (2026-12-10; SCOPE.md, CPU budget): IN 1.1%, EQ 4.7%, CMP 28.4%, SAT 17.0%, LIM 8.8% peak. **v0.1 released 2026-12-10** (the user's OK). Still open: the level at the jacks (no calibrated equipment yet, the user 2026-12-10). The output noise with nothing patched (fix list F3) is deferred to after v0.9 ([notes/M3.md](notes/M3.md)).
+
 **Goal:** the mastering chain running on Kali with enough UI to use it.
 
 **Deliverables:**
 
 - The engine in the audio callback.
-- Knob mapping for K6 COMP, K7 SAT, K8 LIMIT, mini L TILT, mini R OUTPUT, with CV BASE.
-- Pages: HOME (meters, loaded preset), EQ (the plot page: response, band handles and the compressor's crossover splits; the spectrum and target join in M4), COMP (BAND LO/MD/HI/ALL; per band CHARACTER, THRESHOLD, RATIO, KNEE, ATTACK, RELEASE, MAKEUP, SOLO, MUTE), SAT, LIMIT, PRESETS (load), SYSTEM (with BYPASS).
+- Knob mapping for K1 IN TRIM, K6 COMP, K7 SAT, K8 LIMIT, mini L TILT, mini R OUTPUT, with CV BASE. Knob ranges reach extremes (SCOPE.md, Panel mapping).
+- Pages: HOME (input and output meters, gain reduction, loaded preset), EQ (the plot page: response, band handles and the compressor's crossover splits; the spectrum and target join in M4), COMP (BAND LO/MD/HI/ALL; per band CHARACTER, THRESHOLD, RATIO, KNEE, ATTACK, RELEASE, MAKEUP, SOLO, MUTE), SAT, LIMIT, PRESETS (load, and save to U1-U16), SYSTEM (with BYPASS).
 - The 8 factory whole-mix presets (F1-F8, drafts until M9), loaded with the three-turn confirm through the Command queue.
 - Block on/off on left click.
 - Overload response steps.
@@ -135,14 +147,16 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 
 | Check | Pass |
 |---|---|
-| CPU worst case | Under 60% average, 75% peak |
-| Stability | No dropouts in a 2-hour run at worst-case settings |
-| Ceiling | Measured at the jacks matches the setting |
-| v0.1 | Released through CI |
+| CPU worst case | Under 60% average, 75% peak. **Passed** 2026-12-10: 65% peak (M/S, OPTO every band, SC HPF, TUBE full drive, 5 ms lookahead, TRUE PEAK 4x) |
+| Stability | No dropouts in a 2-hour run at worst-case settings. **Passed** 2026-12-10 |
+| Ceiling | Limited peaks measured at the jacks are at 0 dBFS's level whatever the ceiling (the makeup, 2026-12-07), and mini R lowers them. **Outstanding:** no calibrated equipment yet (the user, 2026-12-10) |
+| v0.1 | Released through CI. **Tagged 2026-12-10**, with the Ceiling check still outstanding (the user's call) |
 
-**Decision gate D3:** with the measured CPU, choose whether to build **per-band saturation**, whether **true peak** defaults on, and the oversampler phase (linear or minimum). Recorded in SCOPE.md.
+**Decision gate D3:** with the measured CPU, choose whether to build **per-band saturation**, whether **true peak** defaults on, and the oversampler phase (linear or minimum). Recorded in SCOPE.md. **Decided 2026-12-10 (the user): the defaults.** No per-band saturation (the headroom goes to the scope and the glitch engine), TRUE PEAK 4X by default, linear-phase oversampler.
 
 ## M4: Spectrum scope and references (M) → **v0.2**
+
+**Status:** built, to check on the module ([notes/M4.md](notes/M4.md)): the analyser, the SCOPE page, HOME's SCOPE MINI, the EQ plot's spectrum and target, the 4 reference slots (CAPTURE from the average or a preset curve, NORMALISE, stored in QSPI sector 14 through the journal) and the band difference as a CV source (routed to the jacks with M7's CV page). Left: the overload response's scope step, and the checks on the module.
 
 **Goal:** the scope page and reference slots, so the mastering chain has a target.
 
@@ -200,7 +214,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 - All 10 glitch types, with DECAY, FILTER, CRUSH and MIX MODE.
 - QUANTISE, CHANCE, RANDOM / VARIATION.
 - FREEZE button and gate in MOMENT and ONE SHOT.
-- Knobs K1-K5.
+- Knobs K2-K5, and GRID wherever D7 puts it.
 - Clock R out (glitch gate); CV 5 and 6 (repeat envelope, random per glitch).
 - GLITCH page with its panel.
 - HOME glitch box and BIG view.
@@ -223,9 +237,15 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 
 - **Remaining pages:** SCOPE settings complete, CLOCK, CV, KNOBS, PRESETS, SYSTEM.
 - **Overlays:** touch view with knob vs CV, notices, three-turn confirms everywhere they're specified.
-- **Navigation:** encoder acceleration, both-hold UPDATE confirm, KNOB POP modes.
+- **Navigation:** encoder acceleration, KNOB POP modes.
 - **Outputs and storage:** CV out sources, polarities and offsets for all six outs; the 16 user preset slots with SAVE and the edited marker; SYSTEM → BOOT (LAST / a preset / INIT).
 - **Display care:** screen saver and burn-in shift; brightness.
+- **MIDI** on the Kali's TRS MIDI jack (requested 2026-12-07):
+  - First, a hardware check: find the jack's pins. The stock firmware runs MIDI through libDaisy's USART1, and the only USART1 pins the Patch SM brings out are A8 / A9 (PB14 TX / PB15 RX, also the USB HS data pins, not the micro-USB used for uploads), so that is the likely route. A test build that shows received bytes on the screen settles it.
+  - **MIDI control of every parameter:** CC in on a chosen channel, to any parameter in the table (a default map, D8), applied in the main loop like a page edit, so it is smoothed, saved and held in presets as a page edit is. Knob parameters take the CC as their BASE.
+  - **MIDI learn for every parameter:** LEARN on the MIDI page, touch a parameter (its page item or its knob), send a CC: bound. Any CC on any channel; several CCs may drive one parameter; CLEAR LEARN with the three-turn confirm. The learnt map is a setting of the rig, not of the sound: saved with the settings, not in presets.
+  - Program change loads F1-F8 / U1-U16 (on, off). MIDI clock and start / stop as a CLOCK source, through M5's tracker.
+  - A MIDI page (MID) in the ring between KNOBS and PRESETS: CHANNEL, LEARN, CLEAR LEARN, PROG CHANGE, CLOCK SOURCE.
 - `make screens` in CI replaces the mock-ups.
 
 **Done when:**
@@ -234,6 +254,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 - The UX checks pass: arm's-length read, 30-minute set looking only at HOME, and anything hard to find noted and fixed.
 - Presets round-trip every parameter they hold, and loading one never changes SYSTEM, CLOCK, CV routing or the scope's settings.
 - Power-up comes back to the last state, page included, every time.
+- MIDI: every parameter reachable by CC and by learn; a learnt map survives power cycles and preset loads; a dense CC stream (every CC on one channel, continuously) costs the audio nothing and moves no parameter with a click; CC to the engine within 2 ms.
 
 ## M8: Hardening (M) → **v0.9 release candidate**
 
@@ -269,10 +290,12 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 |---|---|---|---|
 | D1 | M0 | Block-accurate clock or EXTI timestamps? | EXTI only if 24 PPQN jitter fails the M5 targets |
 | D2 | M0 | Burst I2C or DMA for the screen? | Burst |
-| D3 | M3 | Per-band saturation? True peak on by default? Linear or minimum-phase oversampler? | No / on / linear |
+| D3 | M3 | Per-band saturation? True peak on by default? Linear or minimum-phase oversampler? | No / on / linear. **Decided 2026-12-10: no / on (4X) / linear** |
 | D4 | M4 | Default tilt 3 or 4.5 dB/oct; which preset curves ship | 4.5; flat, warm, bright |
 | D5 | M6 | TRANSIENTS trigger in v1.0? | Only if M6 finishes inside its size |
 | D6 | M7 | Number of user preset slots | 16 (plus 8 factory, in the firmware) |
+| D7 | M6 | Where GRID goes now that K1 is IN TRIM (2026-12-07) | A GLITCH page setting, with CV from the CV page if M7 adds CV routing to settings |
+| D8 | M7 | MIDI's default CC map, and whether a CC on a knob parameter sets its BASE or adds like the knob | One channel (default 1), knob parameters on CC 21-28 in panel order, the rest in page order from CC 30; a CC sets the BASE |
 
 ## Risks
 
@@ -281,7 +304,7 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 | Gate input jitter too high for 24 PPQN | Medium | Glitch timing feels loose | M0 measures; EXTI timestamps (D1); averaging in the tracker |
 | CPU over budget with everything on | Low-medium | Features cut | M3 measures early; overload steps; per-band saturation optional; fast math |
 | Screen buzz in the audio | Medium | Audible noise | M0 checks; only send changed frames; burst/DMA transport; option to slow the scope |
-| Input clips on hot Eurorack levels | Medium | Distortion before Pollen can do anything | M0 measures; IN TRIM range set from the measurement |
+| Input clips on hot Eurorack levels | Medium | Distortion before Pollen can do anything | M0 measures; HOME's IN meters show converter clips; K1 IN TRIM brings quiet sources up |
 | OPTO / FET models don't feel right | Medium | Characters sound generic | Listening sign-off in M2; models are parametric, tunable without rewrites |
 | QSPI write disturbs audio | Low | Dropout on save | Code runs from SRAM; saves are small; measured in M1 |
 | OLED burn-in on long sets | Medium over years | Ghost labels | Saver and pixel shift (M7) |
@@ -292,10 +315,9 @@ M0 Hardware gate ──> M1 Foundations ──> M2 Mastering DSP (offline) ─�
 
 These were considered and left for later to keep v1.0 focused:
 
-- MIDI (the TRS port's pins aren't confirmed).
 - Audio-rate CV outs.
 - More than 3 bands.
-- Per-band saturation (unless D3 says yes).
+- Per-band saturation (D3, 2026-12-10: no).
 - TRANSIENTS trigger (unless D5 says yes).
 - Saving glitch recordings to flash.
 - Typed preset names (a user slot is labelled by the preset it started from, `U2 GLUE+`).

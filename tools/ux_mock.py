@@ -12,6 +12,7 @@ Needs Pillow. The data on the screens is illustrative.
 import math
 import os
 import re
+import struct
 import sys
 
 from PIL import Image, ImageDraw
@@ -181,12 +182,12 @@ def home(bypass=False, glitch=True):
         s.rect(10, y + 1, 10 + n, y + 3, fill=True)
         s.set(58, y + 2)
         s.text(62, y, "%.1f" % gr, F4)
-    # output meters L and R (-36..0 dBFS over 22 px), 0 dBFS tick above
-    for c, lvl in enumerate((-6.0, -7.5)):
-        x = 79 + c * 5
+    # IN (after TRIM) and OUT meters, L and R, 2 px each (-36..0 dBFS over 22 px), 0 dBFS tick above
+    for x, pk in ((79, 0.25), (82, 0.21), (86, 0.5), (89, 0.42)):  # host/screens.cpp's figures
+        lvl = 20 * math.log10(pk)
         n = round((lvl + 36) / 36 * 21)
-        s.rect(x, 31 - n, x + 3, 31, fill=True)
-    s.hline(78, 88, 9, step=2)
+        s.rect(x, 32 - n, x + 1, 31, fill=True)
+    s.hline(78, 90, 9, step=2)
     # right box: glitch in progress, or bypass
     if bypass:
         s.rect(92, 8, 127, 31, fill=True)
@@ -201,47 +202,119 @@ def home(bypass=False, glitch=True):
     return s
 
 
-def scope(mode="OVERLAY"):
+def f32(x):
+    """x rounded to a C float: single-precision arithmetic, one operation at a time."""
+    return struct.unpack("f", struct.pack("f", x))[0]
+
+
+SC_TILT, SC_RANGE = 4.5, 36.0  # SCOPE's defaults
+SC_Y0, SC_Y1 = 7, 31  # plot rows
+
+
+def sc_hz(c):
+    return 20.0 * math.pow(1000.0, c / 127.0)
+
+
+def sc_shapes(c):
+    """Illustrative live, average and reference spectra, 0..1 of the plot height after TILT."""
+    f = c / 127
+    hump = 0.62 + 0.25 * math.exp(-math.pow((f - 0.18) / 0.10, 2)) - 0.18 * f
+    live = hump + 0.035 * math.sin(c * 0.31) + 0.02 * math.sin(c * 0.77)
+    ref = 0.60 + 0.20 * math.exp(-math.pow((f - 0.2) / 0.12, 2)) - 0.10 * f
+    return live, hump, ref
+
+
+def sc_data():
+    """The analyser's frame as host/screens.cpp makes it: untilted dB, the reference in 0.5 dB steps."""
+    live, avg, ref, octs = [], [], [], []
+    for c in range(W):
+        oct_d = math.log2(sc_hz(c) / 1000.0)
+        lv, av, rf = sc_shapes(c)
+        live.append(f32((lv - 1.0) * 36.0 - 4.5 * oct_d))
+        avg.append(f32((av - 1.0) * 36.0 - 4.5 * oct_d))
+        ref.append(lround(((rf - 1.0) * 36.0 - 4.5 * oct_d) * 2.0))
+        octs.append(f32(oct_d))
+    return live, avg, ref, octs
+
+
+def sc_row(db, y0=SC_Y0, y1=SC_Y1, rng=SC_RANGE):
+    """ui::Ui::LevelRow: 0 dB at y0, -RANGE at y1."""
+    y = y0 + lround(f32(f32(-db / rng) * (y1 - y0)))
+    return min(max(y, y0), y1)
+
+
+def sc_tilted(db, oct_f):
+    return f32(db + f32(SC_TILT * oct_f))
+
+
+def sc_trace(s, tr, octs, y0=SC_Y0, y1=SC_Y1):
+    """A solid line with a 1 px cleared halo either side, so it reads over a dither area."""
+    pts = [sc_row(sc_tilted(tr[c], octs[c]), y0, y1) for c in range(W)]
+    for c in range(W):
+        a, b = sorted((pts[c], pts[c - 1] if c else pts[c]))
+        for y in range(a - 1, b + 2):
+            if y0 <= y <= y1:
+                s.set(c, y, False)
+    for c in range(W):
+        a, b = sorted((pts[c], pts[c - 1] if c else pts[c]))
+        s.vline(c, a, b)
+
+
+def sc_band_diffs(live, ref):
+    """Live minus the reference over each compressor band's columns (XOVER LO and HI at their defaults)."""
+    xo = (f32(log_param(86)), f32(log_param(192)))
+    sums, ns = [0.0, 0.0, 0.0], [0, 0, 0]
+    for c in range(W):
+        hz = sc_hz(c)
+        b = 0 if hz < xo[0] else 1 if hz < xo[1] else 2
+        sums[b] = f32(sums[b] + f32(live[c] - 0.5 * ref[c]))
+        ns[b] += 1
+    out = []
+    for tag, sm, n in zip("LMH", sums, ns):
+        v = lround(f32(f32(sm / n) * 10.0))
+        out.append("%s%s%d.%d" % (tag, "-" if v < 0 else "+", abs(v) // 10, abs(v) % 10))
+    return " ".join(out)
+
+
+def scope(mode="OVERLAY", head=True):
+    """SCOPE as built in M4: R2 holds a reference; TILT 4.5 dB/oct, RANGE 36 dB; the crossovers tick the top."""
     s = Screen()
-    head = "R2 " + ("OVR" if mode == "OVERLAY" else mode[:4]) + "  L+1.5 M-0.5 H-2.0"
-    s.text(0, 0, head, F4)
-    y0, y1 = 7, 31  # plot rows
-    hgt = y1 - y0 + 1
+    live, avg, ref, octs = sc_data()
+    if mode == "DIFF":  # live minus reference about a dotted centre line, +-RANGE/4
+        mid, half = (SC_Y0 + SC_Y1) // 2, (SC_Y1 - SC_Y0) // 2
+        s.hline(0, W - 1, mid, step=2)
+        for c in range(W):
+            d = f32(f32(live[c] - 0.5 * ref[c]) / f32(SC_RANGE * 0.25))
+            n = lround(f32(min(max(d, -1.0), 1.0) * half))
+            s.vline(c, mid - n if n > 0 else mid, mid if n > 0 else mid - n)
+    else:  # the reference a 50% dither area, the trace over it
+        for c in range(W):
+            for y in range(sc_row(sc_tilted(0.5 * ref[c], octs[c])), SC_Y1 + 1):
+                if (c + y) % 2 == 0:
+                    s.set(c, y)
+        sc_trace(s, avg if mode == "AVG" else live, octs)
+    for xo in (log_param(86), log_param(192)):
+        c = lround(math.log10(xo / 20) / 3 * 127)
+        s.vline(c, SC_Y0, SC_Y0 + 1)
+    if head:
+        view = {"OVERLAY": "OVR", "DIFF": "DIFF", "AVG": "AVG"}[mode]
+        s.text(0, 0, "R2 " + view + "  " + sc_band_diffs(live, ref), F4)
+    return s
 
-    def live(col):
-        f = col / 127
-        return (0.62 + 0.25 * math.exp(-((f - 0.18) / 0.10) ** 2) - 0.18 * f
-                + 0.035 * math.sin(col * 0.31) + 0.02 * math.sin(col * 0.77))
 
-    def ref(col):
-        f = col / 127
-        return 0.60 + 0.20 * math.exp(-((f - 0.2) / 0.12) ** 2) - 0.10 * f
-
-    if mode == "OVERLAY":
-        tops = [y1 - round(max(0, min(1, live(c))) * (hgt - 1)) for c in range(W)]
-        for col in range(W):  # reference: 50% dither area
-            rtop = y1 - round(ref(col) * (hgt - 1))
-            for y in range(rtop, y1 + 1):
-                if (col + y) % 2 == 0:
-                    s.set(col, y)
-        for col in range(W):  # live: solid line, cleared 1 px either side so it reads over the dither
-            a, b = sorted((tops[col], tops[col - 1] if col else tops[col]))
-            for y in range(a - 1, b + 2):
-                if y0 <= y <= y1:
-                    s.set(col, y, False)
-        for col in range(W):
-            a, b = sorted((tops[col], tops[col - 1] if col else tops[col]))
-            s.vline(col, a, b)
-    else:  # DIFF: live minus reference around the centre line, +-6 dB over the plot
-        mid = (y0 + y1) // 2
-        s.hline(0, W - 1, mid, step=4)
-        for col in range(W):
-            d = (live(col) - ref(col)) * 24  # pretend dB
-            n = round(max(-6, min(6, d)) / 6 * (hgt // 2))
-            s.vline(col, min(mid, mid - n), max(mid, mid - n))
-        # crossover marks: the compressor's band edges
-    for xo in (38, 86):
-        s.vline(xo, y0, y0 + 1)
+def home_scope():
+    """HOME, SCOPE MINI as built in M4: HOME's top row, the band differences, the live trace at half height."""
+    s = Screen()
+    live, avg, ref, octs = sc_data()
+    s.text(0, 0, "---.-", F6)
+    s.text(31, 1, "BPM", F4)
+    s.text(76, 1, "PUNCH*", F4, right=104)
+    s.text(0, 9, sc_band_diffs(live, ref), F4)
+    for c in range(W):
+        for y in range(sc_row(sc_tilted(live[c], octs[c]), 16, SC_Y1) + 1, SC_Y1 + 1):
+            if (c + y) % 2 == 0:
+                s.set(c, y)
+    sc_trace(s, live, octs, 16, SC_Y1)
     return s
 
 
@@ -253,14 +326,28 @@ def touch():
     s.text(80, 1, "+CV", F6)
     beat_pips(s, 1)
     s.text(0, 10, "1/16T", F11)
-    s.text(64, 13, "KNOB 55%", F4)
-    s.text(64, 20, "NOW  42%", F4)
+    s.text(82, 13, "KNOB 55%", F4)
+    s.text(82, 20, "NOW  42%", F4)
     # knob travel: filled to the knob; the notch is where CV has taken it right now
     s.rect(0, 28, 127, 31)
     s.rect(1, 29, 70, 30, fill=True)
     s.vline(53, 26, 31)
     s.set(53, 29, False)
     s.set(53, 30, False)
+    return s
+
+
+def touch_knob():
+    """M3's touch view: no CV detection yet, so no +CV, NOW or notch. K7 at 55%: 26.4 dB of drive."""
+    s = Screen()
+    x = s.inv_text(0, 0, "K7", F6)
+    s.text(x + 3, 1, "SAT DRIVE", F6)
+    for xx in range(116, 121):  # no clock: the dash
+        s.set(xx, 2)
+    focus_value(s, "26.4", "dB")
+    s.text(82, 13, "KNOB 55%", F4)
+    s.rect(0, 28, 127, 31)
+    s.rect(1, 29, 70, 30, fill=True)
     return s
 
 
@@ -340,6 +427,94 @@ def eq(sel=2, name="BELL FREQ", value="1.0K", spectrum_on=True, on=True):
         hy = min(max(pts[c], y0 + 1), y1 - 1)
         s.rect(c - 2, hy - 2, c + 2, hy + 2, fill=True, on=False)
         if i == sel:
+            s.rect(c - 1, hy - 1, c + 1, hy + 1, fill=True)
+            for y in range(hy + 3, y1 + 1, 2):
+                s.set(c, y)
+        else:
+            s.rect(c - 1, hy - 1, c + 1, hy + 1)
+    return s
+
+
+def lround(x):
+    """C's lround: halves away from zero (Python's round() goes to even)."""
+    return int(math.copysign(math.floor(abs(x) + 0.5), x))
+
+
+# The EQ's analog shapes (dsp/master/eq.h, eq::analog); the firmware's designs are held to them within 0.5 dB.
+def an_peak(f, f0, db, q):
+    a = 10 ** (db / 40)
+    s = 1j * f / f0
+    return (s * s + s * (a / q) + 1) / (s * s + s / (a * q) + 1)
+
+
+def an_low_shelf(f, fc, db):
+    g = math.sqrt(10 ** (db / 20))
+    s = 1j * f / fc
+    return (s + g) / (s + 1 / g)
+
+
+def an_high_shelf(f, fc, db):
+    big = 10 ** (db / 20)
+    g = math.sqrt(big)
+    s = 1j * f / fc
+    return big * (s + 1 / g) / (s + g)
+
+
+def an_hpf2(f, fc, q):
+    s = 1j * f / fc
+    return s * s / (s * s + s / q + 1)
+
+
+def log_param(raw, a=10.0, per_decade=80.0):
+    """A Log parameter's physical value (core/params.h)."""
+    return a * 10 ** (raw / per_decade)
+
+
+def eq_plot(on=True):
+    """M3's EQ page as built (no scope yet, so no spectrum or target): HPF 30 Hz, LOW +3.5 dB at 100 Hz being
+    edited, BELL -4 dB at 1 kHz, HIGH +3 dB at 7.9 kHz; the curve from the analog shapes, as the firmware draws it."""
+    hpf, low, bell, high = log_param(38), log_param(80), log_param(160), log_param(232)
+    q = log_param(-6, 1.0, 40.0)
+    xovers = (log_param(86), log_param(192))
+    s = Screen()
+    if on:
+        x = s.inv_text(0, 0, "EQ", F6)
+    else:
+        s.rect(0, 0, 15, 9)
+        s.text(2, 1, "EQ", F6)
+        x = 16
+    s.text(x + 3, 1, "LOW GAIN", F6, right=104)
+    for xx in range(116, 121):  # no clock: the dash
+        s.set(xx, 2)
+    s.inv_text(104 - s.width("+3.5") - 2, 0, "+3.5", F6)
+    y0, y1, mid, half = 10, 31, 20, 10
+
+    def col(hz):
+        return lround(math.log10(hz / 20) / 3 * 127)
+
+    for xo in xovers:
+        s.vline(col(xo), y0, y1, step=3)
+
+    def db(f):
+        h = an_low_shelf(f, low, 3.5) * an_peak(f, bell, -4.0, q) * an_high_shelf(f, high, 3.0)
+        h *= an_hpf2(f, hpf, 0.70710678118654752)
+        return 20 * math.log10(abs(h))
+
+    pts = [mid - lround(db(20 * 1000 ** (c / 127)) / 12 * half) for c in range(W)]
+    for c in range(W):
+        a, b = sorted((pts[c], pts[c - 1] if c else pts[c]))
+        for y in range(a - 1, b + 2):
+            if y0 <= y <= y1:
+                s.set(c, y, False)
+    for c in range(W):
+        a, b = sorted((pts[c], pts[c - 1] if c else pts[c]))
+        if on or c % 3 == 0:
+            s.vline(c, max(y0, a), min(y1, b))
+    for i, hz in enumerate((hpf, low, bell, high)):
+        c = col(hz)
+        hy = min(max(pts[min(max(c, 0), W - 1)], y0 + 1), y1 - 1)
+        s.rect(c - 2, hy - 2, c + 2, hy + 2, fill=True, on=False)
+        if i == 1:
             s.rect(c - 1, hy - 1, c + 1, hy + 1, fill=True)
             for y in range(hy + 3, y1 + 1, 2):
                 s.set(c, y)
@@ -524,12 +699,11 @@ def message():
 
 
 def scope_edit():
-    """Turning the right encoder on SCOPE: the header becomes the edit line for 2 s; the plot stays."""
-    s = scope("OVERLAY")
-    s.rect(0, 0, 127, 6, fill=True, on=False)
+    """Turning the right encoder on SCOPE: the header becomes the edit line for 2 s; the plot runs on."""
+    s = scope("OVERLAY", head=False)
     s.text(0, 0, ">TILT", F4)
-    s.text(24, 0, "4.5 DB/OCT", F4)
-    s.text(112, 0, "4/10", F4)
+    s.text(24, 0, "4.5DB/OCT", F4)
+    s.text(128 - s.width("7/11", F4), 0, "7/11", F4)  # VIEW, SLOT, FROM, CAPTURE, SOURCE, AVG TIME, TILT ...
     s.hline(0, 127, 6)  # solid rule: "editing", vs the plain header when not
     return s
 
@@ -553,6 +727,98 @@ def eq_off():
     return eq(1, "LOW GAIN", "+5.0", on=False)
 
 
+def sat_curve(t, x, drive_db):
+    """dsp::sat::StaticCurve: type t's curve for a slow input x (TRANSFORMER's low branch, TUBE at rest)."""
+    k = 4.0
+    g = 10 ** (drive_db / 20)
+    lv = 10 ** (min(drive_db, 24.0) / 20)
+
+    def S(v):
+        return v / math.sqrt(1 + v * v)
+
+    def inv_slope(b):
+        return (1 + b * b) ** 1.5
+
+    if t == "TAPE":
+        return k / lv * S(g * x / k)
+    if t == "TRANSFORMER":
+        return k / (lv * 2.0) * (S(g * 2.0 * x / k + 0.3) - S(0.3)) * inv_slope(0.3)
+    return k / lv * (S(g * x / k + 0.15) - S(0.15)) * inv_slope(0.15)
+
+
+def c_line(s, x0, y0, x1, y1):
+    """Canvas::Line: the mock's line, rounding as C does."""
+    n = max(abs(x1 - x0), abs(y1 - y0), 1)
+    for i in range(n + 1):
+        s.set(lround(x0 + (x1 - x0) * i / n), lround(y0 + (y1 - y0) * i / n))
+
+
+def sat_panel(t="TAPE"):
+    """M3's SAT page as built: DRIVE 12 dB, the TYPE's curve in the panel (input across, output up)."""
+    s = Screen()
+    header(s, "SAT", "DRIVE")
+    for xx in range(116, 121):  # no clock: the dash
+        s.set(xx, 2)
+    focus_value(s, "12", "dB")
+    footer(s, 1, 4, "MIX 100%")
+    panel(s)
+    x0, x1, y0, y1 = 82, 126, 10, 31
+    s.hline(x0, x1, (y0 + y1) // 2, step=3)
+    s.vline((x0 + x1) // 2, y0, y1, step=3)
+    prev = None
+    for x in range(x0, x1 + 1):
+        v = (x - x0) / (x1 - x0) * 2 - 1
+        o = max(-1.0, min(1.0, sat_curve(t, v, 12.0)))
+        y = lround((y0 + y1) / 2 - o * (y1 - y0) / 2)
+        if prev:
+            c_line(s, prev[0], prev[1], x, y)
+        prev = (x, y)
+    return s
+
+
+def limit_panel():
+    """M3's LIMIT page as built: the last 5 s of gain reduction, newest at the right, 0-12 dB over 20 rows."""
+    s = Screen()
+    header(s, "LIM", "CEILING")
+    for xx in range(116, 121):
+        s.set(xx, 2)
+    focus_value(s, "-0.3", "dB")
+    footer(s, 0, 6, "LIMIT 0DB")
+    panel(s)
+    for i in range(48):
+        gr = 1.2 + 3.0 * math.sin(i * 0.55) ** 8 + (2.5 if i % 12 in (3, 4) else 0)
+        n = lround(min(12, gr) / 12 * 19)
+        s.vline(80 + i, 12, 12 + n)
+    return s
+
+
+def knobs_page():
+    """M3's KNOBS page (CV BASE) as built: K7's BASE; every knob's position in the panel, the
+    edited one's number inverted. TILT's bar runs from the centre; OUTPUT (R) is fully up."""
+    s = Screen()
+    header(s, "KNB", "K7 SAT DRIVE")
+    for xx in range(116, 121):
+        s.set(xx, 2)
+    focus_value(s, "12", "dB")
+    footer(s, 2, 7, "LIMIT 0DB")
+    panel(s)
+    for k, (num, pos) in enumerate(zip("1678LR", (0.5, 0.3, 0.55, 0.8, 0.65, 1.0))):
+        x = 80 + k * 8
+        s.rect(x + 1, 11, x + 5, 23)
+        top = 22 - lround(pos * 10)
+        if num == "L":
+            if top != 17:
+                s.rect(x + 2, min(top, 17), x + 4, max(top, 17), fill=True)
+            s.set(x, 17)
+        elif top < 22 or pos > 0:
+            s.rect(x + 2, top, x + 4, 22, fill=True)
+        sel = k == 2
+        if sel:
+            s.rect(x + 1, 25, x + 5, 31, fill=True)
+        s.text(x + 2, 26, num, F4, on=not sel)
+    return s
+
+
 def sat_off():
     """A panel page whose block is off: tag outlined, OFF in the panel; values still editable."""
     s = Screen()
@@ -570,11 +836,16 @@ def sat_off():
 SCREENS = [
     ("home", "HOME: tempo, grid, glitch; band and limiter GR; output; repeat count", home),
     ("home-bypass", "HOME with BYPASS on", lambda: home(bypass=True, glitch=False)),
-    ("scope-overlay", "SCOPE, OVERLAY: live filled, reference dotted", lambda: scope("OVERLAY")),
-    ("scope-diff", "SCOPE, DIFF: live minus reference", lambda: scope("DIFF")),
+    ("scope-overlay", "SCOPE, OVERLAY: the reference dithered, the live trace over it; band differences", scope),
+    ("scope-diff", "SCOPE, DIFF: live minus the reference, +-RANGE/4", lambda: scope("DIFF")),
+    ("scope-avg", "SCOPE, AVG: the long-term average over the reference", lambda: scope("AVG")),
+    ("home-scope", "HOME, SCOPE MINI: band differences, the live spectrum at half height", home_scope),
     ("touch", "Knob touched: name, value, knob vs CV", touch),
+    ("touch-knob", "Knob touched, M3: name, value, knob position (CV not told apart yet)", touch_knob),
     ("eq", "EQ: output spectrum vs target, EQ curve, band handles, crossover splits", eq),
     ("eq-low", "EQ: editing the low shelf's gain", lambda: eq(1, "LOW GAIN", "+5.0")),
+    ("eq-plot", "EQ as built in M3 (no scope yet): response, handles, splits", eq_plot),
+    ("eq-plot-off", "EQ as built in M3, switched off: the response dotted", lambda: eq_plot(on=False)),
     ("comp", "COMP: mid band threshold; GR and character per band", comp),
     ("comp-char", "COMP: low band CHARACTER set to OPTO", comp_char),
     ("comp-all", "COMP: BAND = ALL moves every band together", comp_all),
@@ -591,6 +862,11 @@ SCREENS = [
     ("home-tempo", "HOME, BIG view: tempo, grid, glitch", home_tempo),
     ("eq-off", "EQ with the block switched off", eq_off),
     ("sat-off", "SAT with the block switched off", sat_off),
+    ("sat-tape", "SAT as built in M3: TAPE's curve at 12 dB", lambda: sat_panel("TAPE")),
+    ("sat-xfmr", "SAT as built in M3: TRANSFORMER's curve at 12 dB (asymmetric)", lambda: sat_panel("TRANSFORMER")),
+    ("sat-tube", "SAT as built in M3: TUBE's curve at 12 dB", lambda: sat_panel("TUBE")),
+    ("limit-hist", "LIMIT as built in M3: 5 s of gain reduction, 0-12 dB", limit_panel),
+    ("knobs", "KNOBS as built in M3: every knob's BASE; positions in the panel", knobs_page),
 ]
 
 

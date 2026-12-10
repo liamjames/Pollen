@@ -4,7 +4,7 @@
 //   LOW SHELF  first order, 30-300 Hz, +-12 dB      (broad, Baxandall-like)
 //   BELL       second order, 100 Hz-8 kHz, +-12 dB, Q 0.3-4
 //   HIGH SHELF first order, 2-16 kHz, +-12 dB
-//   TILT       first order, +-6 dB around 800 Hz (low end -T/2, high end +T/2)
+//   TILT       first order, +-12 dB around 800 Hz (low end -T/2, high end +T/2)
 //
 // Analog shape up to 20 kHz. The analog targets in eq::analog are the
 // specification; the tests hold every design to within 0.5 dB of them, 20 Hz-20 kHz.
@@ -214,7 +214,7 @@ struct EqSettings
     float bell_q   = 0.7f;    // 0.3-4
     float high_db  = 0.0f;    // +-12
     float high_hz  = 8000.0f; // 2000-16000
-    float tilt_db  = 0.0f;    // +-6
+    float tilt_db  = 0.0f;    // +-12 (the TILT mini knob)
 };
 
 class Eq
@@ -244,7 +244,7 @@ class Eq
         bell_qoct_.target = std::log2(Clamp(s.bell_q, 0.3f, 4.0f));
         high_db_.target   = Clamp(s.high_db, -12.0f, 12.0f);
         high_oct_.target  = std::log2(Clamp(s.high_hz, 2000.0f, 16000.0f));
-        tilt_db_.target   = Clamp(s.tilt_db, -6.0f, 6.0f);
+        tilt_db_.target   = Clamp(s.tilt_db, -12.0f, 12.0f);
     }
 
     // Jump straight to the target (preset load while muted, tests).

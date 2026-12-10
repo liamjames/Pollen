@@ -116,11 +116,37 @@ TEST(params_knobs_add_to_their_base)
     KnobInputs k;
     CHECK(ToEngine(p, k).comp.drive_db == 6.0f); // knob fully left: the BASE
     k.comp = 0.5f;
-    CHECK(Near(ToEngine(p, k).comp.drive_db, 18.0f, 1e-6f)); // + half of 24 dB
+    CHECK(Near(ToEngine(p, k).comp.drive_db, 24.0f, 1e-6f)); // + half of 36 dB
     k.comp = 1.0f;
-    CHECK(ToEngine(p, k).comp.drive_db == 24.0f); // clamped at the top
+    CHECK(ToEngine(p, k).comp.drive_db == 36.0f); // clamped at the top
     k.tilt = -0.5f;
-    CHECK(ToEngine(p, k).eq.tilt_db == -6.0f);
+    CHECK(ToEngine(p, k).eq.tilt_db == -12.0f);
+
+    // The knob controls reach their extremes (knob ranges are wide by design)
+    KnobInputs full;
+    full.trim = full.comp = full.sat = full.limit = 1.0f;
+    full.tilt = 0.5f;
+    ParamSet d;
+    d.Defaults();
+    const pollen::EngineParams e = ToEngine(d, full);
+    CHECK(e.trim_db == 24.0f && e.comp.drive_db == 36.0f && e.sat.drive_db == 48.0f);
+    CHECK(e.limiter.drive_db == 30.0f && e.eq.tilt_db == 12.0f);
+    d.SetPhysical(ParamId::kInTrim, -6.0f);
+    k = {};
+    k.trim = 0.5f;
+    CHECK(Near(ToEngine(d, k).trim_db, 6.0f, 1e-6f)); // K1 adds to IN TRIM's BASE
+
+    // Mini R cuts from OUTPUT's BASE: fully clockwise (0) is the BASE, fully anticlockwise
+    // (-1) is 60 dB below it, which the engine takes as silence
+    k = {};
+    CHECK(ToEngine(d, k).out_db == 0.0f);
+    k.output = -0.5f;
+    CHECK(Near(ToEngine(d, k).out_db, -30.0f, 1e-6f));
+    d.SetPhysical(ParamId::kOutput, -12.0f);
+    CHECK(Near(ToEngine(d, k).out_db, -42.0f, 1e-6f));
+    k.output = -1.0f;
+    CHECK(ToEngine(d, k).out_db == -60.0f);
+    CHECK(!(Def(ParamId::kOutput).flags & flag::kPreset) && (Def(ParamId::kOutput).flags & flag::kSaved));
 }
 
 TEST(params_store_edits)

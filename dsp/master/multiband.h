@@ -65,7 +65,7 @@ struct MultibandSettings
     float            xover_hi_hz = 2500.0f; // 1000-10000
     StereoMode       stereo      = StereoMode::kLink;
     float            sc_hpf_hz   = 0.0f; // 0 = off, else 20-200
-    float            drive_db    = 0.0f; // 0..24
+    float            drive_db    = 0.0f; // 0..36 (the COMP knob)
 };
 
 class Multiband
@@ -103,7 +103,7 @@ class Multiband
         bool any_solo = false;
         for(const CompBandSettings& b : s.band)
             any_solo = any_solo || b.solo;
-        const float drive = Clamp(s.drive_db, 0.0f, 24.0f);
+        const float drive = Clamp(s.drive_db, 0.0f, 36.0f);
         for(int b = 0; b < kBands; ++b)
         {
             for(int p = 0; p < 3; ++p)

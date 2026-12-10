@@ -28,6 +28,10 @@ Either half also works alone: glitch off is a mastering processor, and mastering
 | Clock | **Patched clock on SYNC**, PPQN set in a menu |
 | Compressor settings | **THRESHOLD, RATIO, KNEE, ATTACK, RELEASE and MAKEUP per band**, the same meaning on every character (2026-12-07) |
 | Presets | **8 factory whole-mix presets and 16 user slots**; the last state is restored at power-up (2026-12-07) |
+| Knob ranges | **A control on a knob reaches extreme settings**; pages keep mastering-sensible ranges. The knobs are for playing, so the end of their travel should be obviously audible (2026-12-07, see [Panel mapping](#panel-mapping)) |
+| IN TRIM | **On K1**, so the input gain is at hand (2026-12-07). GRID moves off K1 (ROADMAP D7) |
+| GATE | After IN TRIM, keyed from the input as it reaches the converters: silence below the threshold (SYSTEM, -89.9 to -40 dBFS or OFF, default -70), so the up to 79 dB of gain the knobs can add never lifts the input's noise floor (fix list F3, 2026-12-10). Opens at once (2 ms rise), holds 150 ms with 4 dB of hysteresis, closes over 60 ms. Not on BYPASS's path |
+| MIDI | **Control of every parameter, with MIDI learn**, on the Kali's TRS MIDI jack (2026-12-07; ROADMAP M7). Program change loads presets; MIDI clock is a clock source |
 
 ## Verdict
 
@@ -46,7 +50,7 @@ The risks are about the hardware, not the DSP:
 ## Signal chain
 
 ```
-IN L/R ─ INPUT TRIM
+IN L/R ─ IN TRIM (K1) ─ GATE
   └ GLITCH ENGINE (record buffer always running; repeats, reverse, tape stop... crossfaded in)
      └ EQ: HPF, low shelf, bell, high shelf, TILT
         └ 3-BAND COMPRESSOR: LR4 crossovers; each band FET / OPTO / VCA
@@ -125,7 +129,7 @@ The TYPE knob scans through these and can be moved by CV. A RANDOM setting picks
 | LOW SHELF | 30-300 Hz, ±12 dB | |
 | BELL | 100 Hz-8 kHz, ±12 dB, Q 0.3-4 | |
 | HIGH SHELF | 2-16 kHz, ±12 dB | "Air" |
-| TILT | ±6 dB around 800 Hz | On a mini knob, for quick set-and-forget |
+| TILT | ±12 dB around 800 Hz (the low and high ends move ±6 dB) | On the left mini knob |
 
 **On screen** the EQ page is a plot: the response curve over SCOPE's live output spectrum and the current reference (the target), with a handle per band and the compressor's crossovers marked, so the move is visible against what it's shaping (UX.md, EQ).
 
@@ -151,7 +155,7 @@ All of these are on the COMP page for each band, and a fourth BAND choice, ALL, 
 
 **Global:**
 
-- **COMP knob**: drives all three bands at once, the one-knob control.
+- **COMP knob**: drives all three bands at once (0-36 dB into the detectors), the one-knob control.
 - **STEREO**: LINK, or M/S (the mid and the sides compressed separately).
 - **SC HPF** on the low band, so the kick doesn't pump everything.
 
@@ -168,7 +172,7 @@ All of these are on the COMP page for each band, and a fourth BAND choice, ALL, 
 | Setting | Range |
 |---|---|
 | TYPE | TAPE, TRANSFORMER, TUBE |
-| DRIVE (knob) | 0-24 dB into the curve. Quiet material keeps its level; peaks are rounded harder |
+| DRIVE (knob) | 0-48 dB into the curve. Up to 24 dB quiet material keeps its level and peaks are rounded harder; past 24 dB the extra drive is gain into the curve's ceiling, so quiet material is saturated too, up to a near-square wave. Output peaks stay bounded (about -10 dBFS for TAPE, -8 for TUBE, up to +2 for TRANSFORMER, whose high branch has 12 dB more headroom) |
 | MIX | 0-100% parallel blend (the dry path is latency-matched, so no combing) |
 | OUTPUT | -12 to +12 dB after the stage |
 
@@ -177,20 +181,21 @@ All of it runs inside **4x oversampling**.
 - **TAPE**: pre-emphasis (+3 dB above 3 kHz), a soft symmetric curve, the exact de-emphasis and a head bump (+2 dB at 70 Hz). No hysteresis: full models (Chowdhury, DAFx 2019) are too heavy, and the cheap ones stall at low levels, which a mastering stage must not do.
 - **TRANSFORMER**: saturation that grows at low frequencies and adds even harmonics.
 - **TUBE**: an asymmetric curve with a bias shift that follows the programme.
-- **Option, PER BAND**: run the saturation on the three compressor bands before they're summed, so lows and highs saturate separately. This costs about three times as much CPU, so it's only worth doing if the hardware CPU figures allow.
+- **Option, PER BAND**: run the saturation on the three compressor bands before they're summed, so lows and highs saturate separately. This costs about three times as much CPU. **Not in v1.0** (D3, 2026-12-10: the measured 65% worst case leaves the headroom for the scope and the glitch engine).
 
 ### Limiter
 
 | Setting | Range |
 |---|---|
-| CEILING | -12 to 0 dBFS |
-| LIMIT (knob) | Drive into the limiter, 0-18 dB: loudness |
+| CEILING | -12 to 0 dBFS: where the limiter holds peaks, then made up to 0 dBFS (the user, 2026-12-07), so lowering it limits harder at the same level. Mini R's OUTPUT sets the level |
+| LIMIT (knob) | Drive into the limiter, 0-30 dB: loudness, then crushing |
 | LOOKAHEAD | 1-5 ms (changing it fades the output out and back in, ~13 ms) |
 | RELEASE | 10-1000 ms, fixed, or AUTO (depends on the programme; RELEASE is then the fast part) |
-| TRUE PEAK | Off / 2x / 4x oversampled detection (4x holds the true peak within 0.1 dB of the ceiling for content up to 20 kHz) |
+| TRUE PEAK | Off / 2x / **4x (default, D3)** oversampled detection (4x holds the true peak within 0.1 dB of the ceiling for content up to 20 kHz) |
 
 - **How it works:** the gain comes from a sliding-window peak over the lookahead and is smoothed so it never overshoots. A final safety clip catches anything left.
-- **Ceiling in volts:** what dBFS means at the jack depends on the codec's output level, which Gate 0 measures.
+- **Makeup:** after the safety clip the output is multiplied by 1 / ceiling, following the smoothed ceiling, so limited peaks land on 0 dBFS (true peak within 0.1 dB of it with TRUE PEAK 4x). Switching the LIMIT block off drops the level by the ceiling.
+- **Level in volts:** what 0 dBFS means at the jack depends on the codec's output level, which Gate 0 measures.
 
 ## Spectrum scope
 
@@ -270,23 +275,27 @@ The fix is a burst transport in `kali.h` that sends each 128-byte page as one I2
 
 The 8 big knobs carry CV, so they get the performance controls. The minis have no CV, so they get the set-and-forget ones.
 
-| Control | Function |
-|---|---|
-| K1 | **GRID**: repeat length |
-| K2 | **CHANCE**: auto-glitch probability |
-| K3 | **TYPE**: scans the glitch types |
-| K4 | **VARIATION** |
-| K5 | **REPEAT DECAY / PITCH**: first half fades the repeats, second half drops their pitch |
-| K6 | **COMP**: drive into all bands |
-| K7 | **SATURATION** drive |
-| K8 | **LIMIT**: drive into the limiter |
-| Mini L | **TILT** EQ |
-| Mini R | **OUTPUT** level |
-| FREEZE + gate | **GLITCH** trigger |
-| SYNC + gate | **CLOCK** in (tap tempo only with nothing patched) |
-| Left encoder | Pages |
-| Right encoder | Settings |
-| Both encoders held | Update mode, as in the blank app |
+**A knob reaches extremes.** Each knob adds to its parameter's BASE (set on the page) across the whole of its travel, and a control on a knob gets a wide range: the far end of the knob should be obviously audible, even when it is more than a mastering engineer would use. Pages keep mastering-sensible ranges for everything that isn't on a knob.
+
+| Control | Function | Range of the knob |
+|---|---|---|
+| K1 | **IN TRIM**: gain into the chain | +0 to +24 dB on the BASE (SYSTEM; -24 to +24 dB in all) |
+| K2 | **CHANCE**: auto-glitch probability | 0-100% |
+| K3 | **TYPE**: scans the glitch types | |
+| K4 | **VARIATION** | |
+| K5 | **REPEAT DECAY / PITCH**: first half fades the repeats, second half drops their pitch | |
+| K6 | **COMP**: drive into all bands | 0-36 dB |
+| K7 | **SATURATION** drive | 0-48 dB |
+| K8 | **LIMIT**: drive into the limiter | 0-30 dB |
+| Mini L | **TILT** EQ | ±12 dB about the BASE (centre = BASE) |
+| Mini R | **OUTPUT** level, after the limiter (BYPASS isn't cut) | Cuts 0-60 dB from the BASE (KNOBS page, -60..0 dB); fully anticlockwise is silent |
+| FREEZE + gate | **GLITCH** trigger | |
+| SYNC + gate | **CLOCK** in (tap tempo only with nothing patched) | |
+| Left encoder | Pages | |
+| Right encoder | Settings | |
+| Both encoders held | Nothing: no UPDATE in the UI (the Patch SM's RESET + BOOT reach the bootloader), so a performance can't fall into it | |
+
+GRID (repeat length) was on K1 until IN TRIM took it; where it goes is decision D7 in [ROADMAP.md](ROADMAP.md), settled when the glitch engine is built (M6).
 
 **Pages, controls and screens:** see [UX.md](UX.md), which is the authority for the page ring, each page's parameters, the encoder and button behaviour, KNOB POP and how BYPASS is shown.
 
@@ -340,6 +349,20 @@ At 480 MHz and 48 kHz there are about 10,000 cycles per stereo sample.
 | **Total** | **~2,250-3,550 (~25-35% compute; allow up to ~45% for SDRAM stalls)** |
 
 **Emulator count (M2, after the optimisation pass):** the mastering chain alone comes to about 2,500-3,300 cycles per stereo sample with the settings still and up to 4,000 with every parameter moving, at KALI SMASH's calibration of 1.6 cycles per instruction (41-51% and 65% of the CPU), against the 1,550-2,500 estimated above for the same blocks. Before the pass it was 3,900-5,300. Per-block figures and where the time goes: `docs/notes/M2.md`. The DWT measurement in M3 replaces both.
+
+**Measured on the module (M3, 2026-12-10).** The DEBUG page's DWT cycles, peaks over a minute at the worst-case settings (M/S, OPTO in every band, SC HPF, TUBE at full drive, 5 ms lookahead, TRUE PEAK 4x):
+
+| Stage | Peak share of the CPU | Cycles per stereo sample (of 10,000) |
+|---|---|---|
+| IN (IN TRIM, gate) | 1.1% | ~110 |
+| EQ | 4.7% | ~470 |
+| 3-band compressor (crossovers, detectors, gain) | 28.4% | ~2,840 |
+| Saturation at 4x | 17.0% | ~1,700 |
+| Limiter (TRUE PEAK 4x), OUTPUT, bypass paths | 8.8% | ~880 |
+| **The engine** (sum of the stage peaks) | **60.0%** | ~6,000 |
+| **The callback** (engine, controls, commands, scope feed), peak | **65%** | |
+
+Inside M3's budget (75% peak). The compressor is the largest stage: with the glitch engine to come (M6), it is the first place to look if headroom runs short.
 
 **Memory:**
 
@@ -420,7 +443,6 @@ Pollen is noncommercial. That widens what it can use:
 
 1. **Default reference slope**: which preset curves ship, and whether the scope's default tilt is 3 or 4.5 dB per octave.
 2. **TRANSIENTS trigger**: in the first release, or later?
-3. **PER BAND saturation**: decide once CPU is measured in M3 (decision D3 in ROADMAP.md).
 
 ## References
 

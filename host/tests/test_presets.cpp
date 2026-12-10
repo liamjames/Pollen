@@ -72,10 +72,10 @@ TEST(factory_presets_run_and_hold_the_ceiling)
             }
             gr = m.band_gr_db[1];
         }
-        const float ceiling = std::pow(10.0f, ep.limiter.ceiling_db / 20.0f);
-        METRIC("F%d %-6s mid-band GR %4.1f dB, peak %5.2f dBFS (ceiling %4.1f)", i + 1, kFactory[i].name, double(gr),
-               double(20.0f * std::log10(peak)), double(ep.limiter.ceiling_db));
+        // the limiter's makeup puts the ceiling on 0 dBFS
+        METRIC("F%d %-6s mid-band GR %4.1f dB, peak %5.2f dBFS (ceiling %4.1f, made up to 0)", i + 1, kFactory[i].name,
+               double(gr), double(20.0f * std::log10(peak)), double(ep.limiter.ceiling_db));
         CHECK(finite);
-        CHECK(peak <= ceiling * 1.0001f);
+        CHECK(ep.limiter.makeup && peak <= 1.0f);
     }
 }

@@ -2,7 +2,7 @@
 
 Firmware for the dsp.coffee **Kali** (Daisy Patch SM) Eurorack module: clock-synced glitches and beat repeat, then a mastering chain: EQ, 3-band compressor with FET / opto / VCA character per band, saturation, lookahead limiter. A small spectrum scope shows the output against a stored reference trace.
 
-**Status:** in development. The offline mastering DSP is done ([docs/notes/M2.md](docs/notes/M2.md)); the firmware builds (passthrough, HOME and SYSTEM pages, settings storage) but hasn't yet been run on the module ([docs/notes/M1.md](docs/notes/M1.md)).
+**Status:** in development, working towards v0.1 (M3 in [docs/ROADMAP.md](docs/ROADMAP.md)). The mastering chain runs on the module: EQ, the 3-band compressor, saturation and the limiter, with K1 IN TRIM, K6 COMP, K7 SAT, K8 LIMIT and the TILT mini knob ([docs/notes/M3.md](docs/notes/M3.md)). The glitch engine, the spectrum scope and the clock come in later milestones. Builds of every branch are on the repository's Actions page (artifact `Pollen-BOOT_SRAM`).
 
 ## Documents
 
@@ -21,6 +21,7 @@ Firmware for the dsp.coffee **Kali** (Daisy Patch SM) Eurorack module: clock-syn
 make host-test               # DSP tests on your computer (C++17, ASan + UBSan)
 make host-test CXX=clang++
 make arm-check               # DSP compiled for the Cortex-M7 (arm-none-eabi-g++ on PATH)
+make arm-test                # the engine as the firmware builds it, on QEMU's Cortex-M7 (qemu-system-arm)
 python3 tools/ux_mock.py     # redraw the UX mock-ups (needs the libDaisy submodule for its fonts)
 make firmware                # build/firmware/Pollen.bin (arm-none-eabi-gcc on PATH)
 make flash                   # upload it through the Daisy bootloader: see docs/FLASHING.md

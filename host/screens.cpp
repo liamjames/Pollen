@@ -5,6 +5,7 @@
 // Each screen is reached the way a player would get there: input events into ui::Ui,
 // with illustrative meter values. Writes one PNG per screen (5x, the OLED's look, as the
 // mock-ups in docs/ux) and all.png with every screen and its caption.
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -25,7 +26,14 @@ constexpr uint8_t kOn[3] = {236, 244, 255}, kOff[3] = {14, 16, 22}, kGap[3] = {6
 struct NullHost : ui::UiHost
 {
     void InitAll() override {}
-    void EnterBootloader() override {}
+    bool LoadPreset(int) override { return true; }
+    bool SavePreset(int) override { return true; }
+    // U2 started from F2 GLUE; the other user slots are empty
+    bool UserSlot(int slot, int& origin) const override
+    {
+        origin = 2;
+        return slot == core::kFactoryPresets + 2;
+    }
 };
 
 host::Image Panel(const ui::Canvas& c)
@@ -80,6 +88,8 @@ class Rig
         meters_.band_gr_db[1] = 2.0f;
         meters_.band_gr_db[2] = 6.0f;
         meters_.limiter_gr_db = 1.5f;
+        meters_.trim_peak[0]  = 0.25f;
+        meters_.trim_peak[1]  = 0.21f;
         meters_.out_peak[0]   = 0.5f;
         meters_.out_peak[1]   = 0.42f;
         meters_.cpu           = 0.41f;
@@ -115,6 +125,40 @@ class Rig
         Item(ui::Action::kBand);
         while(ui_.Band() != b)
             Do(Ev::kTurnRight, 1);
+    }
+    // 48 columns of LIMIT's history (5 s), as the mock-up draws them.
+    void LimiterHistory()
+    {
+        for(int i = 0; i < 48; ++i)
+        {
+            const double sn         = std::sin(i * 0.55);
+            meters_.limiter_gr_hold = static_cast<float>(1.2 + 3.0 * std::pow(sn, 8) + (i % 12 == 3 || i % 12 == 4 ? 2.5 : 0.0));
+            ui::Canvas c;
+            ui_.Draw(c, meters_, now_ += 104);
+        }
+    }
+    void Knobs() { ui_.Knobs(meters_.knob, now_ += 33); }
+    void Wait(uint32_t ms) { now_ += ms; }
+    // A spectrum, an average and a reference in R2, drawn at TILT 4.5 dB/oct and RANGE
+    // 36 dB as tools/ux_mock.py's scope_live() and scope_ref() (0..1 of the plot height).
+    void ScopeFrames(bool on)
+    {
+        static core::ScopeData d;
+        for(int col = 0; col < core::ScopeData::kColumns; ++col)
+        {
+            const double f   = col / 127.0;
+            const double oct = std::log2(core::ScopeColumnHz(col) / 1000.0);
+            const double live = 0.62 + 0.25 * std::exp(-std::pow((f - 0.18) / 0.10, 2)) - 0.18 * f
+                              + 0.035 * std::sin(col * 0.31) + 0.02 * std::sin(col * 0.77);
+            const double avg = 0.62 + 0.25 * std::exp(-std::pow((f - 0.18) / 0.10, 2)) - 0.18 * f;
+            const double ref = 0.60 + 0.20 * std::exp(-std::pow((f - 0.2) / 0.12, 2)) - 0.10 * f;
+            d.live[col]      = static_cast<float>((live - 1.0) * 36.0 - 4.5 * oct);
+            d.avg[col]       = static_cast<float>((avg - 1.0) * 36.0 - 4.5 * oct);
+            d.ref[1][col]    = static_cast<int8_t>(std::lround(((ref - 1.0) * 36.0 - 4.5 * oct) * 2.0));
+        }
+        d.ref_valid[1] = on;
+        d.frames       = on ? 100 : 0;
+        ui_.Scope(d);
     }
     void Shot(const char* name, const char* caption)
     {
@@ -154,7 +198,31 @@ int main(int argc, char** argv)
     r.Shot("home", "HOME, METERS (tempo and glitch arrive in M5/M6)");
     r.Do(Ev::kTurnRight, 1);
     r.Shot("home-big", "HOME, BIG view");
-    r.Do(Ev::kTurnRight, -1);
+    r.Do(Ev::kTurnRight, 1);
+    r.store_.Set(P::kScopeSlot, 1); // R2
+    r.store_.Set(P::kScopeNorm, 0); // the mock-ups' traces are absolute levels
+    r.ScopeFrames(true);
+    r.Shot("home-scope", "HOME, SCOPE MINI: the band differences against R2 and the live spectrum");
+    r.Do(Ev::kTurnRight, -2);
+
+    r.Page(core::Page::kScope);
+    r.Wait(ui::Ui::kEditMs);
+    r.Shot("scope-overlay", "SCOPE, OVERLAY: R2 dithered, the live trace over it; band differences in the header");
+    r.store_.Set(P::kScopeView, 1);
+    r.Shot("scope-diff", "SCOPE, DIFF: live minus R2, +-9 dB (RANGE / 4)");
+    r.store_.Set(P::kScopeView, 2);
+    r.Shot("scope-avg", "SCOPE, AVG: the long-term average over R2");
+    r.store_.Set(P::kScopeView, 0);
+    r.Item(ui::Action::kParam, P::kScopeTilt);
+    r.Shot("scope-edit", "SCOPE: the edit line for 2 s after the right encoder moves; the plot runs on");
+    r.Wait(ui::Ui::kEditMs);
+    r.Do(Ev::kHoldRight);
+    r.store_.Set(P::kScopeSource, 1);
+    r.Shot("scope-frozen", "SCOPE frozen (hold right); SOURCE IN");
+    r.Do(Ev::kHoldRight);
+    r.store_.Set(P::kScopeSource, 0);
+    r.Wait(ui::Ui::kEditMs);
+    r.ScopeFrames(false); // the EQ shots before eq-scope are M3's, without the spectrum
     r.store_.Set(P::kBypass, 1);
     r.Shot("home-bypass", "HOME with BYPASS on");
     r.store_.Set(P::kBypass, 0);
@@ -187,21 +255,60 @@ int main(int argc, char** argv)
     r.Do(Ev::kClickLeft);
 
     r.Page(core::Page::kEq);
+    r.store_.Set(P::kHpf, 38);       // 30 Hz
+    r.store_.Set(P::kBellGain, -40); // -4 dB at 1 kHz
+    r.store_.Set(P::kHighGain, 30);  // +3 dB at 7.9 kHz
     r.Item(ui::Action::kParam, P::kLowGain);
-    r.Turn(35); // +3.5 dB
-    r.Shot("eq", "EQ, generic page (the plot page comes in M3)");
+    r.Turn(35); // +3.5 dB at 100 Hz
+    r.Shot("eq-plot", "EQ: the response, band handles (LOW edited) and the compressor's splits");
+    r.Do(Ev::kClickLeft);
+    r.Shot("eq-plot-off", "EQ switched off: tag outlined, the response dotted");
+    r.Do(Ev::kClickLeft);
+    r.ScopeFrames(true);
+    r.Shot("eq-scope", "EQ over SCOPE's live spectrum (25% dither)");
+    r.ScopeFrames(false);
 
     r.Page(core::Page::kSat);
     r.Item(ui::Action::kParam, P::kSatDrive);
-    r.Do(Ev::kTurnRight, 3); // a fast turn: accelerated, 3 detents x 5 steps
-    r.Turn(105);              // then slowly, to 12 dB
+    r.Do(Ev::kTurnRight, 3); // a fast turn: accelerated, 3 detents x 10 steps (0..48 dB)
+    r.Turn(90);               // then slowly, to 12 dB
+    r.Shot("sat-tape", "SAT: TAPE at 12 dB, its curve in the panel");
+    r.store_.Set(P::kSatType, 1);
+    r.Shot("sat-xfmr", "SAT: TRANSFORMER at 12 dB (asymmetric: even harmonics)");
+    r.store_.Set(P::kSatType, 2);
+    r.Shot("sat-tube", "SAT: TUBE at 12 dB");
+    r.store_.Set(P::kSatType, 0);
     r.Do(Ev::kClickLeft);
     r.Shot("sat-off", "SAT switched off: tag outlined, OFF in the panel");
     r.Do(Ev::kClickLeft);
 
     r.Page(core::Page::kLimit);
     r.Item(ui::Action::kParam, P::kCeiling);
-    r.Shot("limit", "LIMIT: ceiling");
+    r.LimiterHistory();
+    r.Shot("limit-hist", "LIMIT: ceiling; the last 5 s of gain reduction in the panel");
+
+    r.Page(core::Page::kKnobs);
+    r.Item(ui::Action::kParam, P::kSatDrive);
+    {
+        const float pos[] = {0.5f, 0.3f, 0.55f, 0.8f, 0.65f, 1.0f};
+        for(int k = 0; k < core::Meters::kKnobs; ++k)
+            r.meters_.knob[k] = pos[k];
+    }
+    r.Shot("knobs", "KNOBS: K7's BASE; every knob's position in the panel, the edited one underlined");
+    {
+        const core::Meters defaults;
+        for(int k = 0; k < core::Meters::kKnobs; ++k)
+            r.meters_.knob[k] = defaults.knob[k];
+    }
+
+    r.Page(core::Page::kPresets);
+    r.Item(ui::Action::kSlot);
+    r.Shot("preset-load", "PRESETS: slot F3, the current preset");
+    r.Turn(8); // F3 -> U3
+    r.Item(ui::Action::kSave);
+    r.Do(Ev::kTurnRight, 2);
+    r.Shot("preset-save", "PRESETS: SAVE to U3, two turns of three");
+    r.Do(Ev::kTurnRight, -2);
 
     r.Page(core::Page::kSystem);
     r.Item(ui::Action::kParam, P::kBrightness);
@@ -214,8 +321,31 @@ int main(int argc, char** argv)
     r.Shot("system-version", "SYSTEM: version");
 
     r.Page(core::Page::kHome);
+    r.store_.Set(P::kSatDrive, 0); // BASE 0 dB (the SAT shot left it at 12)
+    r.Knobs();
+    r.meters_.knob[2] = 0.55f; // K7 by hand
+    r.Knobs();
+    r.Shot("touch-knob", "Touch view: K7 turned to 55% (SAT DRIVE's BASE 0 dB)");
+    r.Do(Ev::kClickRight); // an encoder ends it
+
     r.ui_.Notice("U3 SAVED", r.now_);
     r.Shot("notice", "A notice over HOME");
+
+    r.store_.Set(P::kDebugPage, 1);
+    r.Page(core::Page::kDebug);
+    r.meters_.cpu      = 0.41f;
+    r.meters_.cpu_peak = 0.65f;
+    {
+        const float now[5] = {0.004f, 0.031f, 0.210f, 0.090f, 0.061f}, pk[5] = {0.006f, 0.040f, 0.252f, 0.101f, 0.070f};
+        for(int i = 0; i < 5; ++i)
+        {
+            r.meters_.stage_cpu[i]  = now[i];
+            r.meters_.stage_peak[i] = pk[i];
+        }
+    }
+    r.ui_.SetDebug(4800, 0);
+    r.Wait(2000); // past the notice
+    r.Shot("debug", "DEBUG (SYSTEM -> DEBUG PAGE ON): each stage's CPU now / peak, frame time, overload level");
 
     const int   cell_w = (ui::kWidth + 2) * kScale + 20, cell_h = (ui::kHeight + 2) * kScale + 40;
     const int   rows   = int(r.shots_.size() + 1) / 2;

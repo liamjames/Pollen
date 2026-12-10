@@ -207,6 +207,8 @@ TEST(engine_bypass_switches_are_click_free)
         {"SAT bypass", [](EngineParams& p) { p.sat_bypass = true; }},
         {"LIMIT bypass", [](EngineParams& p) { p.limiter_bypass = true; }},
         {"TRIM 0 -> +6 dB", [](EngineParams& p) { p.trim_db = 6; }},
+        {"OUTPUT 0 -> -20 dB", [](EngineParams& p) { p.out_db = -20; }},
+        {"OUTPUT 0 -> OFF", [](EngineParams& p) { p.out_db = -60; }},
     };
     auto start = [] {
         EngineParams p = Busy();
@@ -291,10 +293,11 @@ TEST(engine_meters_and_trim)
     EngineMeters       m;
     Run(e, l, r, [](int) {}, &m);
     const double gain = Db(measure::Peak(l, 12000) / 0.1);
-    METRIC("TRIM +6 dB: %+.3f dB through the neutral chain; meters in %.3f / %.3f, out %.3f / %.3f", gain, m.in_peak[0],
-           m.in_peak[1], m.out_peak[0], m.out_peak[1]);
+    METRIC("TRIM +6 dB: %+.3f dB through the neutral chain; meters in %.3f / %.3f, after trim %.3f / %.3f, out %.3f / %.3f",
+           gain, m.in_peak[0], m.in_peak[1], m.trim_peak[0], m.trim_peak[1], m.out_peak[0], m.out_peak[1]);
     CHECK(std::fabs(gain - 6.02) < 0.1);
     CHECK(std::fabs(m.in_peak[0] - 0.1) < 1e-3 && std::fabs(m.in_peak[1] - 0.05) < 1e-3);
+    CHECK(std::fabs(m.trim_peak[0] - 0.2) < 1e-3 && std::fabs(m.trim_peak[1] - 0.1) < 1e-3);
     CHECK(std::fabs(m.out_peak[0] - 0.2) < 0.01);
 
     Engine e2;
@@ -310,4 +313,97 @@ TEST(engine_meters_and_trim)
            m.band_gr_db[0], m.band_gr_db[1], m.band_gr_db[2], m.limiter_gr_db, m.out_peak[0]);
     CHECK(m.band_gr_db[1] > 3 && m.limiter_gr_db > 0.5);
     CHECK(m.out_peak[0] <= 0.8913 + 1e-4);
+}
+
+TEST(engine_output_cuts_after_the_limiter)
+{
+    // OUTPUT (mini R) is a cut after the limiter: -20 dB is -20 dB, -60 dB (OFF) is
+    // silence, the ceiling holds at every setting, and BYPASS is the input as it was.
+    const std::vector<float> x = measure::Sine(1000, 0.7, 24000);
+    auto out = [&](float db, bool bypass, bool busy) {
+        Engine e;
+        e.Init();
+        EngineParams p = busy ? Busy() : Neutral();
+        p.out_db       = db;
+        p.bypass       = bypass;
+        e.Set(p);
+        e.Snap();
+        std::vector<float> l = x, r = x;
+        Run(e, l, r);
+        return measure::Peak(l, 12000);
+    };
+    const double unity = out(0, false, false), cut = Db(out(-20, false, false) / unity);
+    const double off = out(-60, false, false), busy0 = out(0, false, true), busy20 = out(-20, false, true);
+    const double byp0 = out(0, true, false), byp60 = out(-60, true, false);
+    METRIC("OUTPUT -20 dB: %+.3f dB; OFF: peak %g; busy peak %.4f at 0 dB, %.4f at -20 dB (ceiling 0.8913)", cut,
+           off, busy0, busy20);
+    METRIC("BYPASS: peak %.4f with OUTPUT 0 dB, %.4f with OUTPUT OFF (input 0.7)", byp0, byp60);
+    CHECK(std::fabs(cut + 20.0) < 0.01);
+    CHECK(off == 0.0);
+    CHECK(busy0 <= 0.8913 + 1e-4 && busy20 <= busy0 * 0.1 + 1e-4);
+    CHECK(byp0 == byp60 && std::fabs(byp0 - 0.7) < 1e-3);
+
+    // at 0 dB the stage does nothing at all: bit-identical to an engine never told about it
+    Engine a, b;
+    a.Init();
+    b.Init();
+    EngineParams p = Busy();
+    a.Set(p);
+    a.Snap();
+    p.out_db = -20; // b goes down and back
+    b.Set(p);
+    b.Snap();
+    std::vector<float> la = x, ra = x, lb = x, rb = x;
+    Run(b, lb, rb, [&](int block) {
+        if(block == 10)
+        {
+            p.out_db = 0;
+            b.Set(p);
+        }
+    });
+    p.out_db = 0;
+    Run(a, la, ra, [&](int block) {
+        if(block == 10)
+            a.Set(p); // the same Set call, so only OUTPUT's glide differs
+    });
+    // after the glide b runs the same samples as a: compare a fresh stretch through both
+    std::vector<float> l2 = x, r2 = x, l3 = x, r3 = x;
+    Run(a, l2, r2);
+    Run(b, l3, r3);
+    CHECK(l2 == l3 && r2 == r3);
+}
+
+namespace
+{
+uint32_t fake_cycles = 0;
+uint32_t FakeClock() { return fake_cycles += 7; }
+} // namespace
+
+TEST(engine_times_each_stage_with_a_clock)
+{
+    // The DEBUG page's per-stage figures: with a clock, every stage gets a share; the five
+    // laps add up to the clock's whole run over the call; without one, all are 0.
+    static pollen::Engine e;
+    e.Init();
+    float z[96] = {};
+    float ol[96], orr[96];
+    const float* in[2]  = {z, z};
+    float*       out[2] = {ol, orr};
+    pollen::EngineMeters m;
+    e.Process(in, out, 48, m);
+    uint32_t none = 0;
+    for(uint32_t c : m.stage_cycles)
+        none += c;
+    e.SetClock(&FakeClock);
+    e.Process(in, out, 96, m); // two chunks of 48
+    uint32_t sum = 0;
+    bool     each = true;
+    for(uint32_t c : m.stage_cycles)
+    {
+        sum += c;
+        each = each && c > 0;
+    }
+    METRIC("engine stage timing: no clock %u cycles; with a fake clock (7 a read) %u over 2 chunks, every stage %s",
+           none, sum, each ? "counted" : "missing");
+    CHECK(none == 0 && each && sum == 2u * 5u * 7u);
 }

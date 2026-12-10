@@ -38,6 +38,9 @@ enum class Unit : uint8_t
     kPct,
     kRatio,
     kMin,
+    kSec,
+    kDbOct, // dB per octave
+    kDbSec, // dB per second
 };
 enum class Page : uint8_t
 {
@@ -54,8 +57,9 @@ enum class Page : uint8_t
     kKnobs,
     kPresets,
     kSystem,
+    kDebug, // ARCHITECTURE.md, Diagnostics: in the ring only with SYSTEM -> DEBUG PAGE ON
 };
-constexpr int kNumPages = 13;
+constexpr int kNumPages = 14;
 
 namespace flag
 {
@@ -126,6 +130,20 @@ enum class ParamId : uint16_t
     kLimRelease,
     kLimRelMode,
     kTruePeak,
+    kOutput, // M3: the mini R OUTPUT level (appended: ids are storage keys)
+    // SCOPE (M4)
+    kScopeView,
+    kScopeSlot,
+    kScopeSource,
+    kScopeAvg,
+    kScopeTilt,
+    kScopeRange,
+    kScopeChannel,
+    kScopeNorm,
+    kScopeFall,
+    kGate, // F3: the input gate (SYSTEM, after IN TRIM; appended: ids are storage keys)
+    kDebugPage, // M3: SYSTEM -> DEBUG PAGE adds the DEBUG page to the ring
+    kScopeFrom, // M4: what CAPTURE puts in the slot (the average or a preset curve, or CLEAR)
 
     kCount
 };
@@ -161,7 +179,7 @@ namespace names
                                                   "U10", "U11", "U12", "U13", "U14", "U15", "U16"};
     inline constexpr const char* kKnobPop[]   = {"TOUCH", "PAGE", "OFF"};
     inline constexpr const char* kPages[]     = {"-",    "HOME", "SCOPE", "GLITCH", "CLOCK",   "EQ",    "COMP",
-                                                 "SAT",  "LIMIT", "CV",   "KNOBS",  "PRESETS", "SYSTEM"};
+                                                 "SAT",  "LIMIT", "CV",   "KNOBS",  "PRESETS", "SYSTEM", "DEBUG"};
     inline constexpr const char* kHomeView[]  = {"METERS", "BIG", "SCOPE"};
     inline constexpr const char* kSlope[]     = {"12DB", "24DB"};
     inline constexpr const char* kChar[]      = {"VCA", "FET", "OPTO"};
@@ -169,6 +187,11 @@ namespace names
     inline constexpr const char* kSatType[]   = {"TAPE", "XFORMER", "TUBE"};
     inline constexpr const char* kRelMode[]   = {"FIXED", "AUTO"};
     inline constexpr const char* kTruePeak[]  = {"OFF", "2X", "4X"};
+    inline constexpr const char* kScopeView[] = {"OVERLAY", "DIFF", "AVG"};
+    inline constexpr const char* kScopeSlot[] = {"R1", "R2", "R3", "R4"};
+    inline constexpr const char* kScopeSrc[]  = {"OUT", "IN"};
+    inline constexpr const char* kScopeFrom[] = {"AVG", "FLAT", "WARM", "BRIGHT", "CLEAR"};
+    inline constexpr const char* kScopeChan[] = {"MONO", "L", "R", "SIDE"};
 } // namespace names
 
 // Character raw values, in the UI's order.
@@ -223,7 +246,7 @@ namespace detail
 
     constexpr ParamDef kOne[] = {
         Enum(ParamId::kBypass, "BYPASS", names::kOffOn, 0, Page::kSystem, 0, kSaved | kXfade),
-        Lin(ParamId::kInTrim, "IN TRIM", -120, 120, 0, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kSmooth),
+        Lin(ParamId::kInTrim, "IN TRIM", -240, 240, 0, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kSmooth | kKnob | kCv, 240),
         Lin(ParamId::kBrightness, "BRIGHTNESS", 1, 16, 8, 1.0f, Unit::kNone, Page::kSystem, 2, kSaved),
         Lin(ParamId::kSaver, "SAVER", 0, 60, 10, 1.0f, Unit::kMin, Page::kSystem, 3, kSaved | kOffAtMin),
         Enum(ParamId::kBoot, "BOOT", names::kBoot, 0, Page::kSystem, 4, kSaved),
@@ -244,7 +267,7 @@ namespace detail
         Log(ParamId::kBellQ, "BELL Q", -21, 24, -6, 1.0f, 40.0f, Unit::kNone, Page::kEq, 7, kSound | kSmooth),
         Lin(ParamId::kHighGain, "HIGH GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 8, kSound | kSmooth),
         Log(ParamId::kHighFreq, "HIGH FREQ", 184, 256, 232, 10.0f, 80.0f, Unit::kHz, Page::kEq, 9, kSound | kSmooth),
-        Lin(ParamId::kTilt, "TILT", -60, 60, 0, 0.1f, Unit::kDb, Page::kEq, 10, kSound | kSmooth | kKnob, 120),
+        Lin(ParamId::kTilt, "TILT", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 10, kSound | kSmooth | kKnob, 240),
 
         Enum(ParamId::kCompOn, "COMP", names::kOffOn, 1, Page::kComp, 0, kSound | kXfade),
         Log(ParamId::kXoverLo, "XOVER LO", 62, 136, 86, 10.0f, 80.0f, Unit::kHz, Page::kComp, 10, kSound | kSmooth),
@@ -252,21 +275,45 @@ namespace detail
         Enum(ParamId::kStereo, "STEREO", names::kStereo, 0, Page::kComp, 12, kSound | kXfade),
         Log(ParamId::kScHpf, "SC HPF", 23, 104, 23, 10.0f, 80.0f, Unit::kHz, Page::kComp, 13,
             kSound | kSmooth | kOffAtMin),
-        Lin(ParamId::kCompDrive, "COMP", 0, 240, 0, 0.1f, Unit::kDb, Page::kKnobs, 5, kSound | kSmooth | kKnob | kCv, 240),
+        Lin(ParamId::kCompDrive, "COMP", 0, 360, 0, 0.1f, Unit::kDb, Page::kKnobs, 5, kSound | kSmooth | kKnob | kCv, 360),
 
         Enum(ParamId::kSatOn, "SAT", names::kOffOn, 1, Page::kSat, 0, kSound | kXfade),
         Enum(ParamId::kSatType, "TYPE", names::kSatType, 0, Page::kSat, 1, kSound | kXfade),
-        Lin(ParamId::kSatDrive, "DRIVE", 0, 240, 0, 0.1f, Unit::kDb, Page::kSat, 2, kSound | kSmooth | kKnob | kCv, 240),
+        Lin(ParamId::kSatDrive, "DRIVE", 0, 480, 0, 0.1f, Unit::kDb, Page::kSat, 2, kSound | kSmooth | kKnob | kCv, 480),
         Lin(ParamId::kSatMix, "MIX", 0, 100, 100, 0.01f, Unit::kPct, Page::kSat, 3, kSound | kSmooth),
         Lin(ParamId::kSatOutput, "OUTPUT", -120, 120, 0, 0.1f, Unit::kDb, Page::kSat, 4, kSound | kSmooth),
 
         Enum(ParamId::kLimOn, "LIMIT", names::kOffOn, 1, Page::kLimit, 0, kSound | kXfade),
         Lin(ParamId::kCeiling, "CEILING", -120, 0, -3, 0.1f, Unit::kDb, Page::kLimit, 1, kSound | kSmooth),
-        Lin(ParamId::kLimDrive, "LIMIT", 0, 180, 0, 0.1f, Unit::kDb, Page::kLimit, 2, kSound | kSmooth | kKnob | kCv, 180),
+        Lin(ParamId::kLimDrive, "LIMIT", 0, 300, 0, 0.1f, Unit::kDb, Page::kLimit, 2, kSound | kSmooth | kKnob | kCv, 300),
         Lin(ParamId::kLookahead, "LOOKAHEAD", 10, 50, 20, 0.1f, Unit::kMs, Page::kLimit, 3, kSound | kXfade),
         Log(ParamId::kLimRelease, "RELEASE", 40, 120, 76, 1.0f, 40.0f, Unit::kMs, Page::kLimit, 4, kSound | kSmooth),
         Enum(ParamId::kLimRelMode, "REL MODE", names::kRelMode, 1, Page::kLimit, 5, kSound | kXfade),
-        Enum(ParamId::kTruePeak, "TRUE PEAK", names::kTruePeak, 0, Page::kLimit, 6, kSound | kXfade),
+        Enum(ParamId::kTruePeak, "TRUE PEAK", names::kTruePeak, 2, Page::kLimit, 6, kSound | kXfade),
+
+        // The rig's output level, not the sound: saved, never in a preset. Mini R cuts from
+        // this BASE (fully clockwise) by up to 60 dB; at -60 dB the engine is silent.
+        Lin(ParamId::kOutput, "OUTPUT", -600, 0, 0, 0.1f, Unit::kDb, Page::kKnobs, 7, kSaved | kSmooth | kKnob, 600),
+
+        // SCOPE (SCOPE.md, Spectrum scope): the rig's, saved, never in a preset. Order 2 is
+        // CAPTURE (a UI action).
+        Enum(ParamId::kScopeView, "VIEW", names::kScopeView, 0, Page::kScope, 0, kSaved),
+        Enum(ParamId::kScopeSlot, "SLOT", names::kScopeSlot, 0, Page::kScope, 1, kSaved),
+        Enum(ParamId::kScopeSource, "SOURCE", names::kScopeSrc, 0, Page::kScope, 3, kSaved),
+        Lin(ParamId::kScopeAvg, "AVG TIME", 30, 100, 50, 0.1f, Unit::kSec, Page::kScope, 4, kSaved),
+        Lin(ParamId::kScopeTilt, "TILT", 0, 9, 9, 0.5f, Unit::kDbOct, Page::kScope, 5, kSaved),
+        Lin(ParamId::kScopeRange, "RANGE", 2, 4, 3, 12.0f, Unit::kDb, Page::kScope, 6, kSaved),
+        Enum(ParamId::kScopeChannel, "CHANNEL", names::kScopeChan, 0, Page::kScope, 7, kSaved),
+        Enum(ParamId::kScopeNorm, "NORMALISE", names::kOffOn, 1, Page::kScope, 8, kSaved),
+        Lin(ParamId::kScopeFall, "FALL", 5, 60, 20, 1.0f, Unit::kDbSec, Page::kScope, 9, kSaved),
+
+        // The input gate (fix list F3): the rig's, saved, never in a preset. Shares IN TRIM's
+        // place, so it follows it on SYSTEM. dBFS at the input; OFF at the bottom.
+        Lin(ParamId::kGate, "GATE", -900, -400, -700, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kOffAtMin),
+        // ARCHITECTURE.md, Diagnostics: off by default; ON adds the DEBUG page to the ring.
+        Enum(ParamId::kDebugPage, "DEBUG PAGE", names::kOffOn, 0, Page::kSystem, 5, kSaved),
+        // SCOPE: FROM, then CAPTURE (a UI action, three turns) puts it in SLOT.
+        Enum(ParamId::kScopeFrom, "FROM", names::kScopeFrom, 0, Page::kScope, 2, kSaved),
     };
 
     struct Table
@@ -344,6 +391,8 @@ inline int32_t ToRaw(ParamId id, float value)
 {
     const ParamDef& d = Def(id);
     float           r = value;
+    if((d.flags & flag::kOffAtMin) && value == 0.0f && (d.min > 0 || d.max < 0))
+        return d.min; // OFF reads as 0, outside the range (GATE: -89.9..-40 dB)
     if(d.curve == Curve::kLinear)
         r = value / d.a;
     else if(d.curve == Curve::kLog)

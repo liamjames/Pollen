@@ -86,6 +86,9 @@ inline void FormatValue(core::ParamId id, int32_t raw, char* out)
     switch(d.unit)
     {
         case Unit::kDb:
+        case Unit::kSec:
+        case Unit::kDbOct:
+        case Unit::kDbSec:
         {
             const int32_t t = fmt::Round(v * 10.0f);
             if(t % 10 == 0)
@@ -148,6 +151,9 @@ inline const char* UnitText(core::ParamId id, int32_t raw, bool big)
         case Unit::kMs: return "MS";
         case Unit::kPct: return "%";
         case Unit::kMin: return "MIN";
+        case Unit::kSec: return big ? "s" : "S";
+        case Unit::kDbOct: return big ? "dB/oct" : "DB/OCT";
+        case Unit::kDbSec: return big ? "dB/s" : "DB/S";
         case Unit::kRatio:
         case Unit::kNone: break;
     }

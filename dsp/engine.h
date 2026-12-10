@@ -1,6 +1,6 @@
 // Pollen DSP: the whole mastering chain, one Process call. Platform-free.
 //
-//   in -> TRIM -> [glitch engine: M6] -> Eq -> Multiband -> Saturator -> Limiter -> out
+//   in -> TRIM -> [glitch engine: M6] -> Eq -> Multiband -> Saturator -> Limiter -> OUTPUT -> out
 //   in -----------------------------------> delayed by Latency() ----------------> BYPASS
 //
 // Latency() = Saturator::Latency() (40) + Limiter::Latency() (lookahead + 8), in
@@ -28,12 +28,15 @@
 #include "dsp/master/saturator.h"
 #include "dsp/util/math.h"
 #include "dsp/util/smooth.h"
+#include "dsp/master/gate.h"
 
 namespace pollen
 {
 struct EngineParams
 {
-    float                  trim_db = 0.0f; // -12..12
+    float                  trim_db = 0.0f; // -24..24 (BASE + K1)
+    float                  out_db  = 0.0f; // OUTPUT, -60..0 after the limiter (BASE + mini R); -60: silent
+    dsp::GateSettings      gate;           // after IN TRIM, keyed from the input (fix list F3)
     dsp::EqSettings        eq;
     dsp::MultibandSettings comp;
     dsp::SaturatorSettings sat;
@@ -45,10 +48,23 @@ struct EngineParams
     bool                   limiter_bypass = false;
 };
 
+// The engine's stages, as the DEBUG page times them (cycles from Engine::SetClock).
+enum EngineStage
+{
+    kStageIn,    // IN TRIM and the gate
+    kStageEq,
+    kStageComp,
+    kStageSat,
+    kStageLimit, // the limiter, OUTPUT and the bypass paths
+    kNumEngineStages
+};
+
 struct EngineMeters
 {
-    float in_peak[2]  = {}; // |x| before TRIM, the most during the last call
-    float out_peak[2] = {};
+    uint32_t stage_cycles[kNumEngineStages] = {}; // summed over the call; 0 without a clock
+    float in_peak[2]   = {}; // |x| before TRIM (the converter's), the most during the last call
+    float trim_peak[2] = {}; // |x| after TRIM: what the chain is given
+    float out_peak[2]  = {};
     float band_gr_db[3] = {};
     float limiter_gr_db = 0.0f;
 };
@@ -149,6 +165,7 @@ class Engine
     void Init(float sample_rate = dsp::kSampleRate)
     {
         sample_rate_ = sample_rate;
+        gate_.Init(sample_rate);
         eq_.Init(sample_rate);
         comp_.Init(sample_rate);
         sat_.Init(sample_rate);
@@ -166,7 +183,9 @@ class Engine
     // New settings; they glide (each block smooths its own).
     void Set(const EngineParams& p)
     {
-        trim_t_ = dsp::DbToGain(dsp::Clamp(p.trim_db, -12.0f, 12.0f));
+        trim_t_ = dsp::DbToGain(dsp::Clamp(p.trim_db, -24.0f, 24.0f));
+        out_t_  = p.out_db <= -59.95f ? 0.0f : dsp::DbToGain(p.out_db > 0.0f ? 0.0f : p.out_db);
+        gate_.Set(p.gate);
         eq_.SetTarget(p.eq);
         comp_.SetTarget(p.comp);
         sat_.Set(p.sat);
@@ -186,6 +205,7 @@ class Engine
         sat_.Snap();
         lim_.Snap();
         trim_.Snap(trim_t_);
+        out_.Snap(out_t_);
         for(engine::Xfade* x : {&bypass_, &eq_x_, &comp_x_, &sat_x_, &lim_x_})
             x->Snap(x->target);
         dry_.Reset(Latency());
@@ -195,6 +215,7 @@ class Engine
     // Silence every state (delay lines, filters, detectors).
     void Reset()
     {
+        gate_.Reset();
         eq_.ResetState();
         comp_.ResetState();
         sat_.Reset();
@@ -210,10 +231,17 @@ class Engine
     // In-to-out delay in samples, of the processed path and of bypass alike.
     int Latency() const { return dsp::Saturator::Latency() + lim_.Latency(); }
 
+    // A cycle counter for the DEBUG page's per-stage figures (the firmware's DWT); none on
+    // the host. Five reads a chunk when set.
+    using CycleClock = uint32_t (*)();
+    void SetClock(CycleClock clock) { clock_ = clock; }
+
     void Process(const float* const in[2], float* const out[2], int n, EngineMeters& m)
     {
+        for(uint32_t& s : m.stage_cycles)
+            s = 0;
         for(int c = 0; c < 2; ++c)
-            m.in_peak[c] = m.out_peak[c] = 0.0f;
+            m.in_peak[c] = m.trim_peak[c] = m.out_peak[c] = 0.0f;
         for(float& g : m.band_gr_db)
             g = 0.0f;
         int done = 0;
@@ -257,8 +285,19 @@ class Engine
         }
     }
 
+    uint32_t Stamp() const { return clock_ != nullptr ? clock_() : 0u; }
+    void     Lap(EngineMeters& m, int stage, uint32_t& t) const
+    {
+        if(clock_ == nullptr)
+            return;
+        const uint32_t now = clock_();
+        m.stage_cycles[stage] += now - t;
+        t = now;
+    }
+
     void ProcessChunk(const float* const in[2], float* const out[2], int n, EngineMeters& m)
     {
+        uint32_t t = Stamp();
         float* l = a_[0];
         float* r = a_[1];
         for(int i = 0; i < n; ++i)
@@ -268,8 +307,14 @@ class Engine
             const float g = trim_.Next(trim_t_, k_trim_);
             l[i]          = in[0][i] * g;
             r[i]          = in[1][i] * g;
+            m.trim_peak[0] = std::fmax(m.trim_peak[0], std::fabs(l[i]));
+            m.trim_peak[1] = std::fmax(m.trim_peak[1], std::fabs(r[i]));
         }
         trim_.Settle(trim_t_, 1e-6f);
+
+        // Input gate: silence under its threshold, so the gain after it can't lift the floor
+        gate_.Process(in[0], in[1], l, r, n);
+        Lap(m, kStageIn, t);
 
         // (The glitch engine goes here in M6.)
 
@@ -278,11 +323,13 @@ class Engine
         float* ch[2] = {l, r};
         eq_.Process(ch, 2, n);
         Blend(eq_x_, l, r, d_[0], d_[1], n);
+        Lap(m, kStageEq, t);
 
         // 3-band compressor
         Copy(l, r, n);
         comp_.Process(l, r, n);
         Blend(comp_x_, l, r, d_[0], d_[1], n);
+        Lap(m, kStageComp, t);
 
         // Saturator: its bypass is its input, delayed by its latency
         for(int i = 0; i < n; ++i)
@@ -299,6 +346,7 @@ class Engine
         sat_pos_ += static_cast<uint32_t>(n);
         sat_.Process(l, r, n);
         Blend(sat_x_, l, r, d_[0], d_[1], n);
+        Lap(m, kStageSat, t);
 
         // Limiter: its bypass is its input, delayed by its latency (which can move)
         lim_dry_.SetLength(lim_.Latency());
@@ -306,6 +354,19 @@ class Engine
             lim_dry_.Tick(l[i], r[i], d_[0][i], d_[1][i]);
         lim_.Process(l, r, n);
         Blend(lim_x_, l, r, d_[0], d_[1], n);
+
+        // OUTPUT: a cut after the limiter, so the ceiling holds. Not on the bypass path,
+        // so BYPASS can be compared at a matched level. Skipped at rest on 0 dB.
+        if(!out_.Settled(1.0f) || out_t_ != 1.0f)
+        {
+            for(int i = 0; i < n; ++i)
+            {
+                const float g = out_.Next(out_t_, k_trim_);
+                l[i] *= g;
+                r[i] *= g;
+            }
+            out_.Settle(out_t_, 1e-4f); // float stalls ~1e-5 short of 1.0 at this k: snap the last 0.001 dB
+        }
 
         // Global bypass: the raw input, delayed by the whole latency
         dry_.SetLength(Latency());
@@ -331,6 +392,7 @@ class Engine
             m.out_peak[0] = std::fmax(m.out_peak[0], std::fabs(yl));
             m.out_peak[1] = std::fmax(m.out_peak[1], std::fabs(yr));
         }
+        Lap(m, kStageLimit, t);
     }
 
     void Copy(const float* l, const float* r, int n)
@@ -343,13 +405,16 @@ class Engine
     }
 
     float               sample_rate_ = 0.0f;
+    CycleClock          clock_ = nullptr;
+    dsp::Gate           gate_;
     dsp::Eq             eq_;
     dsp::Multiband      comp_;
     dsp::Saturator      sat_;
     dsp::Limiter        lim_;
     engine::FadedDelay  dry_, lim_dry_;
     engine::Xfade       bypass_, eq_x_, comp_x_, sat_x_, lim_x_;
-    dsp::Smooth2        trim_;
+    dsp::Smooth2        trim_, out_;
+    float               out_t_ = 1.0f;
     float               trim_t_ = 0.0f, k_trim_ = 0.0f;
     float               sat_dry_[2][kSatRing];
     uint32_t            sat_pos_ = 0;
