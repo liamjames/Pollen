@@ -7,8 +7,8 @@
 //   4. The boot screen for about 1 s (until the left encoder is let go, after a safe boot),
 //      then the page that was saved.
 //
-// The main loop: encoder turns and presses -> ui::InputModel -> ui::Ui; a frame at most
-// every 33 ms; brightness; autosave 3 s after the last edit.
+// The main loop: encoder turns and presses -> ui::InputModel -> ui::Ui; meters and knobs
+// every 33 ms, a frame as often as the page needs (Ui::FrameMs: 33 or 100 ms); brightness; autosave 3 s after the last edit.
 #include <cstring>
 #include "app/app.h"
 #include "core/boot.h"
@@ -23,6 +23,7 @@ core::ParamStore            store;
 core::CommandQueue<4>       commands;
 core::Seqlock<core::Meters> meters;
 volatile uint8_t            overload_level = 0;
+volatile bool               reset_cpu_peaks = false;
 
 namespace
 {
@@ -77,6 +78,20 @@ namespace
             store.Snapshot(save_set);
             return storage.SavePreset(slot - core::kFactoryPresets - 1, save_set, static_cast<uint8_t>(origin));
         }
+        void ResetCpuPeaks() override { reset_cpu_peaks = true; }
+
+        bool CaptureReference(int slot, int from) override
+        {
+            core::RefTrace t;
+            const bool     clear = from == static_cast<int>(core::RefFrom::kClear);
+            if(!clear && !ScopeCapture(from, t))
+                return false;
+            if(!storage.SaveReference(slot, t.shape, t.level, clear))
+                return false;
+            SetScopeReference(slot, !clear, t);
+            return true;
+        }
+
         bool UserSlot(int slot, int& origin) const override
         {
             core::RecordInfo info;
@@ -305,6 +320,12 @@ int main()
     autosave.Reset(store.Edits()); // nothing to save until something is edited
 
     InitScope(hw.AudioSampleRate());
+    for(int s = 0; s < core::ScopeData::kSlots; ++s) // the reference slots, from sector 14
+    {
+        core::RefTrace t;
+        if(storage.LoadReference(s, t.shape, t.level))
+            SetScopeReference(s, true, t);
+    }
     StartAudio(); // silent first, then a 100 ms fade-in
     Stage("E AUDIO");
 
@@ -322,6 +343,7 @@ int main()
         ui.Notice(boot.notice, System::GetNow());
 
     uint32_t           last_frame = System::GetNow() - kFrameMs;
+    uint32_t           last_draw  = last_frame;
     core::OverloadGuard overload;
     core::Meters m;
     for(;;)
@@ -348,8 +370,16 @@ int main()
             if(const char* step = overload.Update(now, m.hot_blocks, m.warm_blocks, store.Get(ParamId::kTruePeak)))
                 ui.Notice(step, now);
             overload_level = overload.Get();
-            ui.Draw(canvas, m, now);
-            ShowFrame(canvas);
+            ui.Track(m, now); // LIMIT's history and the clip lights, every tick
+            if(now - last_draw >= ui.FrameMs(now) - 1) // paced: fewer I2C frames near the audio (F3)
+            {
+                last_draw         = now;
+                const uint32_t c0 = kali::Cycles::Now();
+                ui.Draw(canvas, m, now);
+                ShowFrame(canvas);
+                const uint32_t us = (kali::Cycles::Now() - c0) / (System::GetSysClkFreq() / 1000000u);
+                ui.SetDebug(us, overload_level);
+            }
             const int32_t b = store.Get(ParamId::kBrightness);
             if(b != brightness)
             {

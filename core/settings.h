@@ -45,6 +45,10 @@ constexpr int      kHalf          = kSector / 2;
 constexpr int      kFooterAt      = kSector - 8; // journal commit: magic u16, target u16, CRC u32
 constexpr uint16_t kJournalMagic  = 0x4A50u;      // 'PJ'
 constexpr int      kAutosaveMs    = 3000;
+constexpr int      kRefSector     = 14;
+constexpr int      kRefStride     = 1024; // R1-R4 at 0, 1024, 2048, 3072
+constexpr int      kRefColumns    = 128;
+constexpr int      kRefPairs      = 17;   // the payload in 8-byte units: level i16, 0 i16, 0 u32, 128 shape bytes
 
 static_assert(kHeaderBytes + kNumParams * kPairBytes <= kHalf - 8, "a preset record fits half a sector");
 
@@ -52,6 +56,7 @@ enum class RecordKind : uint8_t
 {
     kSettings = 1,
     kPreset   = 2,
+    kReference = 3, // a SCOPE reference trace (M4)
 };
 
 // CRC-32 (IEEE 802.3, reflected, as zlib), bitwise: records are small and rare.
@@ -150,7 +155,7 @@ inline bool Check(const uint8_t* in, int capacity, RecordInfo& info)
     info.origin   = in[14];
     info.version  = version;
     info.bytes    = bytes;
-    return info.kind == RecordKind::kSettings || info.kind == RecordKind::kPreset;
+    return info.kind == RecordKind::kSettings || info.kind == RecordKind::kPreset || info.kind == RecordKind::kReference;
 }
 
 // Applies a checked record's values to `p` (clamped), only those its kind may hold.
@@ -247,13 +252,48 @@ class Storage
         std::memset(buf_ + kFooterAt, 0xFF, kSector - kFooterAt);
         if(Encode(p, RecordKind::kPreset, static_cast<uint8_t>(slot), 0, origin, buf_ + half, kHalf - 8) == 0)
             return false;
-        uint8_t footer[8];
-        rec::Put16(footer, kJournalMagic);
-        rec::Put16(footer + 2, static_cast<uint16_t>(target));
-        rec::Put32(footer + 4, Crc32(buf_, kFooterAt));
-        return flash_.Erase(kSpareSector) && flash_.Write(kSpareSector, 0, buf_, kFooterAt)
-               && flash_.Write(kSpareSector, kFooterAt, footer, 8) // the commit
-               && flash_.Erase(target) && flash_.Write(target, 0, buf_, kFooterAt) && flash_.Erase(kSpareSector);
+        return JournalWrite(target);
+    }
+
+    // SCOPE reference slots 0-3 (R1-R4), in sector 14 through the same journal as the
+    // presets, so a power cut leaves every slot old or new. `shape`: 128 columns in 0.5 dB
+    // steps about `level` (0.1 dB). clear: empty the slot.
+    bool SaveReference(int slot, const int8_t* shape, int16_t level, bool clear = false)
+    {
+        if(slot < 0 || slot >= 4)
+            return false;
+        std::memcpy(buf_, flash_.Read(kRefSector), kSector);
+        uint8_t* at = buf_ + slot * kRefStride;
+        std::memset(at, 0xFF, kRefStride);
+        std::memset(buf_ + kFooterAt, 0xFF, kSector - kFooterAt);
+        if(!clear)
+        {
+            const int bytes = kHeaderBytes + kRefPairs * kPairBytes;
+            std::memset(at, 0, bytes);
+            rec::Put32(at + 0, kRecordMagic);
+            rec::Put16(at + 4, kFormatVersion);
+            at[6] = static_cast<uint8_t>(RecordKind::kReference);
+            at[7] = static_cast<uint8_t>(slot);
+            rec::Put16(at + 12, static_cast<uint16_t>(kRefPairs));
+            rec::Put16(at + kHeaderBytes, static_cast<uint16_t>(level));
+            std::memcpy(at + kHeaderBytes + 8, shape, kRefColumns);
+            rec::Put32(at + 16, Crc32(at, bytes));
+        }
+        return JournalWrite(kRefSector);
+    }
+
+    bool LoadReference(int slot, int8_t* shape, int16_t& level) const
+    {
+        if(slot < 0 || slot >= 4)
+            return false;
+        const uint8_t* d = flash_.Read(kRefSector) + slot * kRefStride;
+        RecordInfo     info;
+        if(!Check(d, kRefStride - 8, info) || info.kind != RecordKind::kReference || info.slot != slot
+           || info.bytes != kHeaderBytes + kRefPairs * kPairBytes)
+            return false;
+        level = static_cast<int16_t>(rec::Get16(d + kHeaderBytes));
+        std::memcpy(shape, d + kHeaderBytes + 8, kRefColumns);
+        return true;
     }
 
     // Is the user slot in use, and what did it start from?
@@ -278,6 +318,19 @@ class Storage
     }
 
   private:
+    // buf_ (a whole sector image) to `target`: the spare first, committed by its footer,
+    // then the target, then the spare erased. RecoverJournal finishes a cut one.
+    bool JournalWrite(int target)
+    {
+        uint8_t footer[8];
+        rec::Put16(footer, kJournalMagic);
+        rec::Put16(footer + 2, static_cast<uint16_t>(target));
+        rec::Put32(footer + 4, Crc32(buf_, kFooterAt));
+        return flash_.Erase(kSpareSector) && flash_.Write(kSpareSector, 0, buf_, kFooterAt)
+               && flash_.Write(kSpareSector, kFooterAt, footer, 8) // the commit
+               && flash_.Erase(target) && flash_.Write(target, 0, buf_, kFooterAt) && flash_.Erase(kSpareSector);
+    }
+
     static bool Blank(const uint8_t* d, int n)
     {
         for(int i = 0; i < n; ++i)
@@ -293,7 +346,7 @@ class Storage
             return;
         const int target = rec::Get16(j + kFooterAt + 2);
         const bool committed = rec::Get16(j + kFooterAt) == kJournalMagic && target >= kPresetSector0
-                               && target < kPresetSector0 + kUserSlots / 2
+                               && (target < kPresetSector0 + kUserSlots / 2 || target == kRefSector)
                                && rec::Get32(j + kFooterAt + 4) == Crc32(j, kFooterAt);
         if(committed)
         {

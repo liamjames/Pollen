@@ -53,7 +53,7 @@ struct LimiterSettings
     float    lookahead_ms = 2.0f;  // 1..5
     float    release_ms   = 80.0f; // 10..1000; with AUTO, the fast release
     bool     auto_release = true;
-    TruePeak true_peak    = TruePeak::kOff;
+    TruePeak true_peak    = TruePeak::k4x; // D3 (2026-12-10): on by default
     bool     makeup       = false; // gain of 1 / ceiling after the clip: peaks at 0 dBFS
 };
 

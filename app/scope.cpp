@@ -9,6 +9,7 @@
 //
 // Its cost is measured with the DWT cycle counter, less the cycles the audio callback
 // took while the analyser was interrupted (callback_cycles), over one-second windows.
+#include <cstring>
 #include "app/app.h"
 #include "app/cmsis_fft.h"
 #include "core/scope.h"
@@ -30,7 +31,29 @@ namespace
     float                   fall_set = -1.0f, avg_set = -1.0f;
     uint32_t                window_start = 0, window_cycles = 0; // the CPU figure's window
     uint32_t                cycles_per_s = 1;
+    bool                    refs_changed = false;
 } // namespace
+
+bool ScopeCapture(int from, core::RefTrace& out)
+{
+    if(from == static_cast<int>(core::RefFrom::kAverage))
+    {
+        if(frame.frames == 0)
+            return false;
+        out = core::MakeReference(frame.avg);
+        return true;
+    }
+    out = core::CurveReference(static_cast<core::RefFrom>(from));
+    return true;
+}
+
+void SetScopeReference(int slot, bool valid, const core::RefTrace& t)
+{
+    std::memcpy(frame.ref[slot], t.shape, sizeof(frame.ref[slot]));
+    frame.ref_level[slot] = t.level;
+    frame.ref_valid[slot] = valid;
+    refs_changed          = true;
+}
 
 void InitScope(float sample_rate)
 {
@@ -50,6 +73,12 @@ bool RunScope(ui::Ui& ui)
         spectrum.SetAverage(avg);
     }
     bool shown = false;
+    if(refs_changed)
+    {
+        refs_changed = false;
+        ui.Scope(frame);
+        shown = true;
+    }
     while(scope_ring.Available() >= 512)
     {
         const uint32_t t0 = kali::Cycles::Now(), cb0 = callback_cycles;

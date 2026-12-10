@@ -4,6 +4,8 @@
 #include <complex>
 #include <vector>
 #include "dsp/analysis/fft.h"
+#include <cstring>
+#include "core/scope.h"
 #include "dsp/analysis/spectrum.h"
 #include "measure.h"
 #include "test.h"
@@ -221,4 +223,104 @@ TEST(spectrum_low_band_rejects_what_the_decimator_would_fold)
         METRIC("%7.0f Hz: loudest low-band column %+.1f dB re the tone's column", f, rel);
     }
     CHECK(worst < -60.0);
+}
+
+TEST(scope_reference_capture_replay_and_normalise)
+{
+    // ROADMAP M4: capturing a signal and then playing the same signal gives a DIFF within
+    // +-0.5 dB. Pink noise's long-term average (10 s) becomes R1 (0.5 dB steps about a
+    // 0.1 dB level); another 10 s of pink noise (a new seed) is compared with it.
+    using namespace ::pollen::core;
+    static Spectrum<> s;
+    s.Init(48000.0f);
+    s.SetAverage(10.0f);
+    Feed(s, Pink(48000 * 12, 0.1, 1));
+    static ScopeData d;
+    float            avg[ScopeData::kColumns];
+    for(int c = 0; c < ScopeData::kColumns; ++c)
+        avg[c] = s.Average(c);
+    const RefTrace t = MakeReference(avg);
+    std::memcpy(d.ref[0], t.shape, sizeof(t.shape));
+    d.ref_level[0] = t.level;
+    d.ref_valid[0] = true;
+    double quant = 0;
+    for(int c = 0; c < ScopeData::kColumns; ++c)
+        quant = std::fmax(quant, std::fabs(double(RefDb(d, 0, c) - avg[c])));
+
+    // the same signal again (ROADMAP's check), and different pink noise (the averaging's
+    // spread: the low columns have few bins, so they wander most)
+    static Spectrum<> s2;
+    s2.Init(48000.0f);
+    s2.SetAverage(10.0f);
+    Feed(s2, Pink(48000 * 12, 0.1, 1));
+    double worst = 0;
+    for(int c = 0; c < ScopeData::kColumns; ++c)
+        worst = std::fmax(worst, std::fabs(double(s2.Average(c) - RefDb(d, 0, c))));
+    static Spectrum<> s4;
+    s4.Init(48000.0f);
+    s4.SetAverage(10.0f);
+    Feed(s4, Pink(48000 * 12, 0.1, 2));
+    double other_lo = 0, other_hi = 0;
+    for(int c = 0; c < ScopeData::kColumns; ++c)
+    {
+        const double e = std::fabs(double(s4.Average(c) - RefDb(d, 0, c)));
+        (ScopeColumnHz(c) < 100.0 ? other_lo : other_hi) = std::fmax(ScopeColumnHz(c) < 100.0 ? other_lo : other_hi, e);
+    }
+
+    // NORMALISE: the same noise 10 dB quieter reads 10 dB down without it, flat with it
+    static Spectrum<> s3;
+    s3.Init(48000.0f);
+    s3.SetAverage(10.0f);
+    Feed(s3, Pink(48000 * 12, 0.1 / 3.1623, 1));
+    float quiet[ScopeData::kColumns];
+    for(int c = 0; c < ScopeData::kColumns; ++c)
+        quiet[c] = s3.Average(c);
+    const float off = NormOffset(d, 0, quiet);
+    double      norm_worst = 0;
+    for(int c = 0; c < ScopeData::kColumns; ++c)
+        norm_worst = std::fmax(norm_worst, std::fabs(double(quiet[c] - (RefDb(d, 0, c) + off))));
+
+    // the preset curves: FLAT is pink's slope, WARM and BRIGHT 1 dB/oct either side
+    const RefTrace flat = CurveReference(RefFrom::kFlat), warm = CurveReference(RefFrom::kWarm),
+                   bright = CurveReference(RefFrom::kBright);
+    ScopeData      cd;
+    for(int k = 0; k < 3; ++k)
+    {
+        const RefTrace& r = k == 0 ? flat : k == 1 ? warm : bright;
+        std::memcpy(cd.ref[k], r.shape, sizeof(r.shape));
+        cd.ref_level[k] = r.level;
+    }
+    const double decades = 3.0, octs = decades * std::log2(10.0);
+    const double flat_slope   = double(RefDb(cd, 0, 0) - RefDb(cd, 0, 127)) / octs;
+    const double warm_slope   = double(RefDb(cd, 1, 0) - RefDb(cd, 1, 127)) / octs;
+    const double bright_slope = double(RefDb(cd, 2, 0) - RefDb(cd, 2, 127)) / octs;
+    METRIC("reference: stored within %.2f dB of the average; the same pink replayed, DIFF worst %.2f dB (ROADMAP: 0.5); "
+           "other pink noise %.2f dB above 100 Hz, %.2f below; "
+           "10 dB quieter with NORMALISE: offset %.2f dB, worst %.2f dB; curves FLAT %.2f, WARM %.2f, BRIGHT %.2f dB/oct",
+           quant, worst, other_hi, other_lo, double(off), norm_worst, flat_slope, warm_slope, bright_slope);
+    CHECK(quant <= 0.26 && worst <= 0.5 && std::fabs(double(off) + 10.0) < 0.3 && norm_worst <= 0.5);
+    CHECK(std::fabs(flat_slope - 3.0) < 0.02 && std::fabs(warm_slope - 4.0) < 0.02 && std::fabs(bright_slope - 2.0) < 0.02);
+}
+
+TEST(scope_band_difference_as_cv)
+{
+    // SCOPE.md, CV out option: each band's difference from the reference, +-5 V for +-10 dB.
+    using namespace ::pollen::core;
+    static ScopeData d;
+    float            live[ScopeData::kColumns];
+    for(int c = 0; c < ScopeData::kColumns; ++c)
+    {
+        d.ref[0][c]     = 0;
+        const double hz = ScopeColumnHz(c);
+        live[c]         = hz < 200.0 ? 3.0f : hz < 2000.0 ? -1.0f : 14.0f;
+    }
+    d.ref_level[0] = 0;
+    d.ref_valid[0] = true;
+    float diff[3];
+    BandDiffs(d, 0, live, 0.0f, 200.0f, 2000.0f, diff);
+    const float v[3] = {BandDiffVolts(diff[0]), BandDiffVolts(diff[1]), BandDiffVolts(diff[2])};
+    METRIC("band difference CV: +3 / -1 / +14 dB read %.2f / %.2f / %.2f dB, %.2f / %.2f / %.2f V (clamped at 5)",
+           double(diff[0]), double(diff[1]), double(diff[2]), double(v[0]), double(v[1]), double(v[2]));
+    CHECK(std::fabs(diff[0] - 3.0f) < 1e-4f && std::fabs(diff[1] + 1.0f) < 1e-4f && std::fabs(diff[2] - 14.0f) < 1e-4f);
+    CHECK(v[0] == 1.5f && v[1] == -0.5f && v[2] == 5.0f);
 }

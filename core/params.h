@@ -57,8 +57,9 @@ enum class Page : uint8_t
     kKnobs,
     kPresets,
     kSystem,
+    kDebug, // ARCHITECTURE.md, Diagnostics: in the ring only with SYSTEM -> DEBUG PAGE ON
 };
-constexpr int kNumPages = 13;
+constexpr int kNumPages = 14;
 
 namespace flag
 {
@@ -140,6 +141,9 @@ enum class ParamId : uint16_t
     kScopeChannel,
     kScopeNorm,
     kScopeFall,
+    kGate, // F3: the input gate (SYSTEM, after IN TRIM; appended: ids are storage keys)
+    kDebugPage, // M3: SYSTEM -> DEBUG PAGE adds the DEBUG page to the ring
+    kScopeFrom, // M4: what CAPTURE puts in the slot (the average or a preset curve, or CLEAR)
 
     kCount
 };
@@ -175,7 +179,7 @@ namespace names
                                                   "U10", "U11", "U12", "U13", "U14", "U15", "U16"};
     inline constexpr const char* kKnobPop[]   = {"TOUCH", "PAGE", "OFF"};
     inline constexpr const char* kPages[]     = {"-",    "HOME", "SCOPE", "GLITCH", "CLOCK",   "EQ",    "COMP",
-                                                 "SAT",  "LIMIT", "CV",   "KNOBS",  "PRESETS", "SYSTEM"};
+                                                 "SAT",  "LIMIT", "CV",   "KNOBS",  "PRESETS", "SYSTEM", "DEBUG"};
     inline constexpr const char* kHomeView[]  = {"METERS", "BIG", "SCOPE"};
     inline constexpr const char* kSlope[]     = {"12DB", "24DB"};
     inline constexpr const char* kChar[]      = {"VCA", "FET", "OPTO"};
@@ -186,6 +190,7 @@ namespace names
     inline constexpr const char* kScopeView[] = {"OVERLAY", "DIFF", "AVG"};
     inline constexpr const char* kScopeSlot[] = {"R1", "R2", "R3", "R4"};
     inline constexpr const char* kScopeSrc[]  = {"OUT", "IN"};
+    inline constexpr const char* kScopeFrom[] = {"AVG", "FLAT", "WARM", "BRIGHT", "CLEAR"};
     inline constexpr const char* kScopeChan[] = {"MONO", "L", "R", "SIDE"};
 } // namespace names
 
@@ -284,7 +289,7 @@ namespace detail
         Lin(ParamId::kLookahead, "LOOKAHEAD", 10, 50, 20, 0.1f, Unit::kMs, Page::kLimit, 3, kSound | kXfade),
         Log(ParamId::kLimRelease, "RELEASE", 40, 120, 76, 1.0f, 40.0f, Unit::kMs, Page::kLimit, 4, kSound | kSmooth),
         Enum(ParamId::kLimRelMode, "REL MODE", names::kRelMode, 1, Page::kLimit, 5, kSound | kXfade),
-        Enum(ParamId::kTruePeak, "TRUE PEAK", names::kTruePeak, 0, Page::kLimit, 6, kSound | kXfade),
+        Enum(ParamId::kTruePeak, "TRUE PEAK", names::kTruePeak, 2, Page::kLimit, 6, kSound | kXfade),
 
         // The rig's output level, not the sound: saved, never in a preset. Mini R cuts from
         // this BASE (fully clockwise) by up to 60 dB; at -60 dB the engine is silent.
@@ -301,6 +306,14 @@ namespace detail
         Enum(ParamId::kScopeChannel, "CHANNEL", names::kScopeChan, 0, Page::kScope, 7, kSaved),
         Enum(ParamId::kScopeNorm, "NORMALISE", names::kOffOn, 1, Page::kScope, 8, kSaved),
         Lin(ParamId::kScopeFall, "FALL", 5, 60, 20, 1.0f, Unit::kDbSec, Page::kScope, 9, kSaved),
+
+        // The input gate (fix list F3): the rig's, saved, never in a preset. Shares IN TRIM's
+        // place, so it follows it on SYSTEM. dBFS at the input; OFF at the bottom.
+        Lin(ParamId::kGate, "GATE", -900, -400, -700, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kOffAtMin),
+        // ARCHITECTURE.md, Diagnostics: off by default; ON adds the DEBUG page to the ring.
+        Enum(ParamId::kDebugPage, "DEBUG PAGE", names::kOffOn, 0, Page::kSystem, 5, kSaved),
+        // SCOPE: FROM, then CAPTURE (a UI action, three turns) puts it in SLOT.
+        Enum(ParamId::kScopeFrom, "FROM", names::kScopeFrom, 0, Page::kScope, 2, kSaved),
     };
 
     struct Table
@@ -378,6 +391,8 @@ inline int32_t ToRaw(ParamId id, float value)
 {
     const ParamDef& d = Def(id);
     float           r = value;
+    if((d.flags & flag::kOffAtMin) && value == 0.0f && (d.min > 0 || d.max < 0))
+        return d.min; // OFF reads as 0, outside the range (GATE: -89.9..-40 dB)
     if(d.curve == Curve::kLinear)
         r = value / d.a;
     else if(d.curve == Curve::kLog)

@@ -15,6 +15,7 @@
 #include "core/meters.h"
 #include "core/overload.h"
 #include "core/params.h"
+#include "core/scope.h"
 #include "core/scope_ring.h"
 #include "kali/kali.h"
 #include "ui/canvas.h"
@@ -32,6 +33,9 @@ extern core::CommandQueue<4>       commands;
 extern core::Seqlock<core::Meters> meters;
 // The overload response's level (core/overload.h), set by the main loop, read by the callback.
 extern volatile uint8_t overload_level;
+// DEBUG: set by the main loop (hold right on DEBUG), cleared by the callback once it has
+// reset the CPU peaks.
+extern volatile bool reset_cpu_peaks;
 
 // audio.cpp: starts the callback. The output is silent until the first block, then fades
 // in over kFadeInMs (ARCHITECTURE.md, Power-up): the store must hold the boot state first.
@@ -65,6 +69,10 @@ extern volatile uint32_t               callback_cycles;
 void                                   InitScope(float sample_rate);
 bool                                   RunScope(ui::Ui& ui);
 float                                  ScopeCpu(); // the analyser's share of the CPU, over the last second
+// Reference slots (M4): what CAPTURE takes (FROM: the average, or a preset curve; false
+// with no frame yet), and a slot's trace for the UI (RunScope sends it with the next call).
+bool ScopeCapture(int from, core::RefTrace& out);
+void SetScopeReference(int slot, bool valid, const core::RefTrace& t);
 
 // display.cpp
 void ShowFrame(const ui::Canvas& c); // skipped by the driver if nothing changed

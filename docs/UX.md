@@ -229,7 +229,7 @@ The order follows a set, roughly: watch, glitch, then shape the sound, then setu
 | Page | Tag | Panel | Parameters |
 |---|---|---|---|
 | HOME | — | (meters) | — (right encoder: view) |
-| SCOPE | — | (plot) | VIEW, SLOT, CAPTURE (3 turns), SOURCE (OUT/IN), AVG TIME, TILT, RANGE, CHANNEL, NORMALISE, FALL |
+| SCOPE | — | (plot) | VIEW, SLOT, FROM (AVG / FLAT / WARM / BRIGHT / CLEAR), CAPTURE (3 turns), SOURCE (OUT/IN), AVG TIME, TILT, RANGE, CHANNEL, NORMALISE, FALL |
 | GLITCH | GLT | Repeat shape | TYPE base, RANDOM, TRIGGER (MOMENT/ONE SHOT), MIX MODE, QUANTISE, SMOOTH, DECAY base, FILTER, FILTER AMT, CRUSH |
 | CLOCK | CLK | Tempo, jitter, pulses | PPQN, BAR LEN, CLK OUT (DIV), CLK OUT DELAY, TAP/INT BPM |
 | EQ | EQ | (whole-screen plot: spectrum, target, response, handles, band splits) | HPF, HPF SLOPE, LOW GAIN, LOW FREQ, BELL GAIN, BELL FREQ, BELL Q, HIGH GAIN, HIGH FREQ |
@@ -240,7 +240,7 @@ The order follows a set, roughly: watch, glitch, then shape the sound, then setu
 | KNOBS | KNB | Knob positions: a bar per knob (TILT's from the centre), the edited knob's number inverted | CV BASE for each knob, in panel order and named by the knob (`K7 SAT DRIVE`): the same values as on the blocks' pages. M3 has K1, K6, K7, K8, mini L and mini R (OUTPUT, -60..0 dB, saved with the rig, not in a preset); then KNOB POP |
 | MIDI | MID | Last message received | CHANNEL, LEARN, CLEAR LEARN (3 turns), PROG CHANGE, CLOCK SOURCE (M7; see below) |
 | PRESETS | PRE | Slot list | SLOT (F1-F8, U1-U16), LOAD (3 turns), SAVE (3 turns) |
-| SYSTEM | SYS | CPU now / peak | BYPASS, IN TRIM base (K1 adds to it), BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), DEBUG PAGE, INIT ALL (3 turns), version |
+| SYSTEM | SYS | CPU now / peak | BYPASS, IN TRIM base (K1 adds to it), GATE (input gate threshold, OFF / -89.9 to -40 dBFS, default -70), BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), DEBUG PAGE, INIT ALL (3 turns), version |
 
 ![SAT](ux/sat.png)
 ![LIMIT](ux/limit.png)
@@ -337,6 +337,7 @@ At power-up:
   - Any touch restores it at once.
   - HOME shifts its whole layout by 1 px every 5 minutes (a 2 x 2 px cycle).
   - Labels are the main burn-in risk, since meters move.
+- **Frame rate:** pages with a live spectrum (SCOPE, EQ, HOME's SCOPE view), the touch view and the second after an encoder moves get 30 frames a second; everything else idles at 10, since each frame's I2C traffic reaches the audio input (fix list F3).
 - **Brightness:** SYSTEM → BRIGHTNESS sets the SSD1306 contrast. Dark stages want it low.
 - **Latency of the screen:** meters and the touch view update at 30 frames a second. The scope trails the audio by about 50 ms, which is fine for a balance display.
 - **Nothing hides behind a timeout except overlays.** Pages stay where you leave them. Only the touch view (1.2 s), notices (1.5 s) and the SCOPE edit line (2 s) time out.

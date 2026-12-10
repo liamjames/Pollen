@@ -252,3 +252,71 @@ TEST(storage_autosave_waits_for_the_edits_to_stop)
     CHECK(!a.Tick(9001, 3));
     CHECK(a.Tick(12001, 3));
 }
+
+TEST(storage_reference_slots_round_trip_and_survive_a_power_cut)
+{
+    // SCOPE's R1-R4 share sector 14 and go through the presets' journal. With R2 stored,
+    // cut the power at every point of storing R1 (and again during the repair on some
+    // trials): R2 always survives, R1 is old or new, and the presets are untouched.
+    FakeFlash& f = Flash();
+    int8_t     a[128], b[128], keep[128];
+    for(int c = 0; c < 128; ++c)
+    {
+        a[c]    = int8_t(c - 64);
+        b[c]    = int8_t(64 - c);
+        keep[c] = int8_t((c * 7) % 120 - 60);
+    }
+    int trials = 0, old_seen = 0, new_seen = 0, bad = 0;
+    for(long cut = 0; cut <= 21000; cut += (cut % 4096 < 64 || cut % 4096 > 4000 ? 1 : 97), ++trials)
+    {
+        f = FakeFlash();
+        {
+            Storage<FakeFlash> s(f);
+            ParamSet           x;
+            s.Boot(x);
+            CHECK(s.SaveReference(0, a, -200) && s.SaveReference(1, keep, -315) && s.SavePreset(0, State(3), 2));
+            f.budget = cut;
+            s.SaveReference(0, b, -180);
+        }
+        if(trials % 3 == 0)
+        {
+            f.PowerUp();
+            f.budget = (cut * 7) % 9000;
+            Storage<FakeFlash> s(f);
+            ParamSet           x;
+            s.Boot(x);
+        }
+        f.PowerUp();
+        Storage<FakeFlash> s(f);
+        ParamSet           x, u1;
+        s.Boot(x);
+        int8_t  r1[128], r2[128];
+        int16_t l1 = 0, l2 = 0;
+        u1.Defaults();
+        const bool ok1 = s.LoadReference(0, r1, l1), ok2 = s.LoadReference(1, r2, l2);
+        if(!ok2 || l2 != -315 || std::memcmp(r2, keep, 128) != 0 || !ok1 || !s.LoadPreset(0, u1)
+           || !SameMasked(u1, State(3), flag::kPreset))
+            ++bad;
+        else if(l1 == -200 && std::memcmp(r1, a, 128) == 0)
+            ++old_seen;
+        else if(l1 == -180 && std::memcmp(r1, b, 128) == 0)
+            ++new_seen;
+        else
+            ++bad;
+    }
+    // CLEAR empties a slot; an empty slot loads nothing
+    f = FakeFlash();
+    Storage<FakeFlash> s(f);
+    ParamSet           x;
+    s.Boot(x);
+    int8_t  r[128];
+    int16_t l = 0;
+    const bool empty_at_first = !s.LoadReference(3, r, l);
+    CHECK(s.SaveReference(3, a, -100) && s.LoadReference(3, r, l) && l == -100 && std::memcmp(r, a, 128) == 0);
+    CHECK(s.SaveReference(3, a, 0, true) && !s.LoadReference(3, r, l));
+    METRIC("reference slots: %d cut points while storing R1 (a third also cut during the repair): old %d, new %d, "
+           "neither %d; empty at first %s, CLEAR empties",
+           trials, old_seen, new_seen, bad, empty_at_first ? "yes" : "no");
+    CHECK(bad == 0 && old_seen > 0 && new_seen > 0 && empty_at_first);
+    CHECK(f.nor_violations == 0);
+}

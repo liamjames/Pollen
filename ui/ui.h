@@ -57,6 +57,11 @@ class UiHost
     virtual bool SavePreset(int slot) = 0;
     // User slot `slot` (9-24): in use, and the factory preset it started from (1-8, 0 INIT).
     virtual bool UserSlot(int slot, int& origin) const = 0;
+    // DEBUG: clears the CPU peaks (the callback's and each stage's) at the next block.
+    virtual void ResetCpuPeaks() {}
+    // SCOPE: puts FROM (core::RefFrom) into reference slot 0-3 and stores it; false if
+    // there is nothing to capture yet or the flash refused.
+    virtual bool CaptureReference(int slot, int from) { return slot < 0 && from < 0; }
 
   protected:
     ~UiHost() = default;
@@ -67,6 +72,7 @@ enum class Action : uint8_t
     kParam,
     kBand,
     kInitAll,
+    kCapture, // SCOPE: three turns, FROM into SLOT
     kVersion,
     kSlot, // PRESETS: browse F1-F8, U1-U16
     kLoad, // PRESETS: three turns
@@ -81,7 +87,7 @@ struct Item
 
 inline constexpr Page kRing[] = {Page::kHome, Page::kScope, Page::kGlitch, Page::kClock,   Page::kEq,
                                  Page::kComp, Page::kSat,   Page::kLimit,  Page::kCv,      Page::kKnobs,
-                                 Page::kPresets, Page::kSystem};
+                                 Page::kPresets, Page::kSystem, Page::kDebug};
 constexpr int kRingSize = static_cast<int>(sizeof(kRing) / sizeof(kRing[0]));
 
 inline const char* PageTag(Page p)
@@ -98,6 +104,7 @@ inline const char* PageTag(Page p)
         case Page::kKnobs: return "KNB";
         case Page::kPresets: return "PRE";
         case Page::kSystem: return "SYS";
+        case Page::kDebug: return "DBG";
         default: break;
     }
     return "";
@@ -159,7 +166,10 @@ class Ui
             scope_.frames = d.frames;
         }
         std::memcpy(scope_.ref, d.ref, sizeof(scope_.ref));
+        std::memcpy(scope_.ref_level, d.ref_level, sizeof(scope_.ref_level));
         std::memcpy(scope_.ref_valid, d.ref_valid, sizeof(scope_.ref_valid));
+        for(int s = 0; s < core::ScopeData::kSlots; ++s) // NORMALISE: each slot at the live level
+            norm_[s] = scope_.ref_valid[s] && scope_.frames > 0 ? core::NormOffset(scope_, s, scope_.live) : 0.0f;
         scope_.cpu = d.cpu;
     }
     const core::ScopeData& ScopeShown() const { return scope_; }
@@ -176,7 +186,20 @@ class Ui
     Item CurrentItem() const { return items_[Index(CurrentPage())][ItemIndex()]; }
     int  Band() const { return band_; }
     int  ConfirmStep() const { return confirm_; }
-    bool Enabled(Page p) const { return p == Page::kHome || count_[Index(p)] > 0; }
+    bool Enabled(Page p) const
+    {
+        if(p == Page::kDebug)
+            return store_.Get(ParamId::kDebugPage) != 0;
+        return p == Page::kHome || count_[Index(p)] > 0;
+    }
+
+    // DEBUG page figures the main loop measures: a frame's draw-and-send time, and the
+    // overload response's level (core/overload.h).
+    void SetDebug(uint32_t frame_us, int overload)
+    {
+        frame_us_ = frame_us;
+        overload_ = overload;
+    }
 
     void Notice(const char* text, uint32_t now)
     {
@@ -209,6 +232,7 @@ class Ui
     void Input(const Event& e, uint32_t now)
     {
         touch_until_ = now; // the encoders work on the page: show it
+        last_input_  = now;
         const Page p = CurrentPage();
         switch(e.type)
         {
@@ -224,6 +248,8 @@ class Ui
                 break;
             }
             case Ev::kTurnRight:
+                if(p == Page::kDebug)
+                    break; // nothing to edit
                 if(p == Page::kHome)
                     store_.Step(ParamId::kUiHomeView, e.steps > 0 ? 1 : -1);
                 else
@@ -232,6 +258,8 @@ class Ui
                     edit_until_ = now + kEditMs;
                 break;
             case Ev::kClickRight:
+                if(p == Page::kDebug)
+                    break;
                 if(p == Page::kScope && !Editing(now))
                     ; // the first click only shows the edit line
                 else if(p != Page::kHome && count_[Index(p)] > 0)
@@ -240,7 +268,12 @@ class Ui
                     edit_until_ = now + kEditMs;
                 break;
             case Ev::kHoldRight:
-                if(p == Page::kScope)
+                if(p == Page::kDebug)
+                {
+                    host_.ResetCpuPeaks();
+                    Notice("PEAKS RESET", now);
+                }
+                else if(p == Page::kScope)
                     frozen_ = !frozen_;
                 else if(p != Page::kHome)
                     ResetItem();
@@ -249,9 +282,24 @@ class Ui
         }
     }
 
-    void Draw(Canvas& c, const core::Meters& m, uint32_t now)
+    // Screen pacing (fix list F3): every frame's I2C traffic reaches the audio input, so the
+    // screen is only sent as often as it needs to be. A page with a live spectrum (SCOPE,
+    // the EQ plot, HOME's SCOPE view) keeps the scope's rate, as do the touch view and the
+    // second after an encoder moves; anything else idles at 10 frames a second. Meters hold
+    // their peaks (20 dB/s fall), so a peak between frames still shows.
+    static constexpr uint32_t kFastFrameMs = 33, kIdleFrameMs = 100, kBusyMs = 1000;
+    uint32_t FrameMs(uint32_t now) const
     {
-        c.Clear();
+        const Page p    = CurrentPage();
+        const bool live = p == Page::kScope || p == Page::kEq
+                          || (p == Page::kHome && store_.Get(ParamId::kUiHomeView) == 2);
+        const bool busy = static_cast<int32_t>(now - last_input_) < static_cast<int32_t>(kBusyMs);
+        return live || busy || Touching(now) ? kFastFrameMs : kIdleFrameMs;
+    }
+
+    // What has to run on every tick of the main loop, whether or not a frame is drawn.
+    void Track(const core::Meters& m, uint32_t now)
+    {
         TrackLimiter(m, now);
         if(m.in_clips != last_in_clips_)
         {
@@ -263,6 +311,12 @@ class Ui
             last_out_clips_ = m.out_clips;
             out_clip_until_ = now + kClipMs;
         }
+    }
+
+    void Draw(Canvas& c, const core::Meters& m, uint32_t now)
+    {
+        c.Clear();
+        Track(m, now);
         const Page p = CurrentPage();
         if(Touching(now))
             DrawTouch(c, m);
@@ -280,6 +334,8 @@ class Ui
             DrawScope(c, now);
         else if(p == Page::kEq)
             DrawEqPlot(c, m);
+        else if(p == Page::kDebug)
+            DrawDebug(c, m);
         else
             DrawEdit(c, p, m);
         if(static_cast<int32_t>(notice_until_ - now) > 0)
@@ -333,6 +389,8 @@ class Ui
                        && core::Def(i - 1).order == d.order)
                         continue; // bands 1 and 2: shown through BAND
                     items_[pi][n++] = {Action::kParam, d.id};
+                    if(p == Page::kScope && d.id == ParamId::kScopeFrom)
+                        items_[pi][n++] = {Action::kCapture, ParamId::kCount}; // right after FROM
                 }
             if(p == Page::kPresets)
             {
@@ -433,6 +491,18 @@ class Ui
 
         for(const float xo : {e.comp.xover_lo_hz, e.comp.xover_hi_hz})
             c.VLine(HzColumn(xo), kPlotY0, kPlotY1, 3);
+
+        if(HasRef()) // the target: SCOPE's current slot, dashed 2 on 2 off, inverting what it crosses
+        {
+            const int32_t slot  = store_.Get(ParamId::kScopeSlot);
+            const float   range = store_.Physical(ParamId::kScopeRange);
+            for(int col = 0; col < kWidth; ++col)
+                if((col / 2) % 2 == 0)
+                {
+                    const int y = LevelRow(Tilted(RefDb(slot, col), col), range, kPlotY0, kPlotY1);
+                    c.Set(col, y, !c.Get(col, y));
+                }
+        }
 
         int pts[kWidth];
         for(int col = 0; col < kWidth; ++col)
@@ -635,6 +705,25 @@ class Ui
                 Notice(msg, now);
                 break;
             }
+            case Action::kCapture:
+            {
+                confirm_ += steps;
+                confirm_ = confirm_ < 0 ? 0 : confirm_ > 3 ? 3 : confirm_;
+                if(confirm_ < 3)
+                    break;
+                confirm_ = 0;
+                const int32_t slot = store_.Get(ParamId::kScopeSlot), from = store_.Get(ParamId::kScopeFrom);
+                const char*   tag  = core::names::kScopeSlot[slot];
+                char          msg[24];
+                if(host_.CaptureReference(slot, from))
+                    Join(msg, sizeof(msg), tag, from == static_cast<int32_t>(core::RefFrom::kClear) ? "CLEARED" : "CAPTURED", "");
+                else if(from == static_cast<int32_t>(core::RefFrom::kAverage) && scope_.frames == 0)
+                    Join(msg, sizeof(msg), "NO SIGNAL YET", "", "");
+                else
+                    Join(msg, sizeof(msg), "SAVE FAILED", "", "");
+                Notice(msg, now);
+                break;
+            }
             case Action::kInitAll:
                 confirm_ += steps;
                 confirm_ = confirm_ < 0 ? 0 : confirm_ > 3 ? 3 : confirm_;
@@ -685,6 +774,7 @@ class Ui
         {
             case Action::kBand: Join(out, cap, "BAND", BandName(band_), ""); return;
             case Action::kInitAll: Join(out, cap, "INIT ALL", "", ""); return;
+            case Action::kCapture: Join(out, cap, "CAPTURE", ConfirmText(confirm_), ""); return;
             case Action::kVersion: Join(out, cap, "VERSION", "", ""); return;
             case Action::kSlot: Join(out, cap, "SLOT", core::names::kPresetSlot[slot_], ""); return;
             case Action::kLoad: Join(out, cap, "LOAD", ConfirmText(0), ""); return;
@@ -733,6 +823,7 @@ class Ui
                 break;
             case Action::kBand: Join(name, sizeof(name), "BAND", "", ""); break;
             case Action::kInitAll: Join(name, sizeof(name), "INIT ALL", "", ""); break;
+            case Action::kCapture: Join(name, sizeof(name), "CAPTURE", "", ""); break;
             case Action::kVersion: Join(name, sizeof(name), "VERSION", "", ""); break;
             case Action::kSlot: Join(name, sizeof(name), "SLOT", "", ""); break;
             case Action::kLoad: Join(name, sizeof(name), "LOAD", "", ""); break;
@@ -794,6 +885,7 @@ class Ui
                 c.Text(28, 19, "INIT ALL", kFont4x6, true, layout::kFocusRight);
                 break;
             }
+            case Action::kCapture: FocusValue(c, ConfirmText(confirm_), ""); break; // drawn on SCOPE's edit line
         }
 
         char next[40];
@@ -947,6 +1039,53 @@ class Ui
         lim_hist_[lim_head_] = std::fmax(lim_hist_[lim_head_], m.limiter_gr_hold);
     }
 
+    // DEBUG (ARCHITECTURE.md, Diagnostics): each engine stage's share of the block time, now
+    // and peak (DWT cycles; hold right clears the peaks), the callback's whole share, the
+    // scope's, a frame's draw-and-send time and the overload level.
+    //   DBG CPU 41% PK 65%  SC1.4%
+    //   IN  0.4/ 0.6  EQ   3.1/ 4.0
+    //   CMP21.0/25.2  SAT  9.0/10.1
+    //   LIM 6.1/ 7.0  FRM4.8MS OV0
+    void DrawDebug(Canvas& c, const core::Meters& m) const
+    {
+        char line[40], v[16], *p;
+        auto pct = [&](float share, int dp) {
+            p    = fmt::Fixed(v, fmt::Round(share * (dp ? 1000.0f : 100.0f)), dp, false);
+            p[0] = '\0';
+            return v;
+        };
+        line[0] = '\0';
+        Join(line, sizeof(line), "DBG CPU ", pct(m.cpu, 0), "% PK ");
+        std::strncat(line, pct(m.cpu_peak, 0), sizeof(line) - std::strlen(line) - 1);
+        std::strncat(line, "%  SC", sizeof(line) - std::strlen(line) - 1);
+        std::strncat(line, pct(scope_.cpu, 1), sizeof(line) - std::strlen(line) - 1);
+        std::strncat(line, "%", sizeof(line) - std::strlen(line) - 1);
+        c.Text(0, 0, line, kFont4x6);
+        c.HLine(0, 127, 7);
+        static constexpr const char* kTag[kNumEngineStages] = {"IN ", "EQ ", "CMP", "SAT", "LIM"};
+        for(int st = 0; st < kNumEngineStages; ++st)
+        {
+            char now_s[8], pk_s[8];
+            std::strcpy(now_s, pct(m.stage_cpu[st], 1));
+            std::strcpy(pk_s, pct(m.stage_peak[st], 1));
+            Join(line, sizeof(line), kTag[st], "", "");
+            for(size_t k = std::strlen(now_s); k < 4; ++k)
+                std::strncat(line, " ", sizeof(line) - std::strlen(line) - 1);
+            std::strncat(line, now_s, sizeof(line) - std::strlen(line) - 1);
+            std::strncat(line, "/", sizeof(line) - std::strlen(line) - 1);
+            for(size_t k = std::strlen(pk_s); k < 4; ++k)
+                std::strncat(line, " ", sizeof(line) - std::strlen(line) - 1);
+            std::strncat(line, pk_s, sizeof(line) - std::strlen(line) - 1);
+            c.Text(st % 2 == 0 ? 0 : 64, 9 + 8 * (st / 2), line, kFont4x6);
+        }
+        p    = fmt::Fixed(std::strcpy(v, "FRM") + 3, fmt::Round(static_cast<float>(frame_us_) * 0.01f), 1, false);
+        std::strcpy(p, "MS OV");
+        p    = v + std::strlen(v);
+        p[0] = static_cast<char>('0' + (overload_ < 0 ? 0 : overload_ > 9 ? 9 : overload_));
+        p[1] = '\0';
+        c.Text(64, 25, v, kFont4x6);
+    }
+
     void DrawCpuPanel(Canvas& c, const core::Meters& m) const
     {
         char v[16], *p;
@@ -1038,7 +1177,11 @@ class Ui
     // The trace's level at column col with SCOPE's TILT about 1 kHz.
     float Tilted(float db, int col) const { return db + store_.Physical(ParamId::kScopeTilt) * oct_[col]; }
     // A reference slot's level at col (untilted, as the analyser's).
-    float RefDb(int slot, int col) const { return 0.5f * scope_.ref[slot][col]; }
+    // With NORMALISE on, level-matched to the live trace over 100 Hz-5 kHz (SCOPE.md).
+    float RefDb(int slot, int col) const
+    {
+        return core::RefDb(scope_, slot, col) + (store_.Get(ParamId::kScopeNorm) ? norm_[slot] : 0.0f);
+    }
     // dB to a row: 0 dB at y0, -range at y1.
     static int LevelRow(float db, float range, int y0, int y1)
     {
@@ -1054,17 +1197,10 @@ class Ui
         out[0] = '\0';
         if(!HasRef() || scope_.frames == 0)
             return;
-        const int   slot  = store_.Get(ParamId::kScopeSlot);
-        const float xo[2] = {store_.Physical(ParamId::kXoverLo), store_.Physical(ParamId::kXoverHi)};
-        float       sum[3] = {};
-        int         n[3]   = {};
-        for(int col = 0; col < kWidth; ++col)
-        {
-            const double hz = ColumnHz(col);
-            const int    b  = hz < double(xo[0]) ? 0 : hz < double(xo[1]) ? 1 : 2;
-            sum[b] += scope_.live[col] - RefDb(slot, col);
-            ++n[b];
-        }
+        const int slot = store_.Get(ParamId::kScopeSlot);
+        float     diff[3];
+        core::BandDiffs(scope_, slot, scope_.live, store_.Get(ParamId::kScopeNorm) ? norm_[slot] : 0.0f,
+                        store_.Physical(ParamId::kXoverLo), store_.Physical(ParamId::kXoverHi), diff);
         static const char kTag[3] = {'L', 'M', 'H'};
         char*             p       = out;
         for(int b = 0; b < 3 && p + 8 < out + cap; ++b)
@@ -1072,7 +1208,7 @@ class Ui
             if(b)
                 *p++ = ' ';
             *p++ = kTag[b];
-            const int32_t v = n[b] ? fmt::Round(sum[b] / float(n[b]) * 10.0f) : 0;
+            const int32_t v = fmt::Round(diff[b] * 10.0f);
             if(v == 0)
                 *p++ = '+';
             p = fmt::Fixed(p, v, 1, true);
@@ -1121,6 +1257,23 @@ class Ui
     void DrawScopeHeader(Canvas& c, uint32_t now) const
     {
         char line[40];
+        if(Editing(now) && CurrentItem().action == Action::kCapture)
+        {
+            // `>CAPTURE AVG>R2  >>` (three turns), `ONE MORE` at the second
+            const int32_t slot = store_.Get(ParamId::kScopeSlot), from = store_.Get(ParamId::kScopeFrom);
+            char          what[16], idx[8];
+            Join(what, sizeof(what), core::names::kScopeFrom[from], "", ">");
+            std::strncat(what, core::names::kScopeSlot[slot], sizeof(what) - std::strlen(what) - 1);
+            Join(line, sizeof(line), ">CAPTURE", what, "  ");
+            std::strncat(line, confirm_ == 2 ? "ONE MORE" : ConfirmText(confirm_), sizeof(line) - std::strlen(line) - 1);
+            c.Text(0, 0, line, kFont4x6);
+            char* p = fmt::Fixed(idx, ItemIndex() + 1, 0, false);
+            *p++    = '/';
+            fmt::Fixed(p, count_[Index(Page::kScope)], 0, false);
+            c.Text(kWidth - Canvas::Width(idx, kFont4x6), 0, idx, kFont4x6);
+            c.HLine(0, kWidth - 1, 6);
+            return;
+        }
         if(Editing(now))
         {
             const Item    it = CurrentItem();
@@ -1279,6 +1432,10 @@ class Ui
     static constexpr int      kLimHist  = 48;  // columns x 80-127
     static constexpr uint32_t kLimColMs = 104; // 48 columns: 5 s
     float             lim_hist_[kLimHist] = {};
+    uint32_t          last_input_         = 0;
+    uint32_t          frame_us_           = 0;
+    float             norm_[core::ScopeData::kSlots] = {};
+    int               overload_           = 0;
     int               lim_head_           = 0;
     uint32_t          lim_col_start_      = 0;
     int               touch_knob_             = 0;

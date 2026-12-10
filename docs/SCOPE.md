@@ -30,6 +30,7 @@ Either half also works alone: glitch off is a mastering processor, and mastering
 | Presets | **8 factory whole-mix presets and 16 user slots**; the last state is restored at power-up (2026-12-07) |
 | Knob ranges | **A control on a knob reaches extreme settings**; pages keep mastering-sensible ranges. The knobs are for playing, so the end of their travel should be obviously audible (2026-12-07, see [Panel mapping](#panel-mapping)) |
 | IN TRIM | **On K1**, so the input gain is at hand (2026-12-07). GRID moves off K1 (ROADMAP D7) |
+| GATE | After IN TRIM, keyed from the input as it reaches the converters: silence below the threshold (SYSTEM, -89.9 to -40 dBFS or OFF, default -70), so the up to 79 dB of gain the knobs can add never lifts the input's noise floor (fix list F3, 2026-12-10). Opens at once (2 ms rise), holds 150 ms with 4 dB of hysteresis, closes over 60 ms. Not on BYPASS's path |
 | MIDI | **Control of every parameter, with MIDI learn**, on the Kali's TRS MIDI jack (2026-12-07; ROADMAP M7). Program change loads presets; MIDI clock is a clock source |
 
 ## Verdict
@@ -49,7 +50,7 @@ The risks are about the hardware, not the DSP:
 ## Signal chain
 
 ```
-IN L/R ─ IN TRIM (K1)
+IN L/R ─ IN TRIM (K1) ─ GATE
   └ GLITCH ENGINE (record buffer always running; repeats, reverse, tape stop... crossfaded in)
      └ EQ: HPF, low shelf, bell, high shelf, TILT
         └ 3-BAND COMPRESSOR: LR4 crossovers; each band FET / OPTO / VCA
@@ -180,7 +181,7 @@ All of it runs inside **4x oversampling**.
 - **TAPE**: pre-emphasis (+3 dB above 3 kHz), a soft symmetric curve, the exact de-emphasis and a head bump (+2 dB at 70 Hz). No hysteresis: full models (Chowdhury, DAFx 2019) are too heavy, and the cheap ones stall at low levels, which a mastering stage must not do.
 - **TRANSFORMER**: saturation that grows at low frequencies and adds even harmonics.
 - **TUBE**: an asymmetric curve with a bias shift that follows the programme.
-- **Option, PER BAND**: run the saturation on the three compressor bands before they're summed, so lows and highs saturate separately. This costs about three times as much CPU, so it's only worth doing if the hardware CPU figures allow.
+- **Option, PER BAND**: run the saturation on the three compressor bands before they're summed, so lows and highs saturate separately. This costs about three times as much CPU. **Not in v1.0** (D3, 2026-12-10: the measured 65% worst case leaves the headroom for the scope and the glitch engine).
 
 ### Limiter
 
@@ -190,7 +191,7 @@ All of it runs inside **4x oversampling**.
 | LIMIT (knob) | Drive into the limiter, 0-30 dB: loudness, then crushing |
 | LOOKAHEAD | 1-5 ms (changing it fades the output out and back in, ~13 ms) |
 | RELEASE | 10-1000 ms, fixed, or AUTO (depends on the programme; RELEASE is then the fast part) |
-| TRUE PEAK | Off / 2x / 4x oversampled detection (4x holds the true peak within 0.1 dB of the ceiling for content up to 20 kHz) |
+| TRUE PEAK | Off / 2x / **4x (default, D3)** oversampled detection (4x holds the true peak within 0.1 dB of the ceiling for content up to 20 kHz) |
 
 - **How it works:** the gain comes from a sliding-window peak over the lookahead and is smoothed so it never overshoots. A final safety clip catches anything left.
 - **Makeup:** after the safety clip the output is multiplied by 1 / ceiling, following the smoothed ceiling, so limited peaks land on 0 dBFS (true peak within 0.1 dB of it with TRUE PEAK 4x). Switching the LIMIT block off drops the level by the ceiling.
@@ -349,6 +350,20 @@ At 480 MHz and 48 kHz there are about 10,000 cycles per stereo sample.
 
 **Emulator count (M2, after the optimisation pass):** the mastering chain alone comes to about 2,500-3,300 cycles per stereo sample with the settings still and up to 4,000 with every parameter moving, at KALI SMASH's calibration of 1.6 cycles per instruction (41-51% and 65% of the CPU), against the 1,550-2,500 estimated above for the same blocks. Before the pass it was 3,900-5,300. Per-block figures and where the time goes: `docs/notes/M2.md`. The DWT measurement in M3 replaces both.
 
+**Measured on the module (M3, 2026-12-10).** The DEBUG page's DWT cycles, peaks over a minute at the worst-case settings (M/S, OPTO in every band, SC HPF, TUBE at full drive, 5 ms lookahead, TRUE PEAK 4x):
+
+| Stage | Peak share of the CPU | Cycles per stereo sample (of 10,000) |
+|---|---|---|
+| IN (IN TRIM, gate) | 1.1% | ~110 |
+| EQ | 4.7% | ~470 |
+| 3-band compressor (crossovers, detectors, gain) | 28.4% | ~2,840 |
+| Saturation at 4x | 17.0% | ~1,700 |
+| Limiter (TRUE PEAK 4x), OUTPUT, bypass paths | 8.8% | ~880 |
+| **The engine** (sum of the stage peaks) | **60.0%** | ~6,000 |
+| **The callback** (engine, controls, commands, scope feed), peak | **65%** | |
+
+Inside M3's budget (75% peak). The compressor is the largest stage: with the glitch engine to come (M6), it is the first place to look if headroom runs short.
+
 **Memory:**
 
 - Record buffer: 30 s of stereo float at 48 kHz = 11.5 MB of SDRAM.
@@ -428,7 +443,6 @@ Pollen is noncommercial. That widens what it can use:
 
 1. **Default reference slope**: which preset curves ship, and whether the scope's default tilt is 3 or 4.5 dB per octave.
 2. **TRANSIENTS trigger**: in the first release, or later?
-3. **PER BAND saturation**: decide once CPU is measured in M3 (decision D3 in ROADMAP.md).
 
 ## References
 
