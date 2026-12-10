@@ -28,6 +28,7 @@
 #include "dsp/master/saturator.h"
 #include "dsp/util/math.h"
 #include "dsp/util/smooth.h"
+#include "dsp/master/gate.h"
 
 namespace pollen
 {
@@ -35,6 +36,7 @@ struct EngineParams
 {
     float                  trim_db = 0.0f; // -24..24 (BASE + K1)
     float                  out_db  = 0.0f; // OUTPUT, -60..0 after the limiter (BASE + mini R); -60: silent
+    dsp::GateSettings      gate;           // after IN TRIM, keyed from the input (fix list F3)
     dsp::EqSettings        eq;
     dsp::MultibandSettings comp;
     dsp::SaturatorSettings sat;
@@ -151,6 +153,7 @@ class Engine
     void Init(float sample_rate = dsp::kSampleRate)
     {
         sample_rate_ = sample_rate;
+        gate_.Init(sample_rate);
         eq_.Init(sample_rate);
         comp_.Init(sample_rate);
         sat_.Init(sample_rate);
@@ -170,6 +173,7 @@ class Engine
     {
         trim_t_ = dsp::DbToGain(dsp::Clamp(p.trim_db, -24.0f, 24.0f));
         out_t_  = p.out_db <= -59.95f ? 0.0f : dsp::DbToGain(p.out_db > 0.0f ? 0.0f : p.out_db);
+        gate_.Set(p.gate);
         eq_.SetTarget(p.eq);
         comp_.SetTarget(p.comp);
         sat_.Set(p.sat);
@@ -199,6 +203,7 @@ class Engine
     // Silence every state (delay lines, filters, detectors).
     void Reset()
     {
+        gate_.Reset();
         eq_.ResetState();
         comp_.ResetState();
         sat_.Reset();
@@ -276,6 +281,9 @@ class Engine
             m.trim_peak[1] = std::fmax(m.trim_peak[1], std::fabs(r[i]));
         }
         trim_.Settle(trim_t_, 1e-6f);
+
+        // Input gate: silence under its threshold, so the gain after it can't lift the floor
+        gate_.Process(in[0], in[1], l, r, n);
 
         // (The glitch engine goes here in M6.)
 
@@ -362,6 +370,7 @@ class Engine
     }
 
     float               sample_rate_ = 0.0f;
+    dsp::Gate           gate_;
     dsp::Eq             eq_;
     dsp::Multiband      comp_;
     dsp::Saturator      sat_;

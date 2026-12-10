@@ -140,6 +140,7 @@ enum class ParamId : uint16_t
     kScopeChannel,
     kScopeNorm,
     kScopeFall,
+    kGate, // F3: the input gate (SYSTEM, after IN TRIM; appended: ids are storage keys)
 
     kCount
 };
@@ -301,6 +302,10 @@ namespace detail
         Enum(ParamId::kScopeChannel, "CHANNEL", names::kScopeChan, 0, Page::kScope, 7, kSaved),
         Enum(ParamId::kScopeNorm, "NORMALISE", names::kOffOn, 1, Page::kScope, 8, kSaved),
         Lin(ParamId::kScopeFall, "FALL", 5, 60, 20, 1.0f, Unit::kDbSec, Page::kScope, 9, kSaved),
+
+        // The input gate (fix list F3): the rig's, saved, never in a preset. Shares IN TRIM's
+        // place, so it follows it on SYSTEM. dBFS at the input; OFF at the bottom.
+        Lin(ParamId::kGate, "GATE", -900, -400, -700, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kOffAtMin),
     };
 
     struct Table
@@ -378,6 +383,8 @@ inline int32_t ToRaw(ParamId id, float value)
 {
     const ParamDef& d = Def(id);
     float           r = value;
+    if((d.flags & flag::kOffAtMin) && value == 0.0f && (d.min > 0 || d.max < 0))
+        return d.min; // OFF reads as 0, outside the range (GATE: -89.9..-40 dB)
     if(d.curve == Curve::kLinear)
         r = value / d.a;
     else if(d.curve == Curve::kLog)

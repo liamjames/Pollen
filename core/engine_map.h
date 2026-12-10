@@ -79,6 +79,8 @@ inline EngineParams ToEngine(const ParamSet& p, const KnobInputs& knobs = {})
     EngineParams e;
     e.trim_db = knb(ParamId::kInTrim, knobs.trim);
     e.out_db  = knb(ParamId::kOutput, knobs.output);
+    e.gate.on           = !IsOff(ParamId::kGate, p.Get(ParamId::kGate));
+    e.gate.threshold_db = e.gate.on ? ph(ParamId::kGate) : -70.0f;
     e.bypass  = on(ParamId::kBypass);
 
     e.eq_bypass  = !on(ParamId::kEqOn);

@@ -240,7 +240,7 @@ The order follows a set, roughly: watch, glitch, then shape the sound, then setu
 | KNOBS | KNB | Knob positions: a bar per knob (TILT's from the centre), the edited knob's number inverted | CV BASE for each knob, in panel order and named by the knob (`K7 SAT DRIVE`): the same values as on the blocks' pages. M3 has K1, K6, K7, K8, mini L and mini R (OUTPUT, -60..0 dB, saved with the rig, not in a preset); then KNOB POP |
 | MIDI | MID | Last message received | CHANNEL, LEARN, CLEAR LEARN (3 turns), PROG CHANGE, CLOCK SOURCE (M7; see below) |
 | PRESETS | PRE | Slot list | SLOT (F1-F8, U1-U16), LOAD (3 turns), SAVE (3 turns) |
-| SYSTEM | SYS | CPU now / peak | BYPASS, IN TRIM base (K1 adds to it), BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), DEBUG PAGE, INIT ALL (3 turns), version |
+| SYSTEM | SYS | CPU now / peak | BYPASS, IN TRIM base (K1 adds to it), GATE (input gate threshold, OFF / -89.9 to -40 dBFS, default -70), BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), DEBUG PAGE, INIT ALL (3 turns), version |
 
 ![SAT](ux/sat.png)
 ![LIMIT](ux/limit.png)

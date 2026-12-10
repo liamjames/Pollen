@@ -30,6 +30,7 @@ Either half also works alone: glitch off is a mastering processor, and mastering
 | Presets | **8 factory whole-mix presets and 16 user slots**; the last state is restored at power-up (2026-12-07) |
 | Knob ranges | **A control on a knob reaches extreme settings**; pages keep mastering-sensible ranges. The knobs are for playing, so the end of their travel should be obviously audible (2026-12-07, see [Panel mapping](#panel-mapping)) |
 | IN TRIM | **On K1**, so the input gain is at hand (2026-12-07). GRID moves off K1 (ROADMAP D7) |
+| GATE | After IN TRIM, keyed from the input as it reaches the converters: silence below the threshold (SYSTEM, -89.9 to -40 dBFS or OFF, default -70), so the up to 79 dB of gain the knobs can add never lifts the input's noise floor (fix list F3, 2026-12-10). Opens at once (2 ms rise), holds 150 ms with 4 dB of hysteresis, closes over 60 ms. Not on BYPASS's path |
 | MIDI | **Control of every parameter, with MIDI learn**, on the Kali's TRS MIDI jack (2026-12-07; ROADMAP M7). Program change loads presets; MIDI clock is a clock source |
 
 ## Verdict
@@ -49,7 +50,7 @@ The risks are about the hardware, not the DSP:
 ## Signal chain
 
 ```
-IN L/R ─ IN TRIM (K1)
+IN L/R ─ IN TRIM (K1) ─ GATE
   └ GLITCH ENGINE (record buffer always running; repeats, reverse, tape stop... crossfaded in)
      └ EQ: HPF, low shelf, bell, high shelf, TILT
         └ 3-BAND COMPRESSOR: LR4 crossovers; each band FET / OPTO / VCA
