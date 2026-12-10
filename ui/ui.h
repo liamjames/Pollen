@@ -59,6 +59,9 @@ class UiHost
     virtual bool UserSlot(int slot, int& origin) const = 0;
     // DEBUG: clears the CPU peaks (the callback's and each stage's) at the next block.
     virtual void ResetCpuPeaks() {}
+    // SCOPE: puts FROM (core::RefFrom) into reference slot 0-3 and stores it; false if
+    // there is nothing to capture yet or the flash refused.
+    virtual bool CaptureReference(int slot, int from) { return slot < 0 && from < 0; }
 
   protected:
     ~UiHost() = default;
@@ -69,6 +72,7 @@ enum class Action : uint8_t
     kParam,
     kBand,
     kInitAll,
+    kCapture, // SCOPE: three turns, FROM into SLOT
     kVersion,
     kSlot, // PRESETS: browse F1-F8, U1-U16
     kLoad, // PRESETS: three turns
@@ -162,7 +166,10 @@ class Ui
             scope_.frames = d.frames;
         }
         std::memcpy(scope_.ref, d.ref, sizeof(scope_.ref));
+        std::memcpy(scope_.ref_level, d.ref_level, sizeof(scope_.ref_level));
         std::memcpy(scope_.ref_valid, d.ref_valid, sizeof(scope_.ref_valid));
+        for(int s = 0; s < core::ScopeData::kSlots; ++s) // NORMALISE: each slot at the live level
+            norm_[s] = scope_.ref_valid[s] && scope_.frames > 0 ? core::NormOffset(scope_, s, scope_.live) : 0.0f;
         scope_.cpu = d.cpu;
     }
     const core::ScopeData& ScopeShown() const { return scope_; }
@@ -382,6 +389,8 @@ class Ui
                        && core::Def(i - 1).order == d.order)
                         continue; // bands 1 and 2: shown through BAND
                     items_[pi][n++] = {Action::kParam, d.id};
+                    if(p == Page::kScope && d.id == ParamId::kScopeFrom)
+                        items_[pi][n++] = {Action::kCapture, ParamId::kCount}; // right after FROM
                 }
             if(p == Page::kPresets)
             {
@@ -482,6 +491,18 @@ class Ui
 
         for(const float xo : {e.comp.xover_lo_hz, e.comp.xover_hi_hz})
             c.VLine(HzColumn(xo), kPlotY0, kPlotY1, 3);
+
+        if(HasRef()) // the target: SCOPE's current slot, dashed 2 on 2 off, inverting what it crosses
+        {
+            const int32_t slot  = store_.Get(ParamId::kScopeSlot);
+            const float   range = store_.Physical(ParamId::kScopeRange);
+            for(int col = 0; col < kWidth; ++col)
+                if((col / 2) % 2 == 0)
+                {
+                    const int y = LevelRow(Tilted(RefDb(slot, col), col), range, kPlotY0, kPlotY1);
+                    c.Set(col, y, !c.Get(col, y));
+                }
+        }
 
         int pts[kWidth];
         for(int col = 0; col < kWidth; ++col)
@@ -684,6 +705,25 @@ class Ui
                 Notice(msg, now);
                 break;
             }
+            case Action::kCapture:
+            {
+                confirm_ += steps;
+                confirm_ = confirm_ < 0 ? 0 : confirm_ > 3 ? 3 : confirm_;
+                if(confirm_ < 3)
+                    break;
+                confirm_ = 0;
+                const int32_t slot = store_.Get(ParamId::kScopeSlot), from = store_.Get(ParamId::kScopeFrom);
+                const char*   tag  = core::names::kScopeSlot[slot];
+                char          msg[24];
+                if(host_.CaptureReference(slot, from))
+                    Join(msg, sizeof(msg), tag, from == static_cast<int32_t>(core::RefFrom::kClear) ? "CLEARED" : "CAPTURED", "");
+                else if(from == static_cast<int32_t>(core::RefFrom::kAverage) && scope_.frames == 0)
+                    Join(msg, sizeof(msg), "NO SIGNAL YET", "", "");
+                else
+                    Join(msg, sizeof(msg), "SAVE FAILED", "", "");
+                Notice(msg, now);
+                break;
+            }
             case Action::kInitAll:
                 confirm_ += steps;
                 confirm_ = confirm_ < 0 ? 0 : confirm_ > 3 ? 3 : confirm_;
@@ -734,6 +774,7 @@ class Ui
         {
             case Action::kBand: Join(out, cap, "BAND", BandName(band_), ""); return;
             case Action::kInitAll: Join(out, cap, "INIT ALL", "", ""); return;
+            case Action::kCapture: Join(out, cap, "CAPTURE", ConfirmText(confirm_), ""); return;
             case Action::kVersion: Join(out, cap, "VERSION", "", ""); return;
             case Action::kSlot: Join(out, cap, "SLOT", core::names::kPresetSlot[slot_], ""); return;
             case Action::kLoad: Join(out, cap, "LOAD", ConfirmText(0), ""); return;
@@ -782,6 +823,7 @@ class Ui
                 break;
             case Action::kBand: Join(name, sizeof(name), "BAND", "", ""); break;
             case Action::kInitAll: Join(name, sizeof(name), "INIT ALL", "", ""); break;
+            case Action::kCapture: Join(name, sizeof(name), "CAPTURE", "", ""); break;
             case Action::kVersion: Join(name, sizeof(name), "VERSION", "", ""); break;
             case Action::kSlot: Join(name, sizeof(name), "SLOT", "", ""); break;
             case Action::kLoad: Join(name, sizeof(name), "LOAD", "", ""); break;
@@ -843,6 +885,7 @@ class Ui
                 c.Text(28, 19, "INIT ALL", kFont4x6, true, layout::kFocusRight);
                 break;
             }
+            case Action::kCapture: FocusValue(c, ConfirmText(confirm_), ""); break; // drawn on SCOPE's edit line
         }
 
         char next[40];
@@ -1134,7 +1177,11 @@ class Ui
     // The trace's level at column col with SCOPE's TILT about 1 kHz.
     float Tilted(float db, int col) const { return db + store_.Physical(ParamId::kScopeTilt) * oct_[col]; }
     // A reference slot's level at col (untilted, as the analyser's).
-    float RefDb(int slot, int col) const { return 0.5f * scope_.ref[slot][col]; }
+    // With NORMALISE on, level-matched to the live trace over 100 Hz-5 kHz (SCOPE.md).
+    float RefDb(int slot, int col) const
+    {
+        return core::RefDb(scope_, slot, col) + (store_.Get(ParamId::kScopeNorm) ? norm_[slot] : 0.0f);
+    }
     // dB to a row: 0 dB at y0, -range at y1.
     static int LevelRow(float db, float range, int y0, int y1)
     {
@@ -1150,17 +1197,10 @@ class Ui
         out[0] = '\0';
         if(!HasRef() || scope_.frames == 0)
             return;
-        const int   slot  = store_.Get(ParamId::kScopeSlot);
-        const float xo[2] = {store_.Physical(ParamId::kXoverLo), store_.Physical(ParamId::kXoverHi)};
-        float       sum[3] = {};
-        int         n[3]   = {};
-        for(int col = 0; col < kWidth; ++col)
-        {
-            const double hz = ColumnHz(col);
-            const int    b  = hz < double(xo[0]) ? 0 : hz < double(xo[1]) ? 1 : 2;
-            sum[b] += scope_.live[col] - RefDb(slot, col);
-            ++n[b];
-        }
+        const int slot = store_.Get(ParamId::kScopeSlot);
+        float     diff[3];
+        core::BandDiffs(scope_, slot, scope_.live, store_.Get(ParamId::kScopeNorm) ? norm_[slot] : 0.0f,
+                        store_.Physical(ParamId::kXoverLo), store_.Physical(ParamId::kXoverHi), diff);
         static const char kTag[3] = {'L', 'M', 'H'};
         char*             p       = out;
         for(int b = 0; b < 3 && p + 8 < out + cap; ++b)
@@ -1168,7 +1208,7 @@ class Ui
             if(b)
                 *p++ = ' ';
             *p++ = kTag[b];
-            const int32_t v = n[b] ? fmt::Round(sum[b] / float(n[b]) * 10.0f) : 0;
+            const int32_t v = fmt::Round(diff[b] * 10.0f);
             if(v == 0)
                 *p++ = '+';
             p = fmt::Fixed(p, v, 1, true);
@@ -1217,6 +1257,23 @@ class Ui
     void DrawScopeHeader(Canvas& c, uint32_t now) const
     {
         char line[40];
+        if(Editing(now) && CurrentItem().action == Action::kCapture)
+        {
+            // `>CAPTURE AVG>R2  >>` (three turns), `ONE MORE` at the second
+            const int32_t slot = store_.Get(ParamId::kScopeSlot), from = store_.Get(ParamId::kScopeFrom);
+            char          what[16], idx[8];
+            Join(what, sizeof(what), core::names::kScopeFrom[from], "", ">");
+            std::strncat(what, core::names::kScopeSlot[slot], sizeof(what) - std::strlen(what) - 1);
+            Join(line, sizeof(line), ">CAPTURE", what, "  ");
+            std::strncat(line, confirm_ == 2 ? "ONE MORE" : ConfirmText(confirm_), sizeof(line) - std::strlen(line) - 1);
+            c.Text(0, 0, line, kFont4x6);
+            char* p = fmt::Fixed(idx, ItemIndex() + 1, 0, false);
+            *p++    = '/';
+            fmt::Fixed(p, count_[Index(Page::kScope)], 0, false);
+            c.Text(kWidth - Canvas::Width(idx, kFont4x6), 0, idx, kFont4x6);
+            c.HLine(0, kWidth - 1, 6);
+            return;
+        }
         if(Editing(now))
         {
             const Item    it = CurrentItem();
@@ -1377,6 +1434,7 @@ class Ui
     float             lim_hist_[kLimHist] = {};
     uint32_t          last_input_         = 0;
     uint32_t          frame_us_           = 0;
+    float             norm_[core::ScopeData::kSlots] = {};
     int               overload_           = 0;
     int               lim_head_           = 0;
     uint32_t          lim_col_start_      = 0;

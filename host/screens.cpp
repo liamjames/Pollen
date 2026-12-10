@@ -200,6 +200,7 @@ int main(int argc, char** argv)
     r.Shot("home-big", "HOME, BIG view");
     r.Do(Ev::kTurnRight, 1);
     r.store_.Set(P::kScopeSlot, 1); // R2
+    r.store_.Set(P::kScopeNorm, 0); // the mock-ups' traces are absolute levels
     r.ScopeFrames(true);
     r.Shot("home-scope", "HOME, SCOPE MINI: the band differences against R2 and the live spectrum");
     r.Do(Ev::kTurnRight, -2);

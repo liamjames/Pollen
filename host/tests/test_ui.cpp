@@ -19,6 +19,13 @@ struct CountingHost : ui::UiHost
 {
     int  init = 0, loaded = 0, saved = 0, peaks_reset = 0;
     void ResetCpuPeaks() override { ++peaks_reset; }
+    int  cap_slot = -1, cap_from = -1;
+    bool CaptureReference(int slot, int from) override
+    {
+        cap_slot = slot;
+        cap_from = from;
+        return true;
+    }
     int  used[25] = {}; // user slots in use: origin + 1
     bool full     = false;
     void InitAll() override { ++init; }
@@ -666,7 +673,7 @@ TEST(ui_scope_page_draws_the_spectrum_with_tilt_and_range)
     uint32_t      t = 1000;
     u.Input({Ev::kTurnLeft, 1}, t += 10);
     CHECK(u.CurrentPage() == core::Page::kScope);
-    CHECK(u.ItemCount(core::Page::kScope) == 9); // CAPTURE joins with the reference slots
+    CHECK(u.ItemCount(core::Page::kScope) == 11); // with FROM and CAPTURE (the reference slots)
     core::Meters m;
     ui::Canvas   c;
 
@@ -724,17 +731,15 @@ TEST(ui_scope_edit_line_freeze_and_band_differences)
     // a turn edits; 2 s later the header is back
     u.Input({Ev::kClickRight, 1}, t += 10);
     CHECK(u.Editing(t) && u.ItemIndex() == 0);
-    u.Input({Ev::kClickRight, 1}, t += 10);
-    u.Input({Ev::kClickRight, 1}, t += 10);
-    u.Input({Ev::kClickRight, 1}, t += 10);
-    u.Input({Ev::kClickRight, 1}, t += 10);
+    for(int i = 0; i < 6; ++i) // SLOT, FROM, CAPTURE, SOURCE, AVG TIME, TILT
+        u.Input({Ev::kClickRight, 1}, t += 10);
     CHECK(u.CurrentItem().id == ParamId::kScopeTilt);
     u.Input({Ev::kTurnRight, -1}, t += 10);
     CHECK(s.Get(ParamId::kScopeTilt) == 8);
     u.Draw(c, m, t);
     want.Text(0, 0, ">TILT", ui::kFont4x6);
     want.Text(24, 0, "4DB/OCT", ui::kFont4x6); // whole values drop the .0, as every dB value
-    want.Text(128 - 12, 0, "5/9", ui::kFont4x6);
+    want.Text(128 - 16, 0, "7/11", ui::kFont4x6);
     want.HLine(0, 127, 6);
     CHECK(SameRows(c, want, 0, 6));
     t += ui::Ui::kEditMs;
@@ -755,6 +760,7 @@ TEST(ui_scope_edit_line_freeze_and_band_differences)
     }
     d.ref_valid[0] = true;
     d.frames       = 10;
+    s.Set(ParamId::kScopeNorm, 0); // as stored: NORMALISE is checked on its own
     u.Scope(d);
     u.Draw(c, m, t);
     want.Clear();
@@ -853,4 +859,53 @@ TEST(ui_debug_page_shows_each_stage_and_resets_peaks)
     METRIC("DEBUG page: hidden with DEBUG PAGE OFF %s, in the ring with ON %s; %d pixels lit; hold right resets peaks %d",
            seen_off ? "no" : "yes", seen_on ? "yes" : "no", lit, h.peaks_reset);
     CHECK(!seen_off && seen_on && lit > 200 && h.peaks_reset == 1);
+}
+
+TEST(ui_scope_capture_takes_three_turns_and_the_eq_shows_the_target)
+{
+    // SCOPE: FROM, then CAPTURE (three turns) asks the host to put FROM into SLOT; backing
+    // off cancels. The EQ plot then draws the slot's trace as its target.
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    static ui::Ui u(s, h);
+    uint32_t      t = 1000;
+    auto          go = [&](Ev e, int steps = 0) { u.Input({e, steps}, t += 10); };
+    go(Ev::kTurnLeft, 1);
+    CHECK(u.CurrentPage() == core::Page::kScope);
+    s.Set(ParamId::kScopeSlot, 2);  // R3
+    s.Set(ParamId::kScopeFrom, 2);  // WARM
+    for(int i = 0; i < 4; ++i)      // first click shows the line; SLOT, FROM, CAPTURE
+        go(Ev::kClickRight);
+    const bool on_capture = u.ConfirmStep() == 0 && h.cap_slot < 0;
+    go(Ev::kTurnRight, 2);
+    go(Ev::kTurnRight, -1); // backing off
+    go(Ev::kTurnRight, 1);
+    const bool not_yet = h.cap_slot < 0;
+    go(Ev::kTurnRight, 1);
+    METRIC("CAPTURE: three turns put FROM %d into slot %d (backing off cancels a step)", h.cap_from, h.cap_slot);
+    CHECK(on_capture && not_yet && h.cap_slot == 2 && h.cap_from == 2);
+
+    // the EQ target: a flat reference in R3 at -12 dB adds a dashed line on the plot
+    static core::ScopeData d;
+    for(int c = 0; c < core::ScopeData::kColumns; ++c)
+        d.ref[2][c] = 0;
+    d.ref_level[2] = -120;
+    d.ref_valid[2] = true;
+    s.Set(ParamId::kScopeNorm, 0);
+    s.Set(ParamId::kScopeTilt, 0);
+    u.Scope(d);
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kEq));
+    core::Meters m;
+    ui::Canvas   with, without;
+    u.Draw(with, m, t += 3000);
+    d.ref_valid[2] = false;
+    u.Scope(d);
+    u.Draw(without, m, t);
+    int changed = 0;
+    for(int y = 0; y < 32; ++y)
+        for(int x = 0; x < 128; ++x)
+            changed += with.Get(x, y) != without.Get(x, y) ? 1 : 0;
+    METRIC("EQ target: a flat reference changes %d pixels (dashed, 2 on 2 off: 64 expected)", changed);
+    CHECK(changed == 64);
 }

@@ -80,6 +80,18 @@ namespace
         }
         void ResetCpuPeaks() override { reset_cpu_peaks = true; }
 
+        bool CaptureReference(int slot, int from) override
+        {
+            core::RefTrace t;
+            const bool     clear = from == static_cast<int>(core::RefFrom::kClear);
+            if(!clear && !ScopeCapture(from, t))
+                return false;
+            if(!storage.SaveReference(slot, t.shape, t.level, clear))
+                return false;
+            SetScopeReference(slot, !clear, t);
+            return true;
+        }
+
         bool UserSlot(int slot, int& origin) const override
         {
             core::RecordInfo info;
@@ -308,6 +320,12 @@ int main()
     autosave.Reset(store.Edits()); // nothing to save until something is edited
 
     InitScope(hw.AudioSampleRate());
+    for(int s = 0; s < core::ScopeData::kSlots; ++s) // the reference slots, from sector 14
+    {
+        core::RefTrace t;
+        if(storage.LoadReference(s, t.shape, t.level))
+            SetScopeReference(s, true, t);
+    }
     StartAudio(); // silent first, then a 100 ms fade-in
     Stage("E AUDIO");
 

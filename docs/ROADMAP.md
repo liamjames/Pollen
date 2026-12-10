@@ -156,6 +156,8 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 ## M4: Spectrum scope and references (M) → **v0.2**
 
+**Status:** built, to check on the module ([notes/M4.md](notes/M4.md)): the analyser, the SCOPE page, HOME's SCOPE MINI, the EQ plot's spectrum and target, the 4 reference slots (CAPTURE from the average or a preset curve, NORMALISE, stored in QSPI sector 14 through the journal) and the band difference as a CV source (routed to the jacks with M7's CV page). Left: the overload response's scope step, and the checks on the module.
+
 **Goal:** the scope page and reference slots, so the mastering chain has a target.
 
 **Deliverables:**

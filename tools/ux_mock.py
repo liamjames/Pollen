@@ -703,7 +703,7 @@ def scope_edit():
     s = scope("OVERLAY", head=False)
     s.text(0, 0, ">TILT", F4)
     s.text(24, 0, "4.5DB/OCT", F4)
-    s.text(128 - s.width("5/9", F4), 0, "5/9", F4)
+    s.text(128 - s.width("7/11", F4), 0, "7/11", F4)  # VIEW, SLOT, FROM, CAPTURE, SOURCE, AVG TIME, TILT ...
     s.hline(0, 127, 6)  # solid rule: "editing", vs the plain header when not
     return s
 

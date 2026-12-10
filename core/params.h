@@ -143,6 +143,7 @@ enum class ParamId : uint16_t
     kScopeFall,
     kGate, // F3: the input gate (SYSTEM, after IN TRIM; appended: ids are storage keys)
     kDebugPage, // M3: SYSTEM -> DEBUG PAGE adds the DEBUG page to the ring
+    kScopeFrom, // M4: what CAPTURE puts in the slot (the average or a preset curve, or CLEAR)
 
     kCount
 };
@@ -189,6 +190,7 @@ namespace names
     inline constexpr const char* kScopeView[] = {"OVERLAY", "DIFF", "AVG"};
     inline constexpr const char* kScopeSlot[] = {"R1", "R2", "R3", "R4"};
     inline constexpr const char* kScopeSrc[]  = {"OUT", "IN"};
+    inline constexpr const char* kScopeFrom[] = {"AVG", "FLAT", "WARM", "BRIGHT", "CLEAR"};
     inline constexpr const char* kScopeChan[] = {"MONO", "L", "R", "SIDE"};
 } // namespace names
 
@@ -310,6 +312,8 @@ namespace detail
         Lin(ParamId::kGate, "GATE", -900, -400, -700, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kOffAtMin),
         // ARCHITECTURE.md, Diagnostics: off by default; ON adds the DEBUG page to the ring.
         Enum(ParamId::kDebugPage, "DEBUG PAGE", names::kOffOn, 0, Page::kSystem, 5, kSaved),
+        // SCOPE: FROM, then CAPTURE (a UI action, three turns) puts it in SLOT.
+        Enum(ParamId::kScopeFrom, "FROM", names::kScopeFrom, 0, Page::kScope, 2, kSaved),
     };
 
     struct Table
