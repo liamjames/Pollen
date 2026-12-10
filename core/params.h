@@ -57,8 +57,9 @@ enum class Page : uint8_t
     kKnobs,
     kPresets,
     kSystem,
+    kDebug, // ARCHITECTURE.md, Diagnostics: in the ring only with SYSTEM -> DEBUG PAGE ON
 };
-constexpr int kNumPages = 13;
+constexpr int kNumPages = 14;
 
 namespace flag
 {
@@ -141,6 +142,7 @@ enum class ParamId : uint16_t
     kScopeNorm,
     kScopeFall,
     kGate, // F3: the input gate (SYSTEM, after IN TRIM; appended: ids are storage keys)
+    kDebugPage, // M3: SYSTEM -> DEBUG PAGE adds the DEBUG page to the ring
 
     kCount
 };
@@ -176,7 +178,7 @@ namespace names
                                                   "U10", "U11", "U12", "U13", "U14", "U15", "U16"};
     inline constexpr const char* kKnobPop[]   = {"TOUCH", "PAGE", "OFF"};
     inline constexpr const char* kPages[]     = {"-",    "HOME", "SCOPE", "GLITCH", "CLOCK",   "EQ",    "COMP",
-                                                 "SAT",  "LIMIT", "CV",   "KNOBS",  "PRESETS", "SYSTEM"};
+                                                 "SAT",  "LIMIT", "CV",   "KNOBS",  "PRESETS", "SYSTEM", "DEBUG"};
     inline constexpr const char* kHomeView[]  = {"METERS", "BIG", "SCOPE"};
     inline constexpr const char* kSlope[]     = {"12DB", "24DB"};
     inline constexpr const char* kChar[]      = {"VCA", "FET", "OPTO"};
@@ -306,6 +308,8 @@ namespace detail
         // The input gate (fix list F3): the rig's, saved, never in a preset. Shares IN TRIM's
         // place, so it follows it on SYSTEM. dBFS at the input; OFF at the bottom.
         Lin(ParamId::kGate, "GATE", -900, -400, -700, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kOffAtMin),
+        // ARCHITECTURE.md, Diagnostics: off by default; ON adds the DEBUG page to the ring.
+        Enum(ParamId::kDebugPage, "DEBUG PAGE", names::kOffOn, 0, Page::kSystem, 5, kSaved),
     };
 
     struct Table

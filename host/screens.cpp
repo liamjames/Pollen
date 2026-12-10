@@ -330,6 +330,22 @@ int main(int argc, char** argv)
     r.ui_.Notice("U3 SAVED", r.now_);
     r.Shot("notice", "A notice over HOME");
 
+    r.store_.Set(P::kDebugPage, 1);
+    r.Page(core::Page::kDebug);
+    r.meters_.cpu      = 0.41f;
+    r.meters_.cpu_peak = 0.65f;
+    {
+        const float now[5] = {0.004f, 0.031f, 0.210f, 0.090f, 0.061f}, pk[5] = {0.006f, 0.040f, 0.252f, 0.101f, 0.070f};
+        for(int i = 0; i < 5; ++i)
+        {
+            r.meters_.stage_cpu[i]  = now[i];
+            r.meters_.stage_peak[i] = pk[i];
+        }
+    }
+    r.ui_.SetDebug(4800, 0);
+    r.Wait(2000); // past the notice
+    r.Shot("debug", "DEBUG (SYSTEM -> DEBUG PAGE ON): each stage's CPU now / peak, frame time, overload level");
+
     const int   cell_w = (ui::kWidth + 2) * kScale + 20, cell_h = (ui::kHeight + 2) * kScale + 40;
     const int   rows   = int(r.shots_.size() + 1) / 2;
     host::Image all(2 * cell_w + 20, rows * cell_h + 20, kBg[0], kBg[1], kBg[2]);

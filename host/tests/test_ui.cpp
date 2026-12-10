@@ -17,7 +17,8 @@ namespace
 {
 struct CountingHost : ui::UiHost
 {
-    int  init = 0, loaded = 0, saved = 0;
+    int  init = 0, loaded = 0, saved = 0, peaks_reset = 0;
+    void ResetCpuPeaks() override { ++peaks_reset; }
     int  used[25] = {}; // user slots in use: origin + 1
     bool full     = false;
     void InitAll() override { ++init; }
@@ -805,4 +806,51 @@ TEST(ui_frame_pacing_idles_unless_something_moves)
            home_idle, after_turn, later, home_scope, scope, eq);
     CHECK(home_idle == 100 && after_turn == 33 && later == 100);
     CHECK(home_scope == 33 && scope == 33 && eq == 33);
+}
+
+TEST(ui_debug_page_shows_each_stage_and_resets_peaks)
+{
+    // ARCHITECTURE.md, Diagnostics: the DEBUG page is in the ring only with SYSTEM ->
+    // DEBUG PAGE ON; it shows each engine stage's share now and peak; hold right asks the
+    // host to clear the peaks.
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    uint32_t     t = 1000;
+    auto         go = [&](Ev e, int steps = 0) { u.Input({e, steps}, t += 10); };
+    bool         seen_off = false;
+    for(int i = 0; i < 20; ++i)
+    {
+        go(Ev::kTurnLeft, 1);
+        seen_off = seen_off || u.CurrentPage() == core::Page::kDebug;
+    }
+    s.Set(ParamId::kDebugPage, 1);
+    bool seen_on = false;
+    for(int i = 0; i < 20 && !seen_on; ++i)
+    {
+        go(Ev::kTurnLeft, 1);
+        seen_on = u.CurrentPage() == core::Page::kDebug;
+    }
+    core::Meters m;
+    m.cpu = 0.41f;
+    m.cpu_peak = 0.65f;
+    const float now[5] = {0.004f, 0.031f, 0.210f, 0.090f, 0.061f};
+    for(int i = 0; i < 5; ++i)
+    {
+        m.stage_cpu[i]  = now[i];
+        m.stage_peak[i] = now[i] * 1.2f;
+    }
+    u.SetDebug(4800, 1);
+    ui::Canvas c;
+    u.Draw(c, m, t);
+    int lit = 0;
+    for(int y = 0; y < 32; ++y)
+        for(int x = 0; x < 128; ++x)
+            lit += c.Get(x, y) ? 1 : 0;
+    go(Ev::kTurnRight, 3); // nothing to edit: no crash, no change
+    go(Ev::kHoldRight);
+    METRIC("DEBUG page: hidden with DEBUG PAGE OFF %s, in the ring with ON %s; %d pixels lit; hold right resets peaks %d",
+           seen_off ? "no" : "yes", seen_on ? "yes" : "no", lit, h.peaks_reset);
+    CHECK(!seen_off && seen_on && lit > 200 && h.peaks_reset == 1);
 }

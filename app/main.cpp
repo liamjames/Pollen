@@ -23,6 +23,7 @@ core::ParamStore            store;
 core::CommandQueue<4>       commands;
 core::Seqlock<core::Meters> meters;
 volatile uint8_t            overload_level = 0;
+volatile bool               reset_cpu_peaks = false;
 
 namespace
 {
@@ -77,6 +78,8 @@ namespace
             store.Snapshot(save_set);
             return storage.SavePreset(slot - core::kFactoryPresets - 1, save_set, static_cast<uint8_t>(origin));
         }
+        void ResetCpuPeaks() override { reset_cpu_peaks = true; }
+
         bool UserSlot(int slot, int& origin) const override
         {
             core::RecordInfo info;
@@ -352,9 +355,12 @@ int main()
             ui.Track(m, now); // LIMIT's history and the clip lights, every tick
             if(now - last_draw >= ui.FrameMs(now) - 1) // paced: fewer I2C frames near the audio (F3)
             {
-                last_draw = now;
+                last_draw         = now;
+                const uint32_t c0 = kali::Cycles::Now();
                 ui.Draw(canvas, m, now);
                 ShowFrame(canvas);
+                const uint32_t us = (kali::Cycles::Now() - c0) / (System::GetSysClkFreq() / 1000000u);
+                ui.SetDebug(us, overload_level);
             }
             const int32_t b = store.Get(ParamId::kBrightness);
             if(b != brightness)

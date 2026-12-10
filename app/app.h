@@ -32,6 +32,9 @@ extern core::CommandQueue<4>       commands;
 extern core::Seqlock<core::Meters> meters;
 // The overload response's level (core/overload.h), set by the main loop, read by the callback.
 extern volatile uint8_t overload_level;
+// DEBUG: set by the main loop (hold right on DEBUG), cleared by the callback once it has
+// reset the CPU peaks.
+extern volatile bool reset_cpu_peaks;
 
 // audio.cpp: starts the callback. The output is silent until the first block, then fades
 // in over kFadeInMs (ARCHITECTURE.md, Power-up): the store must hold the boot state first.

@@ -29,6 +29,8 @@ struct Meters
     float    limiter_gr_hold = 0.0f; // the same, rising at once and falling kGrFallDbPerSec (LIMIT's history)
     float    cpu           = 0.0f; // this block's share of the block time
     float    cpu_peak      = 0.0f; // the most since the last ResetCpuPeak
+    float    stage_cpu[kNumEngineStages]  = {}; // each engine stage's share of the block time (DEBUG page)
+    float    stage_peak[kNumEngineStages] = {}; // the most since the last ResetCpuPeak
     uint32_t blocks        = 0;    // blocks processed
     uint32_t clips         = 0;    // blocks with a sample at or over full scale, in or out
     uint32_t in_clips      = 0;    // blocks with an input sample at full scale (the converter's)
@@ -92,8 +94,15 @@ class MeterPublisher
         gr_fall_ = kGrFallDbPerSec * block_seconds;
     }
 
-    void Block(const EngineMeters& e, float cpu, Seqlock<Meters>& out)
+    // cpu: the callback's share of the block time; per_cycle: 1 / the cycles in a block, for
+    // the engine's per-stage counts (0 leaves them at 0).
+    void Block(const EngineMeters& e, float cpu, Seqlock<Meters>& out, float per_cycle = 0.0f)
     {
+        for(int s = 0; s < kNumEngineStages; ++s)
+        {
+            m_.stage_cpu[s]  = static_cast<float>(e.stage_cycles[s]) * per_cycle;
+            m_.stage_peak[s] = std::fmax(m_.stage_peak[s], m_.stage_cpu[s]);
+        }
         bool in_clip = false, out_clip = false;
         for(int c = 0; c < 2; ++c)
         {
@@ -118,7 +127,12 @@ class MeterPublisher
         m_.warm_blocks += cpu > kCpuWarm ? 1u : 0u;
         out.Write(m_);
     }
-    void ResetCpuPeak() { m_.cpu_peak = 0.0f; }
+    void ResetCpuPeak()
+    {
+        m_.cpu_peak = 0.0f;
+        for(float& p : m_.stage_peak)
+            p = 0.0f;
+    }
     // The knob positions the next Block publishes.
     void Knobs(const float (&pos)[Meters::kKnobs])
     {

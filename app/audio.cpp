@@ -105,9 +105,14 @@ namespace
             mono[i] = src_in ? core::ScopeMix(ch, in[0][i], in[1][i]) : core::ScopeMix(ch, out[0][i], out[1][i]);
         scope_ring.Push(mono, n);
 
+        if(reset_cpu_peaks)
+        {
+            publisher.ResetCpuPeak();
+            reset_cpu_peaks = false;
+        }
         const uint32_t spent = kali::Cycles::Now() - t0;
         callback_cycles      = callback_cycles + spent;
-        publisher.Block(m, static_cast<float>(spent) / cycles_block, meters);
+        publisher.Block(m, static_cast<float>(spent) / cycles_block, meters, 1.0f / cycles_block);
     }
 } // namespace
 
@@ -121,6 +126,7 @@ void StartAudio()
     const float fs    = hw.AudioSampleRate();
     const auto  block = static_cast<float>(hw.AudioBlockSize());
     kali::Cycles::Init();
+    engine.SetClock(&kali::Cycles::Now); // the DEBUG page's per-stage figures
     cycles_block = static_cast<float>(daisy::System::GetSysClkFreq()) * block / fs;
     publisher.Init(block / fs);
     fade_len  = static_cast<uint32_t>(kFadeInMs * 0.001f * fs);

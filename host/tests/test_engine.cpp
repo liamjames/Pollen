@@ -372,3 +372,38 @@ TEST(engine_output_cuts_after_the_limiter)
     Run(b, l3, r3);
     CHECK(l2 == l3 && r2 == r3);
 }
+
+namespace
+{
+uint32_t fake_cycles = 0;
+uint32_t FakeClock() { return fake_cycles += 7; }
+} // namespace
+
+TEST(engine_times_each_stage_with_a_clock)
+{
+    // The DEBUG page's per-stage figures: with a clock, every stage gets a share; the five
+    // laps add up to the clock's whole run over the call; without one, all are 0.
+    static pollen::Engine e;
+    e.Init();
+    float z[96] = {};
+    float ol[96], orr[96];
+    const float* in[2]  = {z, z};
+    float*       out[2] = {ol, orr};
+    pollen::EngineMeters m;
+    e.Process(in, out, 48, m);
+    uint32_t none = 0;
+    for(uint32_t c : m.stage_cycles)
+        none += c;
+    e.SetClock(&FakeClock);
+    e.Process(in, out, 96, m); // two chunks of 48
+    uint32_t sum = 0;
+    bool     each = true;
+    for(uint32_t c : m.stage_cycles)
+    {
+        sum += c;
+        each = each && c > 0;
+    }
+    METRIC("engine stage timing: no clock %u cycles; with a fake clock (7 a read) %u over 2 chunks, every stage %s",
+           none, sum, each ? "counted" : "missing");
+    CHECK(none == 0 && each && sum == 2u * 5u * 7u);
+}

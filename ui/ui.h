@@ -57,6 +57,8 @@ class UiHost
     virtual bool SavePreset(int slot) = 0;
     // User slot `slot` (9-24): in use, and the factory preset it started from (1-8, 0 INIT).
     virtual bool UserSlot(int slot, int& origin) const = 0;
+    // DEBUG: clears the CPU peaks (the callback's and each stage's) at the next block.
+    virtual void ResetCpuPeaks() {}
 
   protected:
     ~UiHost() = default;
@@ -81,7 +83,7 @@ struct Item
 
 inline constexpr Page kRing[] = {Page::kHome, Page::kScope, Page::kGlitch, Page::kClock,   Page::kEq,
                                  Page::kComp, Page::kSat,   Page::kLimit,  Page::kCv,      Page::kKnobs,
-                                 Page::kPresets, Page::kSystem};
+                                 Page::kPresets, Page::kSystem, Page::kDebug};
 constexpr int kRingSize = static_cast<int>(sizeof(kRing) / sizeof(kRing[0]));
 
 inline const char* PageTag(Page p)
@@ -98,6 +100,7 @@ inline const char* PageTag(Page p)
         case Page::kKnobs: return "KNB";
         case Page::kPresets: return "PRE";
         case Page::kSystem: return "SYS";
+        case Page::kDebug: return "DBG";
         default: break;
     }
     return "";
@@ -176,7 +179,20 @@ class Ui
     Item CurrentItem() const { return items_[Index(CurrentPage())][ItemIndex()]; }
     int  Band() const { return band_; }
     int  ConfirmStep() const { return confirm_; }
-    bool Enabled(Page p) const { return p == Page::kHome || count_[Index(p)] > 0; }
+    bool Enabled(Page p) const
+    {
+        if(p == Page::kDebug)
+            return store_.Get(ParamId::kDebugPage) != 0;
+        return p == Page::kHome || count_[Index(p)] > 0;
+    }
+
+    // DEBUG page figures the main loop measures: a frame's draw-and-send time, and the
+    // overload response's level (core/overload.h).
+    void SetDebug(uint32_t frame_us, int overload)
+    {
+        frame_us_ = frame_us;
+        overload_ = overload;
+    }
 
     void Notice(const char* text, uint32_t now)
     {
@@ -225,6 +241,8 @@ class Ui
                 break;
             }
             case Ev::kTurnRight:
+                if(p == Page::kDebug)
+                    break; // nothing to edit
                 if(p == Page::kHome)
                     store_.Step(ParamId::kUiHomeView, e.steps > 0 ? 1 : -1);
                 else
@@ -233,6 +251,8 @@ class Ui
                     edit_until_ = now + kEditMs;
                 break;
             case Ev::kClickRight:
+                if(p == Page::kDebug)
+                    break;
                 if(p == Page::kScope && !Editing(now))
                     ; // the first click only shows the edit line
                 else if(p != Page::kHome && count_[Index(p)] > 0)
@@ -241,7 +261,12 @@ class Ui
                     edit_until_ = now + kEditMs;
                 break;
             case Ev::kHoldRight:
-                if(p == Page::kScope)
+                if(p == Page::kDebug)
+                {
+                    host_.ResetCpuPeaks();
+                    Notice("PEAKS RESET", now);
+                }
+                else if(p == Page::kScope)
                     frozen_ = !frozen_;
                 else if(p != Page::kHome)
                     ResetItem();
@@ -302,6 +327,8 @@ class Ui
             DrawScope(c, now);
         else if(p == Page::kEq)
             DrawEqPlot(c, m);
+        else if(p == Page::kDebug)
+            DrawDebug(c, m);
         else
             DrawEdit(c, p, m);
         if(static_cast<int32_t>(notice_until_ - now) > 0)
@@ -969,6 +996,53 @@ class Ui
         lim_hist_[lim_head_] = std::fmax(lim_hist_[lim_head_], m.limiter_gr_hold);
     }
 
+    // DEBUG (ARCHITECTURE.md, Diagnostics): each engine stage's share of the block time, now
+    // and peak (DWT cycles; hold right clears the peaks), the callback's whole share, the
+    // scope's, a frame's draw-and-send time and the overload level.
+    //   DBG CPU 41% PK 65%  SC1.4%
+    //   IN  0.4/ 0.6  EQ   3.1/ 4.0
+    //   CMP21.0/25.2  SAT  9.0/10.1
+    //   LIM 6.1/ 7.0  FRM4.8MS OV0
+    void DrawDebug(Canvas& c, const core::Meters& m) const
+    {
+        char line[40], v[16], *p;
+        auto pct = [&](float share, int dp) {
+            p    = fmt::Fixed(v, fmt::Round(share * (dp ? 1000.0f : 100.0f)), dp, false);
+            p[0] = '\0';
+            return v;
+        };
+        line[0] = '\0';
+        Join(line, sizeof(line), "DBG CPU ", pct(m.cpu, 0), "% PK ");
+        std::strncat(line, pct(m.cpu_peak, 0), sizeof(line) - std::strlen(line) - 1);
+        std::strncat(line, "%  SC", sizeof(line) - std::strlen(line) - 1);
+        std::strncat(line, pct(scope_.cpu, 1), sizeof(line) - std::strlen(line) - 1);
+        std::strncat(line, "%", sizeof(line) - std::strlen(line) - 1);
+        c.Text(0, 0, line, kFont4x6);
+        c.HLine(0, 127, 7);
+        static constexpr const char* kTag[kNumEngineStages] = {"IN ", "EQ ", "CMP", "SAT", "LIM"};
+        for(int st = 0; st < kNumEngineStages; ++st)
+        {
+            char now_s[8], pk_s[8];
+            std::strcpy(now_s, pct(m.stage_cpu[st], 1));
+            std::strcpy(pk_s, pct(m.stage_peak[st], 1));
+            Join(line, sizeof(line), kTag[st], "", "");
+            for(size_t k = std::strlen(now_s); k < 4; ++k)
+                std::strncat(line, " ", sizeof(line) - std::strlen(line) - 1);
+            std::strncat(line, now_s, sizeof(line) - std::strlen(line) - 1);
+            std::strncat(line, "/", sizeof(line) - std::strlen(line) - 1);
+            for(size_t k = std::strlen(pk_s); k < 4; ++k)
+                std::strncat(line, " ", sizeof(line) - std::strlen(line) - 1);
+            std::strncat(line, pk_s, sizeof(line) - std::strlen(line) - 1);
+            c.Text(st % 2 == 0 ? 0 : 64, 9 + 8 * (st / 2), line, kFont4x6);
+        }
+        p    = fmt::Fixed(std::strcpy(v, "FRM") + 3, fmt::Round(static_cast<float>(frame_us_) * 0.01f), 1, false);
+        std::strcpy(p, "MS OV");
+        p    = v + std::strlen(v);
+        p[0] = static_cast<char>('0' + (overload_ < 0 ? 0 : overload_ > 9 ? 9 : overload_));
+        p[1] = '\0';
+        c.Text(64, 25, v, kFont4x6);
+    }
+
     void DrawCpuPanel(Canvas& c, const core::Meters& m) const
     {
         char v[16], *p;
@@ -1302,6 +1376,8 @@ class Ui
     static constexpr uint32_t kLimColMs = 104; // 48 columns: 5 s
     float             lim_hist_[kLimHist] = {};
     uint32_t          last_input_         = 0;
+    uint32_t          frame_us_           = 0;
+    int               overload_           = 0;
     int               lim_head_           = 0;
     uint32_t          lim_col_start_      = 0;
     int               touch_knob_             = 0;
