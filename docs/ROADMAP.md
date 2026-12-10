@@ -129,7 +129,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 ## M3: Mastering on the module (M) → **v0.1**
 
-**Status:** started. On the module: the engine runs in the callback and every block is audible; K1 IN TRIM, wide knob ranges, HOME's input meters and the PRESETS page (load and save) passed there too; so did the touch view and KNOB POP. So did the EQ plot page. So did the SAT and LIMIT panels, mini R OUTPUT and the KNOBS page (CV BASE). The overload response is tested on the host; the limiter's makeup (CEILING to 0 dBFS) is built, to check there. Worst case measured on the module (2026-12-10): **65% peak** CPU, and the 2-hour run passed with no dropouts. D3 taken at the defaults (2026-12-10). Left: the CPU per stage, read on the DEBUG page (SYSTEM → DEBUG PAGE ON; built 2026-12-10) and written into SCOPE.md, the level at the jacks (outstanding: no calibrated equipment yet, the user 2026-12-10), and the v0.1 release (the output noise with nothing patched, fix list F3, is deferred to after v0.9) ([notes/M3.md](notes/M3.md)).
+**Status:** done, released as v0.1 (2026-12-10), with the jack-level check open. On the module: the engine runs in the callback and every block is audible; K1 IN TRIM, wide knob ranges, HOME's input meters and the PRESETS page (load and save) passed there too; so did the touch view and KNOB POP. So did the EQ plot page. So did the SAT and LIMIT panels, mini R OUTPUT and the KNOBS page (CV BASE). The overload response is tested on the host; the limiter's makeup (CEILING to 0 dBFS) is built, to check there. Worst case measured on the module (2026-12-10): **65% peak** CPU, and the 2-hour run passed with no dropouts. D3 taken at the defaults (2026-12-10). CPU per stage measured on the DEBUG page (2026-12-10; SCOPE.md, CPU budget): IN 1.1%, EQ 4.7%, CMP 28.4%, SAT 17.0%, LIM 8.8% peak. **v0.1 released 2026-12-10** (the user's OK). Still open: the level at the jacks (no calibrated equipment yet, the user 2026-12-10). The output noise with nothing patched (fix list F3) is deferred to after v0.9 ([notes/M3.md](notes/M3.md)).
 
 **Goal:** the mastering chain running on Kali with enough UI to use it.
 
@@ -150,7 +150,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 | CPU worst case | Under 60% average, 75% peak. **Passed** 2026-12-10: 65% peak (M/S, OPTO every band, SC HPF, TUBE full drive, 5 ms lookahead, TRUE PEAK 4x) |
 | Stability | No dropouts in a 2-hour run at worst-case settings. **Passed** 2026-12-10 |
 | Ceiling | Limited peaks measured at the jacks are at 0 dBFS's level whatever the ceiling (the makeup, 2026-12-07), and mini R lowers them. **Outstanding:** no calibrated equipment yet (the user, 2026-12-10) |
-| v0.1 | Released through CI |
+| v0.1 | Released through CI. **Tagged 2026-12-10**, with the Ceiling check still outstanding (the user's call) |
 
 **Decision gate D3:** with the measured CPU, choose whether to build **per-band saturation**, whether **true peak** defaults on, and the oversampler phase (linear or minimum). Recorded in SCOPE.md. **Decided 2026-12-10 (the user): the defaults.** No per-band saturation (the headroom goes to the scope and the glitch engine), TRUE PEAK 4X by default, linear-phase oversampler.
 

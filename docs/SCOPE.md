@@ -350,6 +350,20 @@ At 480 MHz and 48 kHz there are about 10,000 cycles per stereo sample.
 
 **Emulator count (M2, after the optimisation pass):** the mastering chain alone comes to about 2,500-3,300 cycles per stereo sample with the settings still and up to 4,000 with every parameter moving, at KALI SMASH's calibration of 1.6 cycles per instruction (41-51% and 65% of the CPU), against the 1,550-2,500 estimated above for the same blocks. Before the pass it was 3,900-5,300. Per-block figures and where the time goes: `docs/notes/M2.md`. The DWT measurement in M3 replaces both.
 
+**Measured on the module (M3, 2026-12-10).** The DEBUG page's DWT cycles, peaks over a minute at the worst-case settings (M/S, OPTO in every band, SC HPF, TUBE at full drive, 5 ms lookahead, TRUE PEAK 4x):
+
+| Stage | Peak share of the CPU | Cycles per stereo sample (of 10,000) |
+|---|---|---|
+| IN (IN TRIM, gate) | 1.1% | ~110 |
+| EQ | 4.7% | ~470 |
+| 3-band compressor (crossovers, detectors, gain) | 28.4% | ~2,840 |
+| Saturation at 4x | 17.0% | ~1,700 |
+| Limiter (TRUE PEAK 4x), OUTPUT, bypass paths | 8.8% | ~880 |
+| **The engine** (sum of the stage peaks) | **60.0%** | ~6,000 |
+| **The callback** (engine, controls, commands, scope feed), peak | **65%** | |
+
+Inside M3's budget (75% peak). The compressor is the largest stage: with the glitch engine to come (M6), it is the first place to look if headroom runs short.
+
 **Memory:**
 
 - Record buffer: 30 s of stereo float at 48 kHz = 11.5 MB of SDRAM.
