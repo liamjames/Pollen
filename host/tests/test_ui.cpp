@@ -779,3 +779,30 @@ TEST(ui_scope_edit_line_freeze_and_band_differences)
     CHECK(!SameRows(c, before, 7, 31));
     METRIC("SCOPE: edit line 2 s, first click shows it; band differences L+1.5 M-0.5 H-2.0; freeze holds the plot");
 }
+
+TEST(ui_frame_pacing_idles_unless_something_moves)
+{
+    // Fix list F3: each frame's I2C traffic reaches the audio input. Pages without a live
+    // spectrum idle at 10 frames a second; an encoder or a touch brings back full rate.
+    static core::ParamStore store;
+    store.Defaults();
+    CountingHost h;
+    ui::Ui       ui(store, h);
+    const uint32_t t0 = 10000;
+    ui.Input({Ev::kClickRight, 0}, 1000); // power-up's last input, long ago
+    store.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kHome));
+    store.Set(ParamId::kUiHomeView, 0);
+    const uint32_t home_idle = ui.FrameMs(t0);
+    ui.Input({Ev::kTurnRight, 1}, t0);
+    const uint32_t after_turn = ui.FrameMs(t0 + 500), later = ui.FrameMs(t0 + 1500);
+    store.Set(ParamId::kUiHomeView, 2);
+    const uint32_t home_scope = ui.FrameMs(t0 + 5000);
+    store.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kScope));
+    const uint32_t scope = ui.FrameMs(t0 + 5000);
+    store.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kEq));
+    const uint32_t eq = ui.FrameMs(t0 + 5000);
+    METRIC("frame pacing: HOME meters idle %u ms, 0.5 s after a turn %u, 1.5 s after %u; HOME SCOPE %u, SCOPE %u, EQ %u",
+           home_idle, after_turn, later, home_scope, scope, eq);
+    CHECK(home_idle == 100 && after_turn == 33 && later == 100);
+    CHECK(home_scope == 33 && scope == 33 && eq == 33);
+}

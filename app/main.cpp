@@ -7,8 +7,8 @@
 //   4. The boot screen for about 1 s (until the left encoder is let go, after a safe boot),
 //      then the page that was saved.
 //
-// The main loop: encoder turns and presses -> ui::InputModel -> ui::Ui; a frame at most
-// every 33 ms; brightness; autosave 3 s after the last edit.
+// The main loop: encoder turns and presses -> ui::InputModel -> ui::Ui; meters and knobs
+// every 33 ms, a frame as often as the page needs (Ui::FrameMs: 33 or 100 ms); brightness; autosave 3 s after the last edit.
 #include <cstring>
 #include "app/app.h"
 #include "core/boot.h"
@@ -322,6 +322,7 @@ int main()
         ui.Notice(boot.notice, System::GetNow());
 
     uint32_t           last_frame = System::GetNow() - kFrameMs;
+    uint32_t           last_draw  = last_frame;
     core::OverloadGuard overload;
     core::Meters m;
     for(;;)
@@ -348,8 +349,13 @@ int main()
             if(const char* step = overload.Update(now, m.hot_blocks, m.warm_blocks, store.Get(ParamId::kTruePeak)))
                 ui.Notice(step, now);
             overload_level = overload.Get();
-            ui.Draw(canvas, m, now);
-            ShowFrame(canvas);
+            ui.Track(m, now); // LIMIT's history and the clip lights, every tick
+            if(now - last_draw >= ui.FrameMs(now) - 1) // paced: fewer I2C frames near the audio (F3)
+            {
+                last_draw = now;
+                ui.Draw(canvas, m, now);
+                ShowFrame(canvas);
+            }
             const int32_t b = store.Get(ParamId::kBrightness);
             if(b != brightness)
             {

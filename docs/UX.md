@@ -337,6 +337,7 @@ At power-up:
   - Any touch restores it at once.
   - HOME shifts its whole layout by 1 px every 5 minutes (a 2 x 2 px cycle).
   - Labels are the main burn-in risk, since meters move.
+- **Frame rate:** pages with a live spectrum (SCOPE, EQ, HOME's SCOPE view), the touch view and the second after an encoder moves get 30 frames a second; everything else idles at 10, since each frame's I2C traffic reaches the audio input (fix list F3).
 - **Brightness:** SYSTEM → BRIGHTNESS sets the SSD1306 contrast. Dark stages want it low.
 - **Latency of the screen:** meters and the touch view update at 30 frames a second. The scope trails the audio by about 50 ms, which is fine for a balance display.
 - **Nothing hides behind a timeout except overlays.** Pages stay where you leave them. Only the touch view (1.2 s), notices (1.5 s) and the SCOPE edit line (2 s) time out.

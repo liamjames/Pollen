@@ -209,6 +209,7 @@ class Ui
     void Input(const Event& e, uint32_t now)
     {
         touch_until_ = now; // the encoders work on the page: show it
+        last_input_  = now;
         const Page p = CurrentPage();
         switch(e.type)
         {
@@ -249,9 +250,24 @@ class Ui
         }
     }
 
-    void Draw(Canvas& c, const core::Meters& m, uint32_t now)
+    // Screen pacing (fix list F3): every frame's I2C traffic reaches the audio input, so the
+    // screen is only sent as often as it needs to be. A page with a live spectrum (SCOPE,
+    // the EQ plot, HOME's SCOPE view) keeps the scope's rate, as do the touch view and the
+    // second after an encoder moves; anything else idles at 10 frames a second. Meters hold
+    // their peaks (20 dB/s fall), so a peak between frames still shows.
+    static constexpr uint32_t kFastFrameMs = 33, kIdleFrameMs = 100, kBusyMs = 1000;
+    uint32_t FrameMs(uint32_t now) const
     {
-        c.Clear();
+        const Page p    = CurrentPage();
+        const bool live = p == Page::kScope || p == Page::kEq
+                          || (p == Page::kHome && store_.Get(ParamId::kUiHomeView) == 2);
+        const bool busy = static_cast<int32_t>(now - last_input_) < static_cast<int32_t>(kBusyMs);
+        return live || busy || Touching(now) ? kFastFrameMs : kIdleFrameMs;
+    }
+
+    // What has to run on every tick of the main loop, whether or not a frame is drawn.
+    void Track(const core::Meters& m, uint32_t now)
+    {
         TrackLimiter(m, now);
         if(m.in_clips != last_in_clips_)
         {
@@ -263,6 +279,12 @@ class Ui
             last_out_clips_ = m.out_clips;
             out_clip_until_ = now + kClipMs;
         }
+    }
+
+    void Draw(Canvas& c, const core::Meters& m, uint32_t now)
+    {
+        c.Clear();
+        Track(m, now);
         const Page p = CurrentPage();
         if(Touching(now))
             DrawTouch(c, m);
@@ -1279,6 +1301,7 @@ class Ui
     static constexpr int      kLimHist  = 48;  // columns x 80-127
     static constexpr uint32_t kLimColMs = 104; // 48 columns: 5 s
     float             lim_hist_[kLimHist] = {};
+    uint32_t          last_input_         = 0;
     int               lim_head_           = 0;
     uint32_t          lim_col_start_      = 0;
     int               touch_knob_             = 0;
