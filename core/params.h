@@ -284,7 +284,7 @@ namespace detail
         Lin(ParamId::kLookahead, "LOOKAHEAD", 10, 50, 20, 0.1f, Unit::kMs, Page::kLimit, 3, kSound | kXfade),
         Log(ParamId::kLimRelease, "RELEASE", 40, 120, 76, 1.0f, 40.0f, Unit::kMs, Page::kLimit, 4, kSound | kSmooth),
         Enum(ParamId::kLimRelMode, "REL MODE", names::kRelMode, 1, Page::kLimit, 5, kSound | kXfade),
-        Enum(ParamId::kTruePeak, "TRUE PEAK", names::kTruePeak, 0, Page::kLimit, 6, kSound | kXfade),
+        Enum(ParamId::kTruePeak, "TRUE PEAK", names::kTruePeak, 2, Page::kLimit, 6, kSound | kXfade),
 
         // The rig's output level, not the sound: saved, never in a preset. Mini R cuts from
         // this BASE (fully clockwise) by up to 60 dB; at -60 dB the engine is silent.

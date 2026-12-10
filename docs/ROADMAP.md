@@ -31,6 +31,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 |---|---|---|---|---|---|
 | F1 | 2026-12-07, M3 build | SYSTEM → UPDATE crashes the module: after GO the screen freezes and the audio stops | Probably not a crash. UPDATE resets the chip into the Daisy bootloader, which waits for USB with no timeout; it can't draw, so the OLED kept the last frame, and nothing said what was happening M3: UPDATE removed from the UI (the user, 2026-12-07: too easy to reach by accident in a performance). The bootloader is reached with the Patch SM's RESET and BOOT buttons only (FLASHING.md); holding both encoders does nothing | Closed (removed) |
 | F2 | 2026-12-07, M3 build | The frequency spectrum (FFT) isn't working: HOME's SCOPE view shows the meters, and there is no SCOPE page | Not built yet: the analyser, the SCOPE page and HOME's SCOPE MINI view are M4 | M4, straight after M3. Built (analyser, SCOPE page, SCOPE MINI, EQ's spectrum); to check on the module | Built, to check |
+| F3 | 2026-12-10, M3 build | High-pitched noise at the output with nothing patched, louder with TILT right; screen refreshes (constantly on HOME's meters) and knob turns add to it; none in BYPASS | The engine adds no noise of its own (zero in gives exactly zero out), but it is all gain on the input's noise floor, where the screen's I2C traffic is picked up: TILT right +5.6 dB at the top, K1 / K7 +24 dB each, K8 +30 dB; every block on and every knob full is +79 dB on a -80 dBFS tone. BYPASS is unity, so the same floor stays below hearing there | Proposed: a gate on the input (below), plus fewer screen frames when nothing changes | Open |
 
 **Sizes** are relative effort: **S** about 1-3 focused days, **M** about 1-2 weeks, **L** about 2-4 weeks. They are estimates to plan with, not promises. Each milestone ends with a tagged build from CI and, from M3 on, a hardware check.
 
@@ -128,7 +129,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 ## M3: Mastering on the module (M) → **v0.1**
 
-**Status:** started. On the module: the engine runs in the callback and every block is audible; K1 IN TRIM, wide knob ranges, HOME's input meters and the PRESETS page (load and save) passed there too; so did the touch view and KNOB POP. So did the EQ plot page. So did the SAT and LIMIT panels, mini R OUTPUT and the KNOBS page (CV BASE). The overload response is tested on the host; the limiter's makeup (CEILING to 0 dBFS) is built, to check there. Left: the measured CPU per stage, the 2-hour run, the level at the jacks, D3 and the v0.1 release ([notes/M3.md](notes/M3.md)).
+**Status:** started. On the module: the engine runs in the callback and every block is audible; K1 IN TRIM, wide knob ranges, HOME's input meters and the PRESETS page (load and save) passed there too; so did the touch view and KNOB POP. So did the EQ plot page. So did the SAT and LIMIT panels, mini R OUTPUT and the KNOBS page (CV BASE). The overload response is tested on the host; the limiter's makeup (CEILING to 0 dBFS) is built, to check there. Worst case measured on the module (2026-12-10): **65% peak** CPU, and the 2-hour run passed with no dropouts. D3 taken at the defaults (2026-12-10). Left: the measured CPU per stage, the level at the jacks (outstanding: no calibrated equipment yet, the user 2026-12-10), the output noise floor with every gain stage up (fix list F3) and the v0.1 release ([notes/M3.md](notes/M3.md)).
 
 **Goal:** the mastering chain running on Kali with enough UI to use it.
 
@@ -146,12 +147,12 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 | Check | Pass |
 |---|---|
-| CPU worst case | Under 60% average, 75% peak |
-| Stability | No dropouts in a 2-hour run at worst-case settings |
-| Ceiling | Limited peaks measured at the jacks are at 0 dBFS's level whatever the ceiling (the makeup, 2026-12-07), and mini R lowers them |
+| CPU worst case | Under 60% average, 75% peak. **Passed** 2026-12-10: 65% peak (M/S, OPTO every band, SC HPF, TUBE full drive, 5 ms lookahead, TRUE PEAK 4x) |
+| Stability | No dropouts in a 2-hour run at worst-case settings. **Passed** 2026-12-10 |
+| Ceiling | Limited peaks measured at the jacks are at 0 dBFS's level whatever the ceiling (the makeup, 2026-12-07), and mini R lowers them. **Outstanding:** no calibrated equipment yet (the user, 2026-12-10) |
 | v0.1 | Released through CI |
 
-**Decision gate D3:** with the measured CPU, choose whether to build **per-band saturation**, whether **true peak** defaults on, and the oversampler phase (linear or minimum). Recorded in SCOPE.md.
+**Decision gate D3:** with the measured CPU, choose whether to build **per-band saturation**, whether **true peak** defaults on, and the oversampler phase (linear or minimum). Recorded in SCOPE.md. **Decided 2026-12-10 (the user): the defaults.** No per-band saturation (the headroom goes to the scope and the glitch engine), TRUE PEAK 4X by default, linear-phase oversampler.
 
 ## M4: Spectrum scope and references (M) → **v0.2**
 
@@ -287,7 +288,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 |---|---|---|---|
 | D1 | M0 | Block-accurate clock or EXTI timestamps? | EXTI only if 24 PPQN jitter fails the M5 targets |
 | D2 | M0 | Burst I2C or DMA for the screen? | Burst |
-| D3 | M3 | Per-band saturation? True peak on by default? Linear or minimum-phase oversampler? | No / on / linear |
+| D3 | M3 | Per-band saturation? True peak on by default? Linear or minimum-phase oversampler? | No / on / linear. **Decided 2026-12-10: no / on (4X) / linear** |
 | D4 | M4 | Default tilt 3 or 4.5 dB/oct; which preset curves ship | 4.5; flat, warm, bright |
 | D5 | M6 | TRANSIENTS trigger in v1.0? | Only if M6 finishes inside its size |
 | D6 | M7 | Number of user preset slots | 16 (plus 8 factory, in the firmware) |
@@ -314,7 +315,7 @@ These were considered and left for later to keep v1.0 focused:
 
 - Audio-rate CV outs.
 - More than 3 bands.
-- Per-band saturation (unless D3 says yes).
+- Per-band saturation (D3, 2026-12-10: no).
 - TRANSIENTS trigger (unless D5 says yes).
 - Saving glitch recordings to flash.
 - Typed preset names (a user slot is labelled by the preset it started from, `U2 GLUE+`).

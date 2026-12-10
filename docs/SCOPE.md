@@ -180,7 +180,7 @@ All of it runs inside **4x oversampling**.
 - **TAPE**: pre-emphasis (+3 dB above 3 kHz), a soft symmetric curve, the exact de-emphasis and a head bump (+2 dB at 70 Hz). No hysteresis: full models (Chowdhury, DAFx 2019) are too heavy, and the cheap ones stall at low levels, which a mastering stage must not do.
 - **TRANSFORMER**: saturation that grows at low frequencies and adds even harmonics.
 - **TUBE**: an asymmetric curve with a bias shift that follows the programme.
-- **Option, PER BAND**: run the saturation on the three compressor bands before they're summed, so lows and highs saturate separately. This costs about three times as much CPU, so it's only worth doing if the hardware CPU figures allow.
+- **Option, PER BAND**: run the saturation on the three compressor bands before they're summed, so lows and highs saturate separately. This costs about three times as much CPU. **Not in v1.0** (D3, 2026-12-10: the measured 65% worst case leaves the headroom for the scope and the glitch engine).
 
 ### Limiter
 
@@ -190,7 +190,7 @@ All of it runs inside **4x oversampling**.
 | LIMIT (knob) | Drive into the limiter, 0-30 dB: loudness, then crushing |
 | LOOKAHEAD | 1-5 ms (changing it fades the output out and back in, ~13 ms) |
 | RELEASE | 10-1000 ms, fixed, or AUTO (depends on the programme; RELEASE is then the fast part) |
-| TRUE PEAK | Off / 2x / 4x oversampled detection (4x holds the true peak within 0.1 dB of the ceiling for content up to 20 kHz) |
+| TRUE PEAK | Off / 2x / **4x (default, D3)** oversampled detection (4x holds the true peak within 0.1 dB of the ceiling for content up to 20 kHz) |
 
 - **How it works:** the gain comes from a sliding-window peak over the lookahead and is smoothed so it never overshoots. A final safety clip catches anything left.
 - **Makeup:** after the safety clip the output is multiplied by 1 / ceiling, following the smoothed ceiling, so limited peaks land on 0 dBFS (true peak within 0.1 dB of it with TRUE PEAK 4x). Switching the LIMIT block off drops the level by the ceiling.
@@ -428,7 +428,6 @@ Pollen is noncommercial. That widens what it can use:
 
 1. **Default reference slope**: which preset curves ship, and whether the scope's default tilt is 3 or 4.5 dB per octave.
 2. **TRANSIENTS trigger**: in the first release, or later?
-3. **PER BAND saturation**: decide once CPU is measured in M3 (decision D3 in ROADMAP.md).
 
 ## References
 
