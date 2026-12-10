@@ -116,17 +116,15 @@ def home_top(s, tempo="128.0", label="BPM", grid="1/16", preset="PUNCH*", beat=2
 
 # ------------------------------------------------------------------------------------------- M5: clock
 
-CLOCK_ITEMS = 8  # SOURCE (M7), PPQN, BAR LEN, INT BPM, DOWNBEAT, CLK OUT, OUT WIDTH, OUT DELAY
+CLOCK_ITEMS = 7  # as built in M5 (PPQN, BAR LEN, CLK OUT, OUT DELAY, INT BPM), plus DOWNBEAT and SOURCE (M7)
 
 
 def clock_panel(s, tempo="128.0", status="JIT 0.3MS", pulse_step=4, beat_every=4, offset=1):
     panel(s)
-    x = s.text(82, 12, tempo, F6)
-    s.text(x + 1, 13, "BPM", F4)
-    panel_text(s, 20, status)
-    xs = list(range(81 + offset, 128, pulse_step))
-    for i, px in enumerate(xs):
-        s.vline(px, 30 - (2 if i % beat_every == 0 else 0), 31)
+    s.text(81, 12, tempo, F6)  # as built in M5: tempo, status, the last 12 edges 4 px apart
+    s.text(81, 21, status, F4)
+    for i in range(12):
+        s.vline(81 + i * 4, 28, 31)
 
 
 def clock_locked():
@@ -162,14 +160,15 @@ def clock_hold():
 
 
 def clock_int():
+    """Proposed: with nothing patched the internal tempo runs the grid, so the pips move (built: a dash)."""
     s = Screen()
     header(s, "CLK", "INT BPM", beat=1)
     focus_value(s, "120.0", "BPM")
-    footer(s, 3, CLOCK_ITEMS, "DOWNBEAT")
+    footer(s, 4, CLOCK_ITEMS, "DOWNBEAT")
     panel(s)
-    s.text(82, 12, "INT", F6)
-    panel_text(s, 20, "TAP SYNC")
-    panel_text(s, 26, "NO CLOCK IN")
+    s.text(81, 12, "120.0", F6)
+    s.text(81, 21, "INT TEMPO", F4)
+    s.text(81, 27, "TAP ON SYNC", F4)
     return s
 
 
@@ -193,8 +192,8 @@ def clock_barlen7():
     s = Screen()
     header(s, "CLK", "BAR LEN", beat=5, beats=7)
     focus_value(s, "7", "BEATS")
-    footer(s, 2, CLOCK_ITEMS, "INT BPM 120.0")
-    clock_panel(s, status="JIT 0.4MS", pulse_step=4, beat_every=7)
+    footer(s, 2, CLOCK_ITEMS, "CLK OUT 1/4")
+    clock_panel(s, status="JIT 0.4MS")
     return s
 
 
@@ -215,7 +214,7 @@ def clock_delay():
     s = Screen()
     header(s, "CLK", "OUT DELAY", beat=3)
     focus_value(s, "AUTO", "")
-    s.text(0, 26, "= LATENCY 4.2MS", F4, right=77)
+    s.text(0, 26, "4/7 = 4.2MS", F4, right=77)
     panel(s)
     s.text(82, 12, "CLK", F4)
     s.text(82, 23, "AUD", F4)
@@ -236,7 +235,7 @@ def clock_source():
     s = Screen()
     header(s, "CLK", "SOURCE", beat=0)
     focus_value(s, "AUTO", "")
-    footer(s, 0, CLOCK_ITEMS, "PPQN 24")
+    footer(s, 0, CLOCK_ITEMS, "PPQN 4")
     panel(s)
     panel_text(s, 12, "SYNC  --")
     panel_text(s, 19, ">MIDI 128.0")
@@ -729,17 +728,12 @@ def debug_soak():
 
 SCREENS = {
     "M5": [
-        ("clock-locked", "CLOCK: locked at 24 PPQN; tempo, state, jitter; pulses with the beats taller", clock_locked),
-        ("clock-locking", "CLOCK: LOCKING, pips outlined until the tempo settles", clock_locking),
-        ("clock-hold", "CLOCK: HOLD, the clock stopped; tempo kept, pips frozen on the last beat", clock_hold),
         ("clock-int", "CLOCK: nothing patched, the internal tempo (tap on SYNC)", clock_int),
         ("clock-downbeat", "CLOCK: DOWNBEAT, each detent moves beat 1 by a beat", clock_downbeat),
         ("clock-barlen7", "CLOCK: BAR LEN 7, pips on two rows", clock_barlen7),
-        ("clock-out", "CLOCK: CLK OUT 1/8, in against out", clock_out),
         ("clock-delay", "CLOCK: OUT DELAY AUTO, the pulse lined up with the audio", clock_delay),
         ("clock-source", "CLOCK: SOURCE (M7, with MIDI clock), AUTO", clock_source),
         ("home-int", "HOME: internal tempo (INT in place of BPM)", home_int),
-        ("home-locking", "HOME: locking (pips outlined)", home_locking),
         ("home-hold", "HOME: clock stopped (HLD, pips frozen)", home_hold),
         ("home-big-int", "HOME BIG: internal tempo", home_big_int),
         ("notice-clock", "Notice when the clock stops (proposed, optional)", notice_clock),

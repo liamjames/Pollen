@@ -1,27 +1,21 @@
 # Decisions for M5-M9, in one list
 
-Every open question from the plans, with a recommended answer. Answering "the recommendations, except ..." is enough; anything not answered goes ahead on the recommendation when its milestone starts, and is recorded in ROADMAP.md's decisions table then. The roadmap's own open decisions (D1, D4, D5, D7, D8) are folded in where they belong.
+Every open question from the plans, with a recommended answer. Answering "the recommendations, except ..." is enough; anything not answered goes ahead on the recommendation when its milestone starts, and is recorded in ROADMAP.md's decisions table then. The roadmap's open decisions D4, D5, D7 and D8 are folded in where they belong (D1 was settled by PR #4: edge stamps).
 
 Screens: [M5](../ux/plan/all-m5.png), [M6](../ux/plan/all-m6.png), [M7](../ux/plan/all-m7.png), [M8](../ux/plan/all-m8.png).
 
-## M5: clock ([M5.md](M5.md))
+## M5: clock, after PR #4 ([M5.md](M5.md))
 
-The tracker is being coded in another thread; if it has already settled one of these, that stands.
+PR #4 built the tracker and settled D1 (edge stamps), HOLD, taps, PPQN, BAR LEN and CLK OUT. What it leaves open:
 
 | ID | Question | Recommended |
 |---|---|---|
-| C1 (D1) | EXTI edge timestamps, or block-accurate (1 ms) edges? | EXTI: it is a tiny interrupt, and building it skips a module session measuring jitter first |
-| C2 | With nothing patched, run an internal tempo (INT BPM) so the glitch grid works standalone? | Yes, default 120.0; HOME shows `INT` in place of `BPM` |
-| C3 | Tap tempo on SYNC when nothing is patched? | Yes: two taps set it, the median of the last four refines it, a 2 s gap starts over; taps write INT BPM |
-| C4 | HOLD after a fixed 2 s without a pulse, or after max(2 s, 3 pulse intervals)? | The latter: a fixed 2 s drops 1 PPQN at 30 BPM into HOLD every beat |
-| C5 | After HOLD, keep the held tempo until a clock returns (rather than falling back to INT)? | Yes, labelled `HLD` |
-| C6 | Downbeat: first pulse after a stop is beat 1, with CLOCK → DOWNBEAT to move it a beat per detent? | Yes (Kali has no reset input) |
-| C7 | BAR LEN 1-8, with the pips on two rows above 4? | Yes |
-| C8 | HOME's tempo label `BPM` / `INT` / `HLD`, LOCKING as outlined pips? | Yes |
-| C9 | A notice `CLOCK STOPPED` when the clock drops to HOLD? | Yes, once per stop |
-| C10 | CLK OUT choices 1/32 to 4 BAR plus PPQN (the input re-timed); default? Pulse width? | Default 1/16; OUT WIDTH 1-20 ms or 50%, default 5 ms |
-| C11 | OUT DELAY default AUTO (= the engine's latency, following LOOKAHEAD)? | Yes, with 0-20 ms by hand |
-| C12 | PPQN choices and default | 1, 2, 4, 8, 24; default 4 |
+| C1 | HOME's tempo label: `BPM` locked or locking, `INT` for the internal tempo, `HLD` when the clock stopped? (Built: always `BPM`) | Yes |
+| C2 | With no clock, move the pips on the internal grid instead of the dash? (The glitch grid runs on it from M6) | Yes |
+| C3 | Bars over 4 beats: two rows of pips for 5-8, the beat modulo 8 for 9-16? (Built: modulo 4) | Yes |
+| C4 | A DOWNBEAT item on CLOCK, each detent moving beat 1 by a beat (Kali has no reset input)? | Yes |
+| C5 | OUT DELAY AUTO, following the engine's latency (it changes with LOOKAHEAD), as the default? | Yes |
+| C6 | A notice `CLOCK STOPPED` once when the clock drops to HOLD? | Yes |
 
 ## M6: glitch ([M6.md](M6.md))
 
