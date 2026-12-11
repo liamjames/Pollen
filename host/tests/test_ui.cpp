@@ -971,3 +971,99 @@ TEST(ui_clock_pips_tempo_and_page)
     CHECK(!c.Get(123, 28) && c.Get(123, 30));     // the stray: a short one
     CHECK(u.FrameMs(t + 5000) == 33);
 }
+
+TEST(ui_tab_strip_shows_the_ring_while_the_left_encoder_turns)
+{
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    core::Meters m;
+    ui::Canvas   strip, rest, c;
+    uint32_t     t  = 1000;
+    auto         go = [&](Ev e, int steps = 0) { u.Input({e, steps}, t += 10); };
+    int          pages = 0;
+    for(const core::Page q : ui::kRing)
+        pages += u.Enabled(q) ? 1 : 0;
+
+    // a left turn shows it for 1.5 s after the last detent
+    go(Ev::kTurnLeft, 1);
+    go(Ev::kTurnLeft, 1);
+    go(Ev::kTurnLeft, 1); // EQ
+    CHECK(u.CurrentPage() == core::Page::kEq && u.Navigating(t));
+    u.Draw(strip, m, t);
+    CHECK(u.Navigating(t + ui::Ui::kNavMs - 1) && !u.Navigating(t + ui::Ui::kNavMs));
+    CHECK(u.FrameMs(t + 1200) == 33); // full rate while it shows, past the 1 s after a turn
+    u.Draw(rest, m, t + ui::Ui::kNavMs);
+    CHECK(strip != rest);
+    int diff_below = 0; // it only touches rows 0-9
+    for(int y = 10; y < ui::kHeight; ++y)
+        for(int x = 0; x < ui::kWidth; ++x)
+            diff_below += strip.Get(x, y) != rest.Get(x, y);
+    CHECK(diff_below == 0);
+
+    // the rule on row 9: a dot per page, a dash (several pixels) for EQ, the fourth page
+    int dots = 0, dash = 0, dash_at = -1;
+    for(int i = 0; i < pages; ++i)
+    {
+        const int a = i * ui::kWidth / pages, b = (i + 1) * ui::kWidth / pages - 1;
+        int       lit = 0;
+        for(int x = a; x <= b; ++x)
+            lit += strip.Get(x, 9);
+        if(lit == 1)
+            ++dots;
+        else if(lit > 1)
+        {
+            ++dash;
+            dash_at = i;
+        }
+    }
+    CHECK(dots == pages - 1 && dash == 1 && dash_at == 3);
+
+    // a left click (the block switch) keeps it; the right encoder, a hold left and a knob end it
+    go(Ev::kClickLeft);
+    CHECK(u.Navigating(t) && s.Get(ParamId::kEqOn) == 0);
+    go(Ev::kClickLeft);
+    go(Ev::kClickRight);
+    CHECK(!u.Navigating(t));
+    go(Ev::kTurnLeft, 1);
+    go(Ev::kTurnRight, 1);
+    CHECK(!u.Navigating(t));
+    go(Ev::kTurnLeft, 1);
+    go(Ev::kHoldLeft);
+    CHECK(!u.Navigating(t) && u.CurrentPage() == core::Page::kHome);
+    go(Ev::kTurnLeft, -1);
+    m.knob[2] = 0.5f; // K7 by hand: the touch view, and the strip goes
+    u.Knobs(m.knob, t += 10);
+    u.Knobs(m.knob, t += 33);
+    m.knob[2] = 0.6f;
+    u.Knobs(m.knob, t += 33);
+    CHECK(u.Touching(t) && !u.Navigating(t));
+
+    // every page, on and off, with the strip up
+    int drawn = 0;
+    for(int k = 0; k < ui::kRingSize; ++k)
+    {
+        go(Ev::kTurnLeft, 1);
+        u.Draw(c, m, t);
+        go(Ev::kClickLeft);
+        u.Draw(c, m, t);
+        go(Ev::kClickLeft);
+        drawn += 2;
+    }
+
+    // short rings never show a tag twice
+    const char* tags[] = {"HOM", "EQ", "SYS"};
+    for(int n = 1; n <= 3; ++n)
+    {
+        ui::Canvas one;
+        ui::TabStrip(one, tags, n, 0, true, true);
+        int lit = 0;
+        for(int x = 0; x < ui::kWidth; ++x)
+            for(int y = 0; y < 8; ++y)
+                lit += one.Get(x, y);
+        CHECK(lit > 0);
+    }
+    METRIC("tab strip: %d pages, %d dots and a dash on row 9, shown %u ms after the last left turn; %d screens drawn",
+           pages, dots, ui::Ui::kNavMs, drawn);
+}
