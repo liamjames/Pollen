@@ -296,15 +296,16 @@ Left click on GLITCH, EQ, COMP, SAT and LIMIT switches that block on or off, wit
 
 Everything is saved as you go: **3 s after the last edit**, the whole state goes to the current-settings ring in QSPI (see ARCHITECTURE.md). That covers every parameter, which preset is loaded and whether it's been edited, the page you were on and the HOME view.
 
-![Boot](ux/boot.png)
+![Splash](ux/splash.gif)
 
 At power-up:
 
 1. The newest valid record in the ring is loaded while the output is held silent (BOOT = LAST, the default). The audio fades in over about 100 ms once the engine has its settings, so there's no thump or burst of default sound.
-2. The screen shows `POLLEN`, the version and what was restored (`LAST STATE`, `PUNCH*  HOME`) for about a second, then the page you left.
+2. The splash plays for 3.6 s (`ui/splash.h`, design in [plans/SPLASH.md](plans/SPLASH.md)): a flower grows out of moving grass, a gust blows its pollen into `POLLEN`, and the version types on beside it. Then the page you left. The sound isn't held up by it, and any encoder turn or press ends it at once (the turn or press itself is dropped).
 3. **SYSTEM → BOOT** can instead start from a chosen preset (sound from the preset, rig settings from the last state) or from INIT.
 4. If the newest record is damaged (a cut mid-write), the one before it is used; if none is valid, defaults, with the notice `SETTINGS RESET`.
-5. **Safe boot:** hold the left encoder while powering up to start from defaults whatever BOOT says. Nothing is erased: the saved state is only overwritten by the next edit.
+5. **Safe boot:** hold the left encoder while powering up to start from defaults whatever BOOT says. The splash runs on until it's let go, then the notice `SAFE BOOT`. Nothing is erased: the saved state is only overwritten by the next edit.
+6. If BOOT names an empty user slot, the last state is used, with the notice `BOOT SLOT EMPTY`.
 
 ## Feedback and states
 
@@ -320,7 +321,7 @@ At power-up:
 | CPU overload step | Notice: `CPU: TRUE PEAK OFF` | Any (notice) |
 | Saved / loaded / captured | Notice for 1.5 s | Any |
 | Loaded preset, edited since | Name on HOME's top row, `*` when edited | HOME |
-| State restored at power-up | Boot screen, about 1 s | Power-up |
+| Power-up | The splash, 3.6 s (any encoder skips it); a notice after it for safe boot, an empty BOOT slot or damaged settings | Power-up |
 
 ### Notices and confirmations
 

@@ -11,6 +11,15 @@ APP_TYPE ?= BOOT_SRAM
 OPT ?= -O2
 CPP_STANDARD = -std=gnu++17
 C_INCLUDES += -I.. -I../board
+# The version on the splash and SYSTEM: POLLEN_VERSION if set (CI sets it from a release
+# tag), else the newest v* tag git can see, with + when this commit is past it (0.1+).
+# Without tags (a shallow clone) ui/ui.h's default stands.
+ifndef POLLEN_VERSION
+POLLEN_TAG := $(shell git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null)
+ifneq ($(POLLEN_TAG),)
+POLLEN_VERSION := $(patsubst v%,%,$(POLLEN_TAG))$(if $(shell git describe --tags --exact-match --match 'v[0-9]*' 2>/dev/null),,+)
+endif
+endif
 ifdef POLLEN_VERSION
 C_DEFS += '-DPOLLEN_VERSION="$(POLLEN_VERSION)"'
 endif

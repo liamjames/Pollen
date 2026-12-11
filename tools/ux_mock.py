@@ -681,13 +681,9 @@ def preset_save():
 
 
 def boot():
-    """Power-up: the last state is restored (autosaved), the output fades in."""
-    s = Screen()
-    s.text(0, 2, "POLLEN", F11)
-    s.text(70, 4, "V0.1", F4)
-    s.text(70, 12, "LAST STATE", F4)
-    s.text(0, 24, "PUNCH*  HOME", F6)
-    return s
+    """Power-up: the splash's last frame (tools/ux_splash.py has the whole animation)."""
+    import ux_splash  # imports this module: here, not at the top
+    return ux_splash.frame(int(ux_splash.END * ux_splash.FPS))
 
 
 def message():
@@ -856,7 +852,7 @@ SCREENS = [
     ("cvout", "CV OUTS: source for out 1, all six outs", cvout),
     ("preset-load", "PRESETS: factory slot F3 selected, LOAD next", preset_load),
     ("preset-save", "PRESETS: three-step save to user slot U3", preset_save),
-    ("boot", "Power-up: last state restored", boot),
+    ("boot", "Power-up: the splash's last frame; the page you left follows", boot),
     ("message", "A notice over HOME", message),
     ("scope-edit", "SCOPE: editing a setting in the header", scope_edit),
     ("home-tempo", "HOME, BIG view: tempo, grid, glitch", home_tempo),

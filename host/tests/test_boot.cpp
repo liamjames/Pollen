@@ -84,7 +84,8 @@ TEST(boot_setting_replaces_only_the_sound)
     CHECK(p.Physical(ParamId::kLowGain) == -2.0f && p.Get(ParamId::kBrightness) == 3);
     CHECK(p.Get(ParamId::kUiPreset) == 10 && p.Get(ParamId::kUiEdited) == 0);
 
-    CHECK(Up(14, p).from == BootFrom::kPresetEmpty); // U5: nothing saved there
+    const core::BootResult empty = Up(14, p); // U5: nothing saved there
+    CHECK(empty.from == BootFrom::kPresetEmpty && empty.notice != nullptr);
     CHECK(Same(p, Saved(14), 0xFFFF));
 }
 
@@ -93,7 +94,7 @@ TEST(boot_safe_and_damaged)
     core::ParamSet p, d;
     d.Defaults();
     const core::BootResult safe = Up(4, p, true);
-    CHECK(safe.from == BootFrom::kSafe && safe.notice == nullptr);
+    CHECK(safe.from == BootFrom::kSafe && safe.notice != nullptr && std::strcmp(safe.notice, "SAFE BOOT") == 0);
     CHECK(Same(p, d, 0xFFFF));
     {
         core::Storage<FakeFlash> s(Flash()); // nothing was erased: the next power-up restores
@@ -115,16 +116,4 @@ TEST(boot_safe_and_damaged)
         const core::BootResult   r = core::PowerUp(s, false, p);
         CHECK(r.from == BootFrom::kDefaults && r.notice != nullptr && std::strcmp(r.notice, "SETTINGS RESET") == 0);
     }
-}
-
-TEST(boot_screen_text_fits)
-{
-    int widest = 0;
-    for(int f = 0; f <= static_cast<int>(BootFrom::kSafe); ++f)
-    {
-        const int w = ui::Canvas::Width(core::BootText(static_cast<BootFrom>(f)), ui::kFont4x6);
-        widest      = w > widest ? w : widest;
-    }
-    CHECK(70 + widest <= ui::kWidth);
-    METRIC("boot screen: the longest 'from' line is %d of %d px", widest, ui::kWidth - 70);
 }

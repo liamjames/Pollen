@@ -168,12 +168,12 @@ class Rig
         ui_.Draw(s.canvas, meters_, now_);
         shots_.push_back(s);
     }
-    void BootShot(const char* how, const char* caption)
+    void BootShot(const char* name, uint32_t ms, const char* caption)
     {
         Screen s;
-        s.name    = "boot";
+        s.name    = name;
         s.caption = caption;
-        ui_.DrawBoot(s.canvas, how);
+        ui::Ui::DrawBoot(s.canvas, ms);
         shots_.push_back(s);
     }
 
@@ -194,7 +194,10 @@ int main(int argc, char** argv)
 
     r.store_.Set(P::kUiPreset, 3); // F3 PUNCH, edited
     r.store_.Set(P::kUiEdited, 1);
-    r.BootShot("LAST STATE", "Power-up: the last state restored");
+    r.BootShot("splash-grow", 700, "Power-up splash, 0.7 s: the flower and the grass grow");
+    r.BootShot("splash-gust", 1400, "Splash, 1.4 s: a gust, the pollen leaves the flower");
+    r.BootShot("splash-word", 1870, "Splash, 1.87 s: the grains settle into POLLEN");
+    r.BootShot("boot", ui::splash::kDurationMs, "Splash, 3.6 s: the last frame, then the page you left");
     r.Shot("home", "HOME, METERS (tempo and glitch arrive in M5/M6)");
     r.Do(Ev::kTurnRight, 1);
     r.Shot("home-big", "HOME, BIG view");

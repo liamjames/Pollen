@@ -1,8 +1,8 @@
-# Power-up splash (proposed, 2026-12-11)
+# Power-up splash (built, 2026-12-11)
 
-Replaces today's still boot screen (UX.md, The saved state, and power-up) with a 3.6 s animation: a flower grows out of a strip of grass, sways in the wind, and a gust blows its pollen across the screen, where the grains settle into `POLLEN`. The version types on beside it, then the page you left. Not built in the firmware yet: this is the design to approve.
+Replaces today's still boot screen (UX.md, The saved state, and power-up) with a 3.6 s animation: a flower grows out of a strip of grass, sways in the wind, and a gust blows its pollen across the screen, where the grains settle into `POLLEN`. The version types on beside it, then the page you left. Approved by Liam on 2026-12-11 and built: `ui/splash.h`, drawn by `app/main.cpp`; the firmware's frames match `tools/ux_splash.py`'s pixel for pixel (the mock-up rounds half up and keeps whole milliseconds, as the firmware does).
 
-Revised after Liam's review (2026-12-11): no `LAST STATE`, the version moved down to that line, and the preset and page replaced by moving blades of grass.
+Revised after Liam's review: no `LAST STATE`, the version moved down to that line, and the preset and page replaced by moving blades of grass.
 
 ![Splash](../ux/splash.gif)
 
@@ -33,11 +33,11 @@ Revised after Liam's review (2026-12-11): no `LAST STATE`, the version moved dow
 
 The screen no longer says how the state was restored, or the preset and page. `SAFE BOOT` becomes a notice over the first page, like `SETTINGS RESET` already is. The version should come from git for builds that aren't tagged (below).
 
-## Rules for the firmware
+## In the firmware
 
 - **The sound isn't delayed.** The audio already starts (silent, then the 100 ms fade-in) before the boot screen; the splash only holds the UI. Knobs work during it.
 - **Any encoder turn or press ends it** at once, on the last frame's page; the turn or press is dropped, as today. After a safe boot (left encoder held at power-up) the last frame keeps animating until it's let go, and that hold doesn't count as a press; then the `SAFE BOOT` notice.
 - **Each frame is a pure function of its time:** the stem, sway, grass and grain positions come from `t` and fixed-seed LCGs (over the word's pixels, and along the bottom for the blades), so there's no state, no table of grains, and a late frame just skips ahead. About 60 bytes of sprites.
-- **Budget:** drawing a frame is a few hundred float operations and pixel sets (0.2 ms in Python on the host; far less on the M7), on the main loop while the audio interrupt runs as usual. The cost is the I2C frame, the same 30 a second as a live spectrum (`Ui::kFastFrameMs`), so fix list F3's screen noise is no worse than on SCOPE. If that's audible at power-up, the splash can run at 15 frames a second with the same timeline.
-- **Version:** `POLLEN_VERSION` is set from the tag in CI release builds; any other build shows `V0.0-M1`. Proposed: the firmware Makefile defaults it to `git describe --tags --abbrev=0`, with `+` when the commit is past the tag (`V0.1+`), which fits the column.
-- Where it lives: `ui/splash.h` (platform-free, host-tested: every frame inside 128x32, grains all landed by 2.55 s, the grass never reaching the word), drawn from `app/main.cpp` in place of the 1 s wait, and `make screens` gains `splash`.
+- **Budget:** drawing a frame is about 340 grains of a few float operations each and some pixel sets: 34 µs at worst on the host with sanitisers on, expected well under 1 ms of the 33 ms frame on the M7 (not yet measured there), on the main loop while the audio interrupt runs as usual. The cost is the I2C frame, the same 30 a second as a live spectrum (`Ui::kFastFrameMs`), so fix list F3's screen noise is no worse than on SCOPE. If that's audible at power-up, the splash can run at 15 frames a second with the same timeline.
+- **Version:** `POLLEN_VERSION` is set from the tag in CI release builds; any other build shows `V0.0-M1`. Built: `app/Makefile` defaults it to the newest `v*` tag git can see, with `+` when the commit is past the tag (`V0.1+`), which fits the column; CI's firmware job checks out the tags for it.
+- Where it lives: `ui/splash.h` (`Ui::DrawBoot(canvas, ms)`), drawn by `Splash()` in `app/main.cpp` in place of the old 1 s wait; `host/tests/test_splash.cpp` (the flower clear of the word, the grass below it, the word whole by 2.5 s and staying whole, a frame its time alone); `make screens` draws `splash-grow`, `splash-gust`, `splash-word` and `boot` (the last frame, checked against the mock-up in CI).

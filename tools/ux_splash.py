@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""The power-up splash, proposed: a flower grows, sways in the wind, and its pollen blows into POLLEN.
+"""The power-up splash: a flower grows, sways in the wind, and its pollen blows into POLLEN.
 
 128x32, 1 bit, drawn with the same Screen and libDaisy fonts as tools/ux_mock.py. Every frame is a pure
 function of its index (no state carried between frames, a fixed seed for the grains), so the firmware can
-draw any frame directly, and a skipped or late frame costs nothing.
+draw any frame directly, and a skipped or late frame costs nothing. ui/splash.h is the firmware's copy:
+keep the two in step (make screens' boot.png is checked against this one's last frame).
 
     python3 tools/ux_splash.py [out_dir]       (default out_dir: docs/ux)
 
@@ -71,6 +72,11 @@ LEAF_L = [(-1, 0), (-2, -1), (-3, -1), (-2, 0)]
 LEAF_R = [(1, 0), (2, -1), (3, -2), (2, -2), (1, -1)]
 
 
+def rnd(v):
+    """Half up, as ui/splash.h rounds (Python's round() goes to even)."""
+    return math.floor(v + 0.5)
+
+
 def smooth(a, b, t):
     if t <= a:
         return 0.0
@@ -96,12 +102,12 @@ def lean(t):
 def stem_points(t):
     """(x, y) of each stem pixel from the foot up, and the head's centre."""
     grown = smooth(*T_GROW, t)
-    n = max(1, round(STEM_LEN * grown))
+    n = max(1, rnd(STEM_LEN * grown))
     top = lean(t)
     pts = []
     for i in range(n + 1):
         s = i / STEM_LEN
-        pts.append((BASE_X + round(top * s * s), GROUND_Y - i))
+        pts.append((BASE_X + rnd(top * s * s), GROUND_Y - i))
     return pts, pts[-1], grown
 
 
@@ -125,7 +131,7 @@ def draw_flower(s, t):
     # leaves unfurl as the stem passes them
     for at, leaf, start in ((7, LEAF_L, 0.30), (12, LEAF_R, 0.40)):
         if len(pts) > at:
-            k = round(len(leaf) * smooth(start, start + 0.2, t))
+            k = rnd(len(leaf) * smooth(start, start + 0.2, t))
             x, y = pts[at]
             for dx, dy in leaf[:k]:
                 s.set(x + dx, y + dy)
@@ -149,14 +155,14 @@ def blades():
 def draw_grass(s, t):
     for bx, h, phase in BLADES:
         grown = smooth(T_GRASS[0] + 0.4 * bx / 128, T_GRASS[0] + 0.4 * bx / 128 + 0.2, t)
-        n = round(h * grown)
+        n = rnd(h * grown)
         if n == 0:
             continue
         # the same wind as the flower, arriving later further right, and each blade's own flutter
         bend = lean(t - bx / WIND_SPEED) * h / 8.0 + 0.6 * math.sin(2 * math.pi * 1.3 * t + phase) * h / 6.0
         for k in range(n):
             f = (k + 1) / h
-            s.set(bx + round(bend * f * f), GROUND_Y - k)
+            s.set(bx + rnd(bend * f * f), GROUND_Y - k)
 
 
 def word_pixels():
@@ -206,7 +212,7 @@ def draw_grains(s, t):
         e = 1 - (1 - u) ** 2                          # ease out: thrown fast, drifts in
         x = hx + (tx - hx) * e + 1.5 * math.sin(phase + 9 * u) * (1 - u)
         y = hy + (ty - hy) * u - arc * math.sin(math.pi * u) + 1.5 * math.sin(phase * 1.7 + 7 * u) * (1 - u)
-        s.set(round(x), round(y))
+        s.set(rnd(x), rnd(y))
 
 
 def typed(s, x, y, text, font, t, start, per_char=1.0 / FPS):
@@ -215,7 +221,7 @@ def typed(s, x, y, text, font, t, start, per_char=1.0 / FPS):
 
 
 def frame(i):
-    t = i / FPS
+    t = (i * 1000 // FPS) / 1000.0  # whole milliseconds, as the firmware's clock
     s = Screen()
     draw_grains(s, t)
     draw_flower(s, t)
