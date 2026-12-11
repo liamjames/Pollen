@@ -110,7 +110,7 @@ jobs:
       - name: Compare with the mock-ups that share their data
         run: |
           pip install --quiet pillow
-          python3 tools/compare_screens.py build/screens docs/ux comp comp-char comp-all sat-off preset-load preset-save touch-knob eq-plot eq-plot-off sat-tape sat-xfmr sat-tube limit-hist knobs scope-overlay scope-diff scope-avg scope-edit home-scope
+          python3 tools/compare_screens.py build/screens docs/ux comp comp-char comp-all sat-off preset-load preset-save touch-knob eq-plot eq-plot-off sat-tape sat-xfmr sat-tube limit-hist knobs scope-overlay scope-diff scope-avg scope-edit home-scope tabs-comp
 
       - name: Upload the screens
         if: always()

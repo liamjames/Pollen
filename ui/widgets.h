@@ -68,6 +68,22 @@ inline void FocusValue(Canvas& c, const char* value, const char* unit)
         c.Text(x + 1, 18, unit, kFont6x8, true, layout::kFocusRight);
 }
 
+// "n/N" (1-based) into buf (8 bytes is enough for 99/99); returns buf.
+inline const char* ItemPos(char* buf, int index, int count)
+{
+    char* p   = buf;
+    auto  put = [&p](int v) {
+        if(v >= 10)
+            *p++ = static_cast<char>('0' + v / 10);
+        *p++ = static_cast<char>('0' + v % 10);
+    };
+    put(index + 1);
+    *p++ = '/';
+    put(count);
+    *p = '\0';
+    return buf;
+}
+
 // Position among the page's items (dots up to 5, else n/N), then the next item.
 inline void Footer(Canvas& c, int index, int count, const char* next)
 {
@@ -85,19 +101,55 @@ inline void Footer(Canvas& c, int index, int count, const char* next)
     }
     else
     {
-        char buf[8], *p = buf;
-        auto put        = [&p](int v) {
-            if(v >= 10)
-                *p++ = static_cast<char>('0' + v / 10);
-            *p++ = static_cast<char>('0' + v % 10);
-        };
-        put(index + 1);
-        *p++ = '/';
-        put(count);
-        *p = '\0';
-        x  = c.Text(0, layout::kFooterY, buf, kFont4x6);
+        char buf[8];
+        x = c.Text(0, layout::kFooterY, ItemPos(buf, index, count), kFont4x6);
     }
     c.Text(x + 4, layout::kFooterY, next, kFont4x6, true, layout::kFocusRight);
+}
+
+// The page tab strip (UX.md, Navigation): while the left encoder turns, the header shows
+// the ring. The current page's tag is inverse and centred (outlined if its block is off),
+// up to two tags each side in 6x8, wrapping round. `tags` are the enabled pages in ring
+// order. The other tags sit a row above the current one's text, so their cells end at row 7
+// and two dark rows part them from the rule. With `rule` it takes rows 0-9 and row 9 is the
+// page rule: a dot per page, a dash for the current one. Without (HOME, whose meters start
+// at row 8) it leaves row 8 alone but for the current tag's box.
+inline void TabStrip(Canvas& c, const char* const* tags, int count, int index, bool on, bool rule)
+{
+    c.Rect(0, 0, kWidth - 1, rule ? 9 : 7, true, false);
+    if(count <= 0)
+        return;
+    const char* cur = tags[index];
+    const int   w   = Canvas::Width(cur, kFont6x8) + 2; // the box, margins included
+    const int   cx  = kWidth / 2 - w / 2;
+    if(on)
+        c.InvText(cx, 0, cur, kFont6x8);
+    else
+    {
+        c.Rect(cx, 0, cx + w - 1, 8, true, false);
+        c.Rect(cx, 0, cx + w - 1, 8);
+        c.Text(cx + 1, 1, cur, kFont6x8);
+    }
+    const int side = count - 1 < 4 ? (count - 1) / 2 : 2; // never the same tag twice
+    int       r = cx + w + 4, l = cx - 4;
+    for(int k = 1; k <= side; ++k)
+    {
+        r = c.Text(r, 0, tags[(index + k) % count], kFont6x8) + 4;
+        const char* t = tags[(index - k + count) % count];
+        l -= Canvas::Width(t, kFont6x8);
+        c.Text(l, 0, t, kFont6x8);
+        l -= 4;
+    }
+    if(!rule)
+        return;
+    for(int i = 0; i < count; ++i)
+    {
+        const int a = i * kWidth / count, b = (i + 1) * kWidth / count - 1;
+        if(i == index)
+            c.HLine(a, b - 1, 9);
+        else
+            c.Set((a + b) / 2, 9);
+    }
 }
 
 // The panel's dotted divider; the panel is x 80-127, y 11-31.
