@@ -8,8 +8,7 @@ draw any frame directly, and a skipped or late frame costs nothing.
     python3 tools/ux_splash.py [out_dir]       (default out_dir: docs/ux)
 
 Writes splash.gif (the animation at the mock-ups' scale), splash-1x.gif (true size) and splash-sheet.png
-(key frames with their times). The texts are illustrative: VERSION comes from POLLEN_VERSION, HOW from
-core::BootText, LINE from the preset and page, as on today's boot screen.
+(key frames with their times). VERSION is illustrative: it comes from POLLEN_VERSION.
 """
 import math
 import os
@@ -24,15 +23,12 @@ FPS = 30                # the UI's fast frame (Ui::kFastFrameMs, 33 ms)
 END = 3.6               # seconds; then the page you left
 
 VERSION = "V0.1"
-HOW = "LAST STATE"
-LINE = "PUNCH*  HOME"
 
 # Layout
 BASE_X, GROUND_Y = 5, 31   # the stem's foot
 STEM_LEN = 23              # foot to the head's centre, fully grown
 WORD_X, WORD_Y = 15, 2     # POLLEN, 11x18
-COL_X = 83                 # version and HOW, 4x6 (11 characters to the edge)
-LINE_X, LINE_Y = 15, 24    # preset and page, 6x8
+COL_X, VER_Y = 83, 12      # the version, 4x6 (11 characters to the edge), level with the word's lower half
 
 # Timeline (seconds)
 T_GROW = (0.00, 0.55)      # the stem rises
@@ -40,8 +36,9 @@ T_BLOOM = (0.45, 0.95)     # bud -> open flower
 T_GUST = 1.00              # the wind picks up
 T_BLOW = (1.05, 2.10)      # grains leave the flower (launch window)
 FLIGHT = 0.45              # each grain's flight
-T_TEXT = 2.55              # version and HOW type on
-T_LINE = 2.80              # preset and page
+T_TEXT = 2.55              # the version types on
+T_GRASS = (0.00, 0.60)     # blades sprout, left to right
+WIND_SPEED = 160.0         # px/s: a gust reaches the right-hand blades later
 
 # Heads, centre marked by their middle. '#' lit.
 BUD = [
@@ -136,9 +133,30 @@ def draw_flower(s, t):
     art = BUD if b < 0.34 else HALF if b < 0.67 else OPEN
     if grown > 0.6:
         stamp(s, art, hx, hy)
-    # a tuft at the foot
-    for dx, dy in ((-2, 0), (-1, -1), (2, 0), (3, -1), (1, 0)):
-        s.set(BASE_X + dx, GROUND_Y + dy)
+
+
+def blades():
+    """The meadow along the bottom: (x, height, phase) for each blade, 2-3 px apart, across the width."""
+    rng = Lcg(0x47524153)  # 'GRAS'
+    out, x = [], 0
+    while x < 128:
+        if abs(x - BASE_X) > 1:                       # leave the stem's foot clear
+            out.append((x, 2 + int(6 * rng.next()), 2 * math.pi * rng.next()))
+        x += 2 + int(2 * rng.next())
+    return out
+
+
+def draw_grass(s, t):
+    for bx, h, phase in BLADES:
+        grown = smooth(T_GRASS[0] + 0.4 * bx / 128, T_GRASS[0] + 0.4 * bx / 128 + 0.2, t)
+        n = round(h * grown)
+        if n == 0:
+            continue
+        # the same wind as the flower, arriving later further right, and each blade's own flutter
+        bend = lean(t - bx / WIND_SPEED) * h / 8.0 + 0.6 * math.sin(2 * math.pi * 1.3 * t + phase) * h / 6.0
+        for k in range(n):
+            f = (k + 1) / h
+            s.set(bx + round(bend * f * f), GROUND_Y - k)
 
 
 def word_pixels():
@@ -172,6 +190,7 @@ def grains():
 
 
 GRAINS = grains()
+BLADES = blades()
 
 
 def draw_grains(s, t):
@@ -200,9 +219,8 @@ def frame(i):
     s = Screen()
     draw_grains(s, t)
     draw_flower(s, t)
-    typed(s, COL_X, 4, VERSION, F4, t, T_TEXT, 2.0 / FPS)
-    typed(s, COL_X, 12, HOW, F4, t, T_TEXT + 0.15, 1.0 / FPS)
-    typed(s, LINE_X, LINE_Y, LINE, F6, t, T_LINE, 1.0 / FPS)
+    draw_grass(s, t)
+    typed(s, COL_X, VER_Y, VERSION, F4, t, T_TEXT, 2.0 / FPS)
     return s
 
 
