@@ -103,7 +103,14 @@ class Rig
         for(int i = 0; i < (detents > 0 ? detents : -detents); ++i)
             Do(Ev::kTurnRight, detents > 0 ? 1 : -1);
     }
+    // Goes to page p and waits for the tab strip to go.
     void Page(core::Page p)
+    {
+        Turning(p);
+        Wait(ui::Ui::kNavMs);
+    }
+    // Goes to page p with the left encoder, from HOME: the tab strip is up.
+    void Turning(core::Page p)
     {
         Do(Ev::kHoldLeft);
         for(int i = 0; i < 20 && ui_.CurrentPage() != p; ++i)
@@ -330,6 +337,25 @@ int main(int argc, char** argv)
 
     r.ui_.Notice("U3 SAVED", r.now_);
     r.Shot("notice", "A notice over HOME");
+    r.Wait(ui::Ui::kNoticeMs);
+
+    // the page tab strip, for 1.5 s after the left encoder turns
+    r.Turning(core::Page::kComp);
+    r.Shot("tabs-comp", "Turning the left encoder: the ring in the header, a dot per page on row 9 (COMP, 4 of 9)");
+    r.Do(Ev::kTurnLeft, 1);
+    r.Do(Ev::kClickLeft);
+    r.Shot("tabs-sat-off", "One turn on, SAT switched off: its tag outlined in the strip too");
+    r.Do(Ev::kClickLeft);
+    r.Turning(core::Page::kEq);
+    r.Shot("tabs-eq", "The strip over EQ; the item position (3/10) in the plot's corner");
+    r.ScopeFrames(true);
+    r.Turning(core::Page::kScope);
+    r.Shot("tabs-scope", "The strip over SCOPE's header");
+    r.ScopeFrames(false);
+    r.store_.Set(P::kUiHomeView, 0);
+    r.Do(Ev::kTurnLeft, -1);
+    r.Shot("tabs-home", "Back on HOME: the strip on its top row, no rule (the meters start at row 8); SYS before it");
+    r.Wait(ui::Ui::kNavMs);
 
     r.store_.Set(P::kDebugPage, 1);
     r.Page(core::Page::kDebug);

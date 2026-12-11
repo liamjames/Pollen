@@ -17,6 +17,8 @@
 //   - PRESETS (M3): SLOT browses F1-F8 and U1-U16, LOAD and SAVE (user slots only) take
 //     three turns; the host loads through the Command queue and saves to storage.
 //   - EQ (M3): the plot page, the response with band handles and the compressor's splits.
+//   - the page tab strip: the ring in the header for 1.5 s after a left turn (UX.md,
+//     The tab strip).
 // SCOPE, the spectrum on the EQ plot and the rest come with their milestones (ROADMAP M4, M7).
 #pragma once
 #include <cmath>
@@ -147,6 +149,7 @@ class Ui
     static constexpr int      kBandAll   = 3;
     static constexpr int      kFastTurn  = 3; // detents in one poll that count as fast
     static constexpr uint32_t kEditMs    = 2000; // SCOPE's edit line
+    static constexpr uint32_t kNavMs     = 1500; // the page tab strip, after the last left turn
 
     Ui(core::ParamStore& store, UiHost& host) : store_(store), host_(host)
     {
@@ -222,17 +225,22 @@ class Ui
             case 0: // TOUCH
                 touch_knob_  = k;
                 touch_until_ = now + kTouchMs;
+                nav_until_   = now;
                 break;
             case 1: Reveal(core::kKnobSlots[k].id); break; // PAGE
             default: break;                                // OFF
         }
     }
     bool Touching(uint32_t now) const { return static_cast<int32_t>(touch_until_ - now) > 0; }
+    // The page tab strip shows (UX.md, Navigation).
+    bool Navigating(uint32_t now) const { return static_cast<int32_t>(nav_until_ - now) > 0; }
 
     void Input(const Event& e, uint32_t now)
     {
         touch_until_ = now; // the encoders work on the page: show it
         last_input_  = now;
+        if(e.type != Ev::kClickLeft) // a left click (the block switch) leaves the strip up
+            nav_until_ = e.type == Ev::kTurnLeft ? now + kNavMs : now;
         const Page p = CurrentPage();
         switch(e.type)
         {
@@ -294,7 +302,7 @@ class Ui
         const bool live = p == Page::kScope || p == Page::kEq
                           || (p == Page::kHome && store_.Get(ParamId::kUiHomeView) == 2);
         const bool busy = static_cast<int32_t>(now - last_input_) < static_cast<int32_t>(kBusyMs);
-        return live || busy || Touching(now) ? kFastFrameMs : kIdleFrameMs;
+        return live || busy || Touching(now) || Navigating(now) ? kFastFrameMs : kIdleFrameMs;
     }
 
     // What has to run on every tick of the main loop, whether or not a frame is drawn.
@@ -338,6 +346,8 @@ class Ui
             DrawDebug(c, m);
         else
             DrawEdit(c, p, m);
+        if(Navigating(now) && !Touching(now))
+            DrawTabs(c, p);
         if(static_cast<int32_t>(notice_until_ - now) > 0)
             ::pollen::ui::Notice(c, notice_);
     }
@@ -362,6 +372,23 @@ class Ui
 
   private:
     static int Index(Page p) { return static_cast<int>(p); }
+
+    // The page tab strip over the page just drawn: the enabled pages in ring order.
+    void DrawTabs(Canvas& c, Page p) const
+    {
+        const char* tags[kRingSize];
+        int         n = 0, at = 0;
+        for(const Page q : kRing)
+            if(Enabled(q))
+            {
+                if(q == p)
+                    at = n;
+                tags[n++] = q == Page::kHome ? "HOM" : q == Page::kScope ? "SCP" : PageTag(q);
+            }
+        ParamId block;
+        const bool on = !BlockParam(p, block) || store_.Get(block) != 0;
+        TabStrip(c, tags, n, at, on, p != Page::kHome);
+    }
 
     void BuildItems()
     {
@@ -502,6 +529,13 @@ class Ui
                     const int y = LevelRow(Tilted(RefDb(slot, col), col), range, kPlotY0, kPlotY1);
                     c.Set(col, y, !c.Get(col, y));
                 }
+        }
+
+        { // the item position in the plot's top-right corner (under the response, which wins)
+            char      pos[8];
+            const int w = Canvas::Width(ItemPos(pos, ItemIndex(), count_[Index(Page::kEq)]), kFont4x6);
+            c.Rect(kWidth - w - 2, kPlotY0, kWidth - 1, kPlotY0 + 6, true, false);
+            c.Text(kWidth - w, kPlotY0, pos, kFont4x6);
         }
 
         int pts[kWidth];
@@ -1440,6 +1474,7 @@ class Ui
     uint32_t          lim_col_start_      = 0;
     int               touch_knob_             = 0;
     uint32_t          touch_until_            = 0;
+    uint32_t          nav_until_              = 0;
     core::ScopeData   scope_;
     float             oct_[kWidth] = {}; // octaves from 1 kHz, per column
     bool              frozen_      = false;
