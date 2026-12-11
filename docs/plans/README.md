@@ -1,6 +1,6 @@
 # Plans for M5-M9
 
-Preparation for the milestones still to build, written while M4 waits for its checks on the module (2026-12-10). Each plan says what the milestone builds, in what order, what it needs from the hardware, and what is still open. The open questions are collected, with a recommended answer for each, in **[DECISIONS.md](DECISIONS.md)**: one list to go through, rather than one question at a time.
+Preparation for the milestones still to build, written while M4 waits for its checks on the module (2026-12-10). Each plan says what the milestone builds, in what order, what it needs from the hardware, and what is still open. The open questions were collected in **[DECISIONS.md](DECISIONS.md)**, one list with a recommended answer each, and all decided on 2026-12-11.
 
 | Plan | Milestone | Screens |
 |---|---|---|

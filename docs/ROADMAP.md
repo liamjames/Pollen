@@ -291,11 +291,11 @@ Bugs found on the module, and features found missing that the user expected. Eac
 | D1 | M0 | Block-accurate clock or EXTI timestamps? | EXTI only if 24 PPQN jitter fails the M5 targets |
 | D2 | M0 | Burst I2C or DMA for the screen? | Burst |
 | D3 | M3 | Per-band saturation? True peak on by default? Linear or minimum-phase oversampler? | No / on / linear. **Decided 2026-12-10: no / on (4X) / linear** |
-| D4 | M4 | Default tilt 3 or 4.5 dB/oct; which preset curves ship | 4.5; flat, warm, bright |
-| D5 | M6 | TRANSIENTS trigger in v1.0? | Only if M6 finishes inside its size |
+| D4 | M4 | Default tilt 3 or 4.5 dB/oct; which preset curves ship | 4.5; flat, warm, bright. **Decided 2026-12-11: the default**, unless M4's checks on the module say otherwise (plans/DECISIONS.md U13) |
+| D5 | M6 | TRANSIENTS trigger in v1.0? | Only if M6 finishes inside its size. **Decided 2026-12-11: no** (plans/DECISIONS.md G9) |
 | D6 | M7 | Number of user preset slots | 16 (plus 8 factory, in the firmware) |
-| D7 | M6 | Where GRID goes now that K1 is IN TRIM (2026-12-07) | A GLITCH page setting, with CV from the CV page if M7 adds CV routing to settings |
-| D8 | M7 | MIDI's default CC map, and whether a CC on a knob parameter sets its BASE or adds like the knob | One channel (default 1), knob parameters on CC 21-28 in panel order, the rest in page order from CC 30; a CC sets the BASE |
+| D7 | M6 | Where GRID goes now that K1 is IN TRIM (2026-12-07) | A GLITCH page setting, with CV from the CV page if M7 adds CV routing to settings. **Decided 2026-12-11: a GLITCH page setting, no CV in v1.0** (every CV jack belongs to its knob; plans/DECISIONS.md G3) |
+| D8 | M7 | MIDI's default CC map, and whether a CC on a knob parameter sets its BASE or adds like the knob | One channel (default 1), knob parameters on CC 21-28 in panel order, the rest in page order from CC 30; a CC sets the BASE. **Decided 2026-12-11:** channel 1, the big knobs on CC 21-28, the minis on 29-30, the rest in page order from CC 31; a CC sets the BASE (plans/DECISIONS.md U8) |
 
 ## Risks
 

@@ -1,6 +1,6 @@
 # Decisions for M5-M9, in one list
 
-Every open question from the plans, with a recommended answer. Answering "the recommendations, except ..." is enough; anything not answered goes ahead on the recommendation when its milestone starts, and is recorded in ROADMAP.md's decisions table then. The roadmap's open decisions D4, D5, D7 and D8 are folded in where they belong (D1 was settled by PR #4: edge stamps).
+**All decided (the user, 2026-12-11).** R2, R4, R5 and R6 were answered one by one (marked below); every other question was taken as recommended. The roadmap's D4, D5, D7 and D8 are folded in (G9, G3, U8, U13) and marked decided in ROADMAP.md; D1 was settled by PR #4 (edge stamps). Two answers still need something from the user when their milestone comes: H2 (whether a smart plug is to hand) and H3 (which interface or scope is available).
 
 Screens: [M5](../ux/plan/all-m5.png), [M6](../ux/plan/all-m6.png), [M7](../ux/plan/all-m7.png), [M8](../ux/plan/all-m8.png).
 
@@ -8,7 +8,7 @@ Screens: [M5](../ux/plan/all-m5.png), [M6](../ux/plan/all-m6.png), [M7](../ux/pl
 
 PR #4 built the tracker and settled D1 (edge stamps), HOLD, taps, PPQN, BAR LEN and CLK OUT. What it leaves open:
 
-| ID | Question | Recommended |
+| ID | Question | Decided |
 |---|---|---|
 | C1 | HOME's tempo label: `BPM` locked or locking, `INT` for the internal tempo, `HLD` when the clock stopped? (Built: always `BPM`) | Yes |
 | C2 | With no clock, move the pips on the internal grid instead of the dash? (The glitch grid runs on it from M6) | Yes |
@@ -19,7 +19,7 @@ PR #4 built the tracker and settled D1 (edge stamps), HOLD, taps, PPQN, BAR LEN 
 
 ## M6: glitch ([M6.md](M6.md))
 
-| ID | Question | Recommended |
+| ID | Question | Decided |
 |---|---|---|
 | G1 | Rename the FREEZE glitch type (it clashes with the FREEZE button) | `GRAIN` |
 | G2 | Short type names for the big font (≤ 7) | `REPEAT ROLL REVERSE STOP START PITCH SKIP GRAIN CHOP CRUSH` |
@@ -38,7 +38,7 @@ PR #4 built the tracker and settled D1 (edge stamps), HOLD, taps, PPQN, BAR LEN 
 
 ## M7: UX and I/O ([M7.md](M7.md))
 
-| ID | Question | Recommended |
+| ID | Question | Decided |
 |---|---|---|
 | U1 | CV page: OUT (1-6, CL, CR) as the first item, like COMP's BAND, instead of 18 flat items? | Yes: four items |
 | U2 | The CV source list | `OFF`, `GR LO/MD/HI`, `GR LIM`, `DIFF L/M/H`, `ENV`, `RANDOM`, `IN LVL`, `OUT LVL`, `BEAT`, `BAR` |
@@ -56,7 +56,7 @@ PR #4 built the tracker and settled D1 (edge stamps), HOLD, taps, PPQN, BAR LEN 
 
 ## M8 and M9 ([M8-M9.md](M8-M9.md))
 
-| ID | Question | Recommended |
+| ID | Question | Decided |
 |---|---|---|
 | H1 | Soak test driven by the module itself (a `POLLEN_SOAK` build with an internal signal and a counters page) rather than a computer over USB? | Yes, plus a host twin in CI |
 | H2 | 100 power cycles by hand, or with a smart plug or relay on a timer? | A smart plug if you have one |
