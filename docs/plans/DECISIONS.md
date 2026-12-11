@@ -62,7 +62,7 @@ PR #4 built the tracker and settled D1 (edge stamps), HOLD, taps, PPQN, BAR LEN 
 | H2 | 100 power cycles by hand, or with a smart plug or relay on a timer? | A smart plug if you have one |
 | H3 | Latency and jack-level measurements: which audio interface or scope can you use? | Any interface with two inputs for latency; the level needs a calibrated reference (still open from M3) |
 | R1 | Manual as the repository's README with screens from `make screens`, and a one-page quick reference PDF? | Yes |
-| R2 | Panel overlay: printed card or sticker? Can you measure the panel or take a straight photo with a ruler? | Your call on the material; the photo lets the drawing start |
+| R2 | Panel overlay: printed card or sticker? | **Decided (the user, 2026-12-11): no overlay for now; stickers on the unit from a list of labels ([LABELS.md](LABELS.md))** |
 | R3 | Who installs v1.0 from the quick reference on a clean machine? | Someone who hasn't built Pollen |
-| R4 | Where v1.0 is announced, beyond the GitHub release | Your call |
+| R4 | Where v1.0 is announced, beyond the GitHub release | **Decided (the user, 2026-12-11): only the GitHub release** |
 | R5 | Which 4-6 tracks to tune F1-F8 on | Your call; mixed genres and levels |
