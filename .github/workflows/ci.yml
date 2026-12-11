@@ -164,7 +164,7 @@ jobs:
       - name: Build, with the 450 KB check
         run: |
           set -o pipefail
-          # a tag v0.1 builds as version 0.1; anything else as the newest tag, + (app/Makefile)
+          # a tag v0.1 builds as version 0.1; anything else as the newest tag + the commits since it, 0.1+12 (app/Makefile)
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export POLLEN_VERSION="${GITHUB_REF_NAME#v}"; fi
           make -j"$(nproc)" firmware 2>&1 | tee build.log
 

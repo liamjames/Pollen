@@ -12,12 +12,15 @@ OPT ?= -O2
 CPP_STANDARD = -std=gnu++17
 C_INCLUDES += -I.. -I../board
 # The version on the splash and SYSTEM: POLLEN_VERSION if set (CI sets it from a release
-# tag), else the newest v* tag git can see, with + when this commit is past it (0.1+).
-# Without tags (a shallow clone) ui/ui.h's default stands.
+# tag), else the newest v* tag git can see, plus the build number when this commit is past
+# it: the commits since the tag (0.1+12, the 12th commit after v0.1), so the same commit
+# always gets the same number, locally or in CI. Without tags (a shallow clone) ui/ui.h's
+# default stands.
 ifndef POLLEN_VERSION
 POLLEN_TAG := $(shell git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null)
 ifneq ($(POLLEN_TAG),)
-POLLEN_VERSION := $(patsubst v%,%,$(POLLEN_TAG))$(if $(shell git describe --tags --exact-match --match 'v[0-9]*' 2>/dev/null),,+)
+POLLEN_BUILD := $(shell git rev-list --count $(POLLEN_TAG)..HEAD 2>/dev/null)
+POLLEN_VERSION := $(patsubst v%,%,$(POLLEN_TAG))$(if $(filter-out 0,$(POLLEN_BUILD)),+$(POLLEN_BUILD))
 endif
 endif
 ifdef POLLEN_VERSION
