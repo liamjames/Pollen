@@ -138,6 +138,7 @@ EQ is a plot page, like SCOPE: the curve is drawn over the music it shapes, agai
 ![EQ off, M3](ux/eq-plot-off.png)
 
 - TILT has no handle; its item leaves every handle hollow.
+- The item's position (`3/10`) is in the plot's top-right corner, in a cleared box under the response.
 - With the EQ switched off the tag is outlined and the response is drawn dotted; the spectrum and target keep running.
 
 ### COMP
@@ -223,6 +224,20 @@ The page ring, turned with the left encoder (HOME is one turn from SCOPE either 
 ```
 
 The order follows a set, roughly: watch, glitch, then shape the sound, then setup pages at the far end. Holding left always returns to HOME.
+
+### The tab strip
+
+Turning the left encoder shows the ring in the header, so you can see where you are, what's either side and how many pages there are (the user, 2026-12-11: the tag alone gave no idea of any of that). It stays 1.5 s after the last detent.
+
+![Tab strip](ux/tabs-comp.png)
+
+- **Strip (rows 0-8):** the current page's tag inverse, centred, and two tags each side in 6x8, wrapping round the ring (`SYS` is to HOME's left). The side tags sit a row higher than the current one's text, so two dark rows part them from the rule. A page whose block is off has its tag outlined, as in its header. HOME and SCOPE, which have no header tag, are `HOM` and `SCP` here.
+- **Rule (row 9):** a dot per page in the ring (pages not built yet are skipped; DEBUG is in it when it's on), a dash for the current page. The strip shows five tags; the rule shows them all.
+- **HOME:** its meters start at row 8, so the strip takes only its top row, without the rule. **SCOPE:** the strip covers its 4x6 header and the plot's top three rows.
+- A left click (the block switch) keeps the strip up; the right encoder, a hold left or a touched knob ends it at once, so editing is never held up.
+- At rest nothing changes: no static pixels are added (burn-in) and the edit screen stays as it was.
+- The right encoder's position is already shown: in the footer on edit pages, in SCOPE's edit line, and on EQ as `n/N` in the plot's top-right corner (under the response, which wins).
+- Options compared before this one (a permanent `6/13` counter, a permanent rule, a full-screen page picker, an item scrollbar): `docs/plans/NAV.md`.
 
 ### Pages and their parameters (in right-click order)
 
@@ -338,10 +353,10 @@ At power-up:
   - Any touch restores it at once.
   - HOME shifts its whole layout by 1 px every 5 minutes (a 2 x 2 px cycle).
   - Labels are the main burn-in risk, since meters move.
-- **Frame rate:** pages with a live spectrum (SCOPE, EQ, HOME's SCOPE view), the touch view and the second after an encoder moves get 30 frames a second; everything else idles at 10, since each frame's I2C traffic reaches the audio input (fix list F3).
+- **Frame rate:** pages with a live spectrum (SCOPE, EQ, HOME's SCOPE view), the touch view, the tab strip and the second after an encoder moves get 30 frames a second; everything else idles at 10, since each frame's I2C traffic reaches the audio input (fix list F3).
 - **Brightness:** SYSTEM → BRIGHTNESS sets the SSD1306 contrast. Dark stages want it low.
 - **Latency of the screen:** meters and the touch view update at 30 frames a second. The scope trails the audio by about 50 ms, which is fine for a balance display.
-- **Nothing hides behind a timeout except overlays.** Pages stay where you leave them. Only the touch view (1.2 s), notices (1.5 s) and the SCOPE edit line (2 s) time out.
+- **Nothing hides behind a timeout except overlays.** Pages stay where you leave them. Only the touch view (1.2 s), notices (1.5 s), the tab strip (1.5 s) and the SCOPE edit line (2 s) time out.
 
 ## Text and abbreviations
 

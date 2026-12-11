@@ -164,6 +164,50 @@ def panel(s):
     s.vline(78, 12, 31, step=2)
 
 
+def item_corner(s, index, count, y0=10):
+    """A plot page's item position (EQ): n/N in 4x6 in the plot's top-right corner, in a cleared box. The
+    response is drawn after it and wins."""
+    t = "%d/%d" % (index + 1, count)
+    w = s.width(t, F4)
+    s.rect(W - w - 2, y0, W - 1, y0 + 6, fill=True, on=False)
+    s.text(W - w, y0, t, F4)
+
+
+RING_NOW = ["HOM", "SCP", "EQ", "CMP", "SAT", "LIM", "KNB", "PRE", "SYS"]  # the ring's pages today (M4)
+
+
+def tab_strip(s, tags, index, on=True, rule=True):
+    """The page tab strip, while the left encoder turns and 1.5 s after (UX.md, Navigation). The current tag
+    inverse and centred (outlined if its block is off), two each side in 6x8 a row higher, wrapping; row 9 the
+    page rule: a dot per page, a dash for this one. HOME has no rule (its meters start at row 8)."""
+    s.rect(0, 0, W - 1, 9 if rule else 7, fill=True, on=False)
+    n = len(tags)
+    cur = tags[index]
+    w = s.width(cur, F6) + 2
+    cx = W // 2 - w // 2
+    if on:
+        s.inv_text(cx, 0, cur, F6)
+    else:
+        s.rect(cx, 0, cx + w - 1, 8, fill=True, on=False)
+        s.rect(cx, 0, cx + w - 1, 8)
+        s.text(cx + 1, 1, cur, F6)
+    side = (n - 1) // 2 if n - 1 < 4 else 2
+    r, l = cx + w + 4, cx - 4
+    for k in range(1, side + 1):
+        r = s.text(r, 0, tags[(index + k) % n], F6) + 4
+        t = tags[(index - k) % n]
+        l -= s.width(t, F6)
+        s.text(l, 0, t, F6)
+        l -= 4
+    if rule:
+        for i in range(n):
+            a, b = i * W // n, (i + 1) * W // n - 1
+            if i == index:
+                s.hline(a, b - 1, 9)
+            else:
+                s.set((a + b) // 2, 9)
+
+
 # ------------------------------------------------------------------------------------------- screens
 
 def home(bypass=False, glitch=True):
@@ -379,6 +423,8 @@ def eq_mag(f):
 
 EQ_BANDS = [("HPF", 30), ("LOW", 120), ("BELL", 1000), ("HIGH", 10000)]
 XOVERS = (150, 2500)
+EQ_ITEMS = ["HPF", "HPF SLOPE", "LOW GAIN", "LOW FREQ", "BELL GAIN", "BELL FREQ", "BELL Q", "HIGH GAIN", "HIGH FREQ",
+            "TILT"]
 
 
 def eq(sel=2, name="BELL FREQ", value="1.0K", spectrum_on=True, on=True):
@@ -410,6 +456,7 @@ def eq(sel=2, name="BELL FREQ", value="1.0K", spectrum_on=True, on=True):
     for xo in XOVERS:  # the compressor's band splits
         for y in range(y0, y1 + 1, 3):
             s.set(col_of(xo), y)
+    item_corner(s, EQ_ITEMS.index(name), len(EQ_ITEMS))
     # the EQ response: solid, 1 px cleared halo
     pts = [round(yc - eq_mag(20 * 1000 ** (c / 127)) / 12 * (hgt // 2 - 1)) for c in range(W)]
     for c in range(W):
@@ -494,6 +541,7 @@ def eq_plot(on=True):
 
     for xo in xovers:
         s.vline(col(xo), y0, y1, step=3)
+    item_corner(s, EQ_ITEMS.index("LOW GAIN"), len(EQ_ITEMS))
 
     def db(f):
         h = an_low_shelf(f, low, 3.5) * an_peak(f, bell, -4.0, q) * an_high_shelf(f, high, 3.0)
@@ -829,6 +877,13 @@ def sat_off():
     return s
 
 
+def tabs_comp():
+    """Turning the left encoder onto COMP (today's ring, 9 pages): the tab strip over COMP's header."""
+    s = comp_all()
+    tab_strip(s, RING_NOW, RING_NOW.index("CMP"))
+    return s
+
+
 SCREENS = [
     ("home", "HOME: tempo, grid, glitch; band and limiter GR; output; repeat count", home),
     ("home-bypass", "HOME with BYPASS on", lambda: home(bypass=True, glitch=False)),
@@ -863,6 +918,7 @@ SCREENS = [
     ("sat-tube", "SAT as built in M3: TUBE's curve at 12 dB", lambda: sat_panel("TUBE")),
     ("limit-hist", "LIMIT as built in M3: 5 s of gain reduction, 0-12 dB", limit_panel),
     ("knobs", "KNOBS as built in M3: every knob's BASE; positions in the panel", knobs_page),
+    ("tabs-comp", "Turning the left encoder: the ring in the header, a dot per page on row 9", tabs_comp),
 ]
 
 
