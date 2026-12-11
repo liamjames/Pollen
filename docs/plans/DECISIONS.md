@@ -65,4 +65,5 @@ PR #4 built the tracker and settled D1 (edge stamps), HOLD, taps, PPQN, BAR LEN 
 | R2 | Panel overlay: printed card or sticker? | **Decided (the user, 2026-12-11): no overlay for now; stickers on the unit from a list of labels ([LABELS.md](LABELS.md))** |
 | R3 | Who installs v1.0 from the quick reference on a clean machine? | Someone who hasn't built Pollen |
 | R4 | Where v1.0 is announced, beyond the GitHub release | **Decided (the user, 2026-12-11): only the GitHub release** |
-| R5 | Which 4-6 tracks to tune F1-F8 on | Your call; mixed genres and levels |
+| R5 | Which tracks to tune F1-F8 on | **Decided (the user, 2026-12-11): mix references for DnB, jungle, dubstep and IDM, each as a club mix and as a small PA system mix (eight in all)** |
+| R6 | Four genres x two systems makes eight, as many as F1-F8: keep the character presets (CLEAN, GLUE, PUNCH ...) tuned on these references, or make F1-F8 one per genre and system (`DNB CLB`, `DNB PA` ...)? | Keep the characters, tuned on the references: they suit any material, and the genre targets fit SCOPE's reference slots instead |
