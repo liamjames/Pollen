@@ -8,6 +8,7 @@ Preparation for the milestones still to build, written while M4 waits for its ch
 | [M6.md](M6.md) | Glitch engine (v0.3) | [all-m6.png](../ux/plan/all-m6.png) (22) |
 | [M7.md](M7.md) | Full UX and I/O: CV, MIDI, saver (v0.5 beta) | [all-m7.png](../ux/plan/all-m7.png) (12) |
 | [M8-M9.md](M8-M9.md) | Hardening (v0.9) and release (v1.0) | [all-m8.png](../ux/plan/all-m8.png) (1) |
+| [SPLASH.md](SPLASH.md) | The power-up splash animation (proposed 2026-12-11) | [splash.gif](../ux/splash.gif), [splash-sheet.png](../ux/splash-sheet.png) |
 
 ## The proposed screens
 
