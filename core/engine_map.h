@@ -20,6 +20,10 @@ struct KnobInputs
     float limit = 0.0f; // K8
     float tilt  = 0.0f; // mini L, -0.5..0.5 around the BASE
     float output = 0.0f; // mini R, -1..0 below the BASE (fully clockwise is the BASE)
+    float chance    = 0.0f; // K2
+    float type      = 0.0f; // K3: scans the types from the BASE, wrapping
+    float variation = 0.0f; // K4
+    float decay     = 0.0f; // K5: DECAY from the BASE to 100% over the first half, then PITCH to -12 st
 };
 
 // BASE plus a knob's contribution, in raw steps.
@@ -59,6 +63,66 @@ inline void KnobPositions(const KnobInputs& k, float (&pos)[Meters::kKnobs])
     pos[5] = k.output + 1.0f;
 }
 
+// GRID and LENGTH in beats; BAR is BAR LEN's beats.
+inline double GridBeats(int32_t raw, int bar)
+{
+    // 1/64 ... 1/2D in whole notes x 4, then the bar
+    static constexpr double kBeats[] = {1.0 / 16, 1.0 / 12, 3.0 / 32, 1.0 / 8, 1.0 / 6, 3.0 / 16,
+                                        1.0 / 4,  1.0 / 3,  3.0 / 8,  1.0 / 2, 2.0 / 3, 3.0 / 4,
+                                        1.0,      4.0 / 3,  3.0 / 2,  2.0,     3.0};
+    constexpr int32_t       kNotes   = static_cast<int32_t>(sizeof(kBeats) / sizeof(kBeats[0]));
+    raw = Clamp(ParamId::kGlitchGrid, raw);
+    return raw < kNotes ? kBeats[raw] : static_cast<double>(bar);
+}
+inline double LengthBeats(int32_t raw, int bar)
+{
+    switch(Clamp(ParamId::kGlitchLength, raw))
+    {
+        case 0: return 0.25;
+        case 1: return 0.5;
+        case 2: return 1.0;
+        case 3: return 2.0;
+        case 4: return static_cast<double>(bar);
+        case 5: return 2.0 * bar;
+        default: break;
+    }
+    return 4.0 * bar;
+}
+
+// The glitch's settings: the GLITCH page with K2-K5.
+inline dsp::glitch::GlitchSettings ToGlitch(const ParamSet& p, const KnobInputs& knobs = {})
+{
+    auto pct = [&](ParamId id, float k) { return ToPhysical(id, WithKnob(p, id, k)); };
+    const int bar = static_cast<int>(p.Get(ParamId::kBarLen));
+
+    dsp::glitch::GlitchSettings g;
+    g.schedule.grid_beats   = GridBeats(p.Get(ParamId::kGlitchGrid), bar);
+    g.schedule.length_beats = LengthBeats(p.Get(ParamId::kGlitchLength), bar);
+    g.schedule.trigger  = p.Get(ParamId::kGlitchTrigger) == 1 ? dsp::glitch::Trigger::kOneShot : dsp::glitch::Trigger::kMoment;
+    g.schedule.quantise = static_cast<dsp::glitch::Quantise>(Clamp(ParamId::kGlitchQuantise, p.Get(ParamId::kGlitchQuantise)));
+    g.schedule.chance   = pct(ParamId::kGlitchChance, knobs.chance);
+
+    // K3 scans the ten types from the BASE, wrapping (enum values wrap: UX.md)
+    const int32_t t = p.Get(ParamId::kGlitchType) + static_cast<int32_t>(std::lround(9.0f * dsp::Clamp(knobs.type, 0.0f, 1.0f)));
+    g.type          = static_cast<dsp::glitch::Type>(t % dsp::glitch::kNumTypes);
+    g.variation     = pct(ParamId::kGlitchVariation, knobs.variation);
+    g.random        = p.Physical(ParamId::kGlitchRandom);
+    g.smooth_ms     = p.Physical(ParamId::kGlitchSmooth);
+
+    // K5 (G7): DECAY from its BASE to 100% over the first half; then DECAY held full and
+    // PITCH from 0 down to -12 st
+    const float k5   = dsp::Clamp(knobs.decay, 0.0f, 1.0f);
+    const float base = p.Physical(ParamId::kGlitchDecay);
+    g.decay          = k5 < 0.5f ? base + (1.0f - base) * 2.0f * k5 : 1.0f;
+    g.pitch_st       = k5 > 0.5f ? -12.0f * (2.0f * k5 - 1.0f) : 0.0f;
+
+    g.filter     = static_cast<dsp::glitch::Filter>(Clamp(ParamId::kGlitchFilter, p.Get(ParamId::kGlitchFilter)));
+    g.filter_amt = p.Physical(ParamId::kGlitchFiltAmt);
+    g.crush      = p.Physical(ParamId::kGlitchCrush);
+    g.mix        = static_cast<dsp::glitch::MixMode>(Clamp(ParamId::kGlitchMix, p.Get(ParamId::kGlitchMix)));
+    return g;
+}
+
 inline dsp::CompCharacter ToCharacter(int32_t raw)
 {
     switch(static_cast<CharRaw>(raw))
@@ -82,6 +146,9 @@ inline EngineParams ToEngine(const ParamSet& p, const KnobInputs& knobs = {})
     e.gate.on           = !IsOff(ParamId::kGate, p.Get(ParamId::kGate));
     e.gate.threshold_db = e.gate.on ? ph(ParamId::kGate) : -70.0f;
     e.bypass  = on(ParamId::kBypass);
+
+    e.glitch_bypass = !on(ParamId::kGlitchOn);
+    e.glitch        = ToGlitch(p, knobs);
 
     e.eq_bypass  = !on(ParamId::kEqOn);
     e.eq.hpf_on  = !IsOff(ParamId::kHpf, p.Get(ParamId::kHpf));

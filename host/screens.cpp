@@ -403,7 +403,7 @@ int main(int argc, char** argv)
 
     // the page tab strip, for 1.5 s after the left encoder turns
     r.Turning(core::Page::kComp);
-    r.Shot("tabs-comp", "Turning the left encoder: the ring in the header, a dot per page on row 9 (COMP, 5 of 10)");
+    r.Shot("tabs-comp", "Turning the left encoder: the ring in the header, a dot per page on row 9 (COMP, 6 of 11)");
     r.Do(Ev::kTurnLeft, 1);
     r.Do(Ev::kClickLeft);
     r.Shot("tabs-sat-off", "One turn on, SAT switched off: its tag outlined in the strip too");

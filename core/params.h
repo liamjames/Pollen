@@ -154,6 +154,22 @@ enum class ParamId : uint16_t
     kClockDelay,
     kIntBpm,
     kClockDownbeat, // M5 follow-up C4: moves beat 1 by whole beats; not saved, 0 at each new lock
+    // GLITCH (M6)
+    kGlitchOn,
+    kGlitchType,
+    kGlitchGrid,
+    kGlitchLength,
+    kGlitchTrigger,
+    kGlitchQuantise,
+    kGlitchMix,
+    kGlitchSmooth,
+    kGlitchDecay,
+    kGlitchFilter,
+    kGlitchFiltAmt,
+    kGlitchCrush,
+    kGlitchRandom,
+    kGlitchChance,
+    kGlitchVariation,
 
     kCount
 };
@@ -204,6 +220,18 @@ namespace names
     inline constexpr const char* kScopeChan[] = {"MONO", "L", "R", "SIDE"};
     inline constexpr const char* kPpqn[]      = {"1", "2", "4", "8", "24"}; // core::kPpqnValues
     inline constexpr const char* kClockOut[]  = {"OFF", "BAR", "1/2", "1/4", "1/8", "1/16", "1/32", "PULSE"};
+    // GLITCH (M6): dsp::kTypeNames' order; note values in whole notes (1/4 is a beat), BAR
+    // is BAR LEN's beats (core::GridBeats, LengthBeats)
+    inline constexpr const char* kGlitchType[] = {"REPEAT", "ROLL", "REVERSE", "STOP", "START",
+                                                  "PITCH",  "SKIP", "GRAIN",   "CHOP", "CRUSH"};
+    inline constexpr const char* kGrid[]       = {"1/64", "1/32T", "1/64D", "1/32", "1/16T", "1/32D",
+                                                  "1/16", "1/8T",  "1/16D", "1/8",  "1/4T",  "1/8D",
+                                                  "1/4",  "1/2T",  "1/4D",  "1/2",  "1/2D",  "1 BAR"};
+    inline constexpr const char* kLength[]     = {"1/16", "1/8", "1 BEAT", "2 BEAT", "1 BAR", "2 BAR", "4 BAR"};
+    inline constexpr const char* kTrigger[]    = {"MOMENT", "1 SHOT"};
+    inline constexpr const char* kQuantise[]   = {"OFF", "GRID", "BEAT", "BAR"};
+    inline constexpr const char* kMixMode[]    = {"INSERT", "MIX", "GATE"};
+    inline constexpr const char* kFilter[]     = {"OFF", "LP", "HP"};
 } // namespace names
 
 // Character raw values, in the UI's order.
@@ -234,6 +262,12 @@ namespace detail
                             uint16_t f)
     {
         return {id, n, 0, N - 1, def, Curve::kEnum, Unit::kNone, 0.0f, 0.0f, nm, p, order, f, 0};
+    }
+    constexpr ParamDef Knobbed(ParamDef d, int32_t range)
+    {
+        d.flags |= kKnob | kCv;
+        d.knob_range = range;
+        return d;
     }
     constexpr ParamDef Banded(ParamDef d, int band)
     {
@@ -337,6 +371,27 @@ namespace detail
         Lin(ParamId::kClockDelay, "OUT DELAY", -1, 500, -1, 0.1f, Unit::kMs, Page::kClock, 3, kSaved | kAutoAtMin),
         Lin(ParamId::kIntBpm, "INT BPM", 400, 3000, 1200, 0.1f, Unit::kBpm, Page::kClock, 4, kSaved),
         Lin(ParamId::kClockDownbeat, "DOWNBEAT", -15, 15, 0, 1.0f, Unit::kBeat, Page::kClock, 5, 0),
+
+        // GLITCH (M6, docs/plans/M6.md): the sound, so in presets. Left click switches the
+        // block (GLT). Knobs: K2 CHANCE, K3 TYPE (scans the types, wrapping), K4 VARIATION,
+        // K5 DECAY then PITCH (core::ToEngine). Glitches take their settings at each repeat,
+        // through the splice, so none of these needs smoothing.
+        Enum(ParamId::kGlitchOn, "GLITCH", names::kOffOn, 1, Page::kGlitch, 0, kSound | kXfade),
+        Knobbed(Enum(ParamId::kGlitchType, "TYPE", names::kGlitchType, 0, Page::kGlitch, 1, kSound), 9),
+        Enum(ParamId::kGlitchGrid, "GRID", names::kGrid, 6, Page::kGlitch, 2, kSound),
+        Enum(ParamId::kGlitchLength, "LENGTH", names::kLength, 2, Page::kGlitch, 3, kSound),
+        Enum(ParamId::kGlitchTrigger, "TRIGGER", names::kTrigger, 0, Page::kGlitch, 4, kSound),
+        Enum(ParamId::kGlitchQuantise, "QUANTISE", names::kQuantise, 1, Page::kGlitch, 5, kSound),
+        Enum(ParamId::kGlitchMix, "MIX MODE", names::kMixMode, 0, Page::kGlitch, 6, kSound),
+        Lin(ParamId::kGlitchSmooth, "SMOOTH", 5, 100, 20, 0.1f, Unit::kMs, Page::kGlitch, 7, kSound),
+        Lin(ParamId::kGlitchDecay, "DECAY", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 8, kSound | kKnob | kCv, 100),
+        Enum(ParamId::kGlitchFilter, "FILTER", names::kFilter, 0, Page::kGlitch, 9, kSound),
+        Lin(ParamId::kGlitchFiltAmt, "FILTER AMT", 0, 100, 50, 0.01f, Unit::kPct, Page::kGlitch, 10, kSound),
+        Lin(ParamId::kGlitchCrush, "CRUSH", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 11, kSound),
+        Lin(ParamId::kGlitchRandom, "RANDOM", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 12, kSound),
+        Lin(ParamId::kGlitchChance, "CHANCE", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 13, kSound | kKnob | kCv, 100),
+        Lin(ParamId::kGlitchVariation, "VARIATION", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 14,
+            kSound | kKnob | kCv, 100),
     };
 
     struct Table

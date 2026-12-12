@@ -118,6 +118,7 @@ inline bool BlockParam(Page p, ParamId& id)
 {
     switch(p)
     {
+        case Page::kGlitch: id = ParamId::kGlitchOn; return true;
         case Page::kEq: id = ParamId::kEqOn; return true;
         case Page::kComp: id = ParamId::kCompOn; return true;
         case Page::kSat: id = ParamId::kSatOn; return true;
@@ -1177,9 +1178,10 @@ class Ui
     // and peak (DWT cycles; hold right clears the peaks), the callback's whole share, the
     // scope's, a frame's draw-and-send time and the overload level.
     //   DBG CPU 41% PK 65%  SC1.4%
-    //   IN  0.4/ 0.6  EQ   3.1/ 4.0
-    //   CMP21.0/25.2  SAT  9.0/10.1
-    //   LIM 6.1/ 7.0  FRM4.8MS OV0
+    //   IN  0.4/ 0.6  GLT 0.3/ 3.1
+    //   EQ  3.1/ 4.0  CMP21.0/25.2
+    //   SAT 9.0/10.1  LIM 6.1/ 7.0
+    //   FRM4.8MS OV0
     void DrawDebug(Canvas& c, const core::Meters& m) const
     {
         char line[40], v[16], *p;
@@ -1195,8 +1197,8 @@ class Ui
         std::strncat(line, pct(scope_.cpu, 1), sizeof(line) - std::strlen(line) - 1);
         std::strncat(line, "%", sizeof(line) - std::strlen(line) - 1);
         c.Text(0, 0, line, kFont4x6);
-        c.HLine(0, 127, 7);
-        static constexpr const char* kTag[kNumEngineStages] = {"IN ", "EQ ", "CMP", "SAT", "LIM"};
+        c.HLine(0, 127, 6);
+        static constexpr const char* kTag[kNumEngineStages] = {"IN ", "GLT", "EQ ", "CMP", "SAT", "LIM"};
         for(int st = 0; st < kNumEngineStages; ++st)
         {
             char now_s[8], pk_s[8];
@@ -1210,14 +1212,14 @@ class Ui
             for(size_t k = std::strlen(pk_s); k < 4; ++k)
                 std::strncat(line, " ", sizeof(line) - std::strlen(line) - 1);
             std::strncat(line, pk_s, sizeof(line) - std::strlen(line) - 1);
-            c.Text(st % 2 == 0 ? 0 : 64, 9 + 8 * (st / 2), line, kFont4x6);
+            c.Text(st % 2 == 0 ? 0 : 64, 8 + 6 * (st / 2), line, kFont4x6);
         }
         p    = fmt::Fixed(std::strcpy(v, "FRM") + 3, fmt::Round(static_cast<float>(frame_us_) * 0.01f), 1, false);
         std::strcpy(p, "MS OV");
         p    = v + std::strlen(v);
         p[0] = static_cast<char>('0' + (overload_ < 0 ? 0 : overload_ > 9 ? 9 : overload_));
         p[1] = '\0';
-        c.Text(64, 25, v, kFont4x6);
+        c.Text(0, 26, v, kFont4x6);
     }
 
     void DrawCpuPanel(Canvas& c, const core::Meters& m) const

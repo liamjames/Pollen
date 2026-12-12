@@ -35,11 +35,12 @@ struct Rig
     Glitch             g;
     GlitchSettings     s;
     double             bpm = 128.0;
+    uint32_t           frames = kFrames;
     std::vector<float> l, r;
 
     void Run(const std::vector<Press>& presses, uint32_t seed = 1u)
     {
-        g.Init(48000.0f, ring.data(), kFrames, seed);
+        g.Init(48000.0f, ring.data(), frames, seed);
         g.Set(s);
         const double spb = 60.0 * 48000.0 / bpm;
         const int    n   = static_cast<int>(l.size());
@@ -235,6 +236,45 @@ TEST(glitch_moment_quantise_and_release)
         if(Source(rig.l[t]) != static_cast<int>(t % 65536))
             first = t;
     CHECK(first >= static_cast<int64_t>(8.0 * spb) + 5625 && first <= static_cast<int64_t>(8.0 * spb) + 5627);
+}
+
+TEST(glitch_held_past_the_recorder_ends)
+{
+    // A FREEZE held longer than the recorder can keep the slice (a 0.68 s ring here; 43.7 s
+    // on the module): the glitch ends, through the splice, before anything it reads is
+    // written over; the release then does nothing, and the next press plays.
+    Rig rig;
+    rig.frames                = 1u << 15;
+    rig.s.schedule.trigger    = Trigger::kMoment;
+    rig.s.schedule.quantise   = Quantise::kOff;
+    rig.s.schedule.grid_beats = 0.25;
+    const int n               = 48000 * 5;
+    rig.l = rig.r = Ramp(n);
+    rig.Run({{0.5, 3.0}, {3.5, 3.8}});
+    const int64_t on = 24000, again = 3 * 48000 + 24000;
+    int64_t       last = -1, wrong = 0, first_again = -1;
+    for(int64_t t = 0; t < n; ++t)
+    {
+        const int src = Source(rig.l[t]);
+        if(t < again && src != static_cast<int>(t % 65536))
+        {
+            last = t;
+            // while it plays, every sample outside the splices comes from the slice
+            const bool    exact = std::fabs(rig.l[t] * 65536.0f - static_cast<float>(src)) < 1e-3f;
+            const int64_t at    = (t / 65536) * 65536 + src - (src > t % 65536 ? 65536 : 0);
+            wrong += exact && (at < on || at >= on + 5625);
+        }
+        if(t >= again && first_again < 0 && src != static_cast<int>(t % 65536))
+            first_again = t;
+    }
+    METRIC("glitch held past a %u-frame recorder: ended %.3f s after the press (the slice %lld frames old, "
+           "%u-frame margin), %lld samples read from outside the slice; expired %u; the next press plays %lld samples "
+           "after it",
+           rig.frames, (last - on) / 48000.0, static_cast<long long>(last - on), rig.frames - static_cast<uint32_t>(last - on),
+           static_cast<long long>(wrong), rig.g.Expired(), static_cast<long long>(first_again - again));
+    CHECK(rig.g.Expired() == 1 && wrong == 0);
+    CHECK(last - on < static_cast<int64_t>(rig.frames) && last - on > static_cast<int64_t>(rig.frames) / 2);
+    CHECK(first_again >= again + 5625 && first_again <= again + 5627);
 }
 
 TEST(glitch_chance_matches_the_setting)

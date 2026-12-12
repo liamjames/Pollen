@@ -182,20 +182,23 @@ TEST(ui_pages_and_edits)
     go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kScope);
     go(Ev::kTurnLeft, 1);
+    CHECK(u.CurrentPage() == core::Page::kGlitch); // M6
+    go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kClock); // M5
     go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kEq);
-    go(Ev::kTurnLeft, -4);
+    go(Ev::kTurnLeft, -5);
     CHECK(u.CurrentPage() == core::Page::kSystem);
     go(Ev::kTurnLeft, -1);
     CHECK(u.CurrentPage() == core::Page::kPresets); // just before SYSTEM
     go(Ev::kTurnLeft, 1);
     go(Ev::kHoldLeft);
     CHECK(u.CurrentPage() == core::Page::kHome);
-    CHECK(u.Enabled(core::Page::kScope) && !u.Enabled(core::Page::kGlitch));
+    CHECK(u.Enabled(core::Page::kScope) && u.Enabled(core::Page::kGlitch) && !u.Enabled(core::Page::kCv));
+    CHECK(u.ItemCount(core::Page::kGlitch) == 14); // the block switch is not an item
 
     // EQ: left click switches the block; right turns edit and mark the preset edited
-    go(Ev::kTurnLeft, 3);
+    go(Ev::kTurnLeft, 4);
     go(Ev::kClickLeft);
     CHECK(s.Get(ParamId::kEqOn) == 0);
     go(Ev::kClickLeft);
@@ -992,6 +995,7 @@ TEST(ui_tab_strip_shows_the_ring_while_the_left_encoder_turns)
     // a left turn shows it for 1.5 s after the last detent
     go(Ev::kTurnLeft, 1);
     go(Ev::kTurnLeft, 1);
+    go(Ev::kTurnLeft, 1);
     go(Ev::kTurnLeft, 1); // EQ
     CHECK(u.CurrentPage() == core::Page::kEq && u.Navigating(t));
     u.Draw(strip, m, t);
@@ -1005,7 +1009,7 @@ TEST(ui_tab_strip_shows_the_ring_while_the_left_encoder_turns)
             diff_below += strip.Get(x, y) != rest.Get(x, y);
     CHECK(diff_below == 0);
 
-    // the rule on row 9: a dot per page, a dash (several pixels) for EQ, the fourth page
+    // the rule on row 9: a dot per page, a dash (several pixels) for EQ, the fifth page
     int dots = 0, dash = 0, dash_at = -1;
     for(int i = 0; i < pages; ++i)
     {
@@ -1021,7 +1025,7 @@ TEST(ui_tab_strip_shows_the_ring_while_the_left_encoder_turns)
             dash_at = i;
         }
     }
-    CHECK(dots == pages - 1 && dash == 1 && dash_at == 3);
+    CHECK(dots == pages - 1 && dash == 1 && dash_at == 4);
 
     // a left click (the block switch) keeps it; the right encoder, a hold left and a knob end it
     go(Ev::kClickLeft);

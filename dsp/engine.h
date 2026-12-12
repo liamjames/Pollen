@@ -1,10 +1,18 @@
 // Pollen DSP: the whole mastering chain, one Process call. Platform-free.
 //
-//   in -> TRIM -> [glitch engine: M6] -> Eq -> Multiband -> Saturator -> Limiter -> OUTPUT -> out
-//   in -----------------------------------> delayed by Latency() ----------------> BYPASS
+//   in -> TRIM -> gate -> Glitch -> Eq -> Multiband -> Saturator -> Limiter -> OUTPUT -> out
+//   in ---------------------------> delayed by Latency() ----------------------> BYPASS
 //
 // Latency() = Saturator::Latency() (40) + Limiter::Latency() (lookahead + 8), in
-// samples. Eq and Multiband add phase but no delay.
+// samples. Eq and Multiband add phase but no delay; the glitch adds none (idle, the input
+// passes straight through it).
+//
+// The glitch (M6) is before the mastering chain, so its repeats are mastered and held
+// under the ceiling like everything else. It needs a recorder buffer (InitGlitch: SDRAM
+// on the module) and, each call, the clock's grid and FREEZE's edges (SetTiming); without
+// SetTiming it runs on its own 120 BPM grid. Its block bypass stops new glitches (CHANCE
+// and FREEZE), lets a held MOMENT go, and crossfades to its input; the recorder keeps
+// writing, so it comes back with the last 30 s in the buffer.
 //
 // Bypass:
 //   BYPASS (global) crossfades the output to the raw input (before TRIM) delayed by
@@ -29,6 +37,7 @@
 #include "dsp/util/math.h"
 #include "dsp/util/smooth.h"
 #include "dsp/master/gate.h"
+#include "dsp/glitch/glitch.h"
 
 namespace pollen
 {
@@ -37,11 +46,13 @@ struct EngineParams
     float                  trim_db = 0.0f; // -24..24 (BASE + K1)
     float                  out_db  = 0.0f; // OUTPUT, -60..0 after the limiter (BASE + mini R); -60: silent
     dsp::GateSettings      gate;           // after IN TRIM, keyed from the input (fix list F3)
+    dsp::glitch::GlitchSettings    glitch;
     dsp::EqSettings        eq;
     dsp::MultibandSettings comp;
     dsp::SaturatorSettings sat;
     dsp::LimiterSettings   limiter;
     bool                   bypass         = false; // the whole of Pollen
+    bool                   glitch_bypass  = false;
     bool                   eq_bypass      = false;
     bool                   comp_bypass    = false;
     bool                   sat_bypass     = false;
@@ -52,6 +63,7 @@ struct EngineParams
 enum EngineStage
 {
     kStageIn,    // IN TRIM and the gate
+    kStageGlitch,
     kStageEq,
     kStageComp,
     kStageSat,
@@ -67,6 +79,13 @@ struct EngineMeters
     float out_peak[2]  = {};
     float band_gr_db[3] = {};
     float limiter_gr_db = 0.0f;
+    // The glitch, at the end of the call
+    bool     glitch_playing = false; // a glitch is on (and the block on): Clock R
+    bool     glitch_waiting = false; // a FREEZE press waits for QUANTISE's line
+    uint8_t  glitch_type    = 0;     // dsp::glitch::Type, the one playing
+    uint32_t glitch_repeat  = 0;     // 0: the slice passing, then each repeat
+    float    glitch_env     = 0.0f;  // the repeat envelope, 0..1: CV 5
+    float    glitch_random  = 0.0f;  // a new value each glitch, 0..1: CV 6
 };
 
 namespace engine
@@ -173,7 +192,7 @@ class Engine
         dry_.Init(sample_rate);
         lim_dry_.Init(sample_rate);
         k_trim_ = dsp::comp::TimeCoef(5.0f, sample_rate);
-        for(engine::Xfade* x : {&bypass_, &eq_x_, &comp_x_, &sat_x_, &lim_x_})
+        for(engine::Xfade* x : {&bypass_, &glt_x_, &eq_x_, &comp_x_, &sat_x_, &lim_x_})
             x->step = 1.0f / (engine::kFadeMs * 0.001f * sample_rate);
         Set(EngineParams{});
         Snap();
@@ -186,6 +205,8 @@ class Engine
         trim_t_ = dsp::DbToGain(dsp::Clamp(p.trim_db, -24.0f, 24.0f));
         out_t_  = p.out_db <= -59.95f ? 0.0f : dsp::DbToGain(p.out_db > 0.0f ? 0.0f : p.out_db);
         gate_.Set(p.gate);
+        glitch_set_ = p.glitch;
+        glt_x_.target = p.glitch_bypass;
         eq_.SetTarget(p.eq);
         comp_.SetTarget(p.comp);
         sat_.Set(p.sat);
@@ -206,7 +227,7 @@ class Engine
         lim_.Snap();
         trim_.Snap(trim_t_);
         out_.Snap(out_t_);
-        for(engine::Xfade* x : {&bypass_, &eq_x_, &comp_x_, &sat_x_, &lim_x_})
+        for(engine::Xfade* x : {&bypass_, &glt_x_, &eq_x_, &comp_x_, &sat_x_, &lim_x_})
             x->Snap(x->target);
         dry_.Reset(Latency());
         lim_dry_.Reset(lim_.Latency());
@@ -226,6 +247,25 @@ class Engine
             for(float& v : ch)
                 v = 0.0f;
         sat_pos_ = 0;
+        if(glitch_buf_ != nullptr)
+            glitch_.Init(sample_rate_, glitch_buf_, glitch_frames_, glitch_seed_); // the recorder reads silence again
+    }
+
+    // The glitch's recorder: frames a power of two (2^21 on the module, 44 s). Without one
+    // the glitch block passes its input through.
+    void InitGlitch(float* buf, uint32_t frames, uint32_t seed = 0x9E3779B9u)
+    {
+        glitch_buf_    = buf;
+        glitch_frames_ = frames;
+        glitch_seed_   = seed;
+        glitch_.Init(sample_rate_, buf, frames, seed);
+    }
+
+    // The next call's grid (the clock at its first sample) and FREEZE's edges in it.
+    void SetTiming(const dsp::glitch::GridIn& grid, const dsp::glitch::GateIn& freeze)
+    {
+        grid_   = grid;
+        freeze_ = freeze;
     }
 
     // In-to-out delay in samples, of the processed path and of bypass alike.
@@ -250,13 +290,32 @@ class Engine
             const int k = n - done < kMaxBlock ? n - done : kMaxBlock;
             const float* in_k[2]  = {in[0] + done, in[1] + done};
             float*       out_k[2] = {out[0] + done, out[1] + done};
-            ProcessChunk(in_k, out_k, k, m);
+            // the chunk's grid and edges
+            dsp::glitch::GridIn g = grid_;
+            g.beat += static_cast<double>(done) / (grid_.spb > 1.0 ? grid_.spb : 1.0);
+            dsp::glitch::GateIn f;
+            f.press   = freeze_.press >= done && freeze_.press < done + k ? freeze_.press - done : -1;
+            f.release = freeze_.release >= done && freeze_.release < done + k ? freeze_.release - done : -1;
+            ProcessChunk(in_k, out_k, k, m, g, f);
             for(int b = 0; b < 3; ++b)
                 m.band_gr_db[b] = std::fmax(m.band_gr_db[b], comp_.GainReductionDb(b));
             done += k;
         }
         m.limiter_gr_db = lim_.TakeGainReductionDb();
+
+        // on its own grid until SetTiming says otherwise; edges are used once
+        grid_.beat += static_cast<double>(n) / (grid_.spb > 1.0 ? grid_.spb : 1.0);
+        freeze_ = dsp::glitch::GateIn{};
+        const bool on    = glitch_buf_ != nullptr && !glt_x_.target;
+        m.glitch_playing = on && glitch_.Playing();
+        m.glitch_waiting = on && glitch_.Schedule().Waiting();
+        m.glitch_type    = static_cast<uint8_t>(glitch_.PlayingType());
+        m.glitch_repeat  = glitch_.Repeat();
+        m.glitch_env     = on ? glitch_.Envelope() : 0.0f;
+        m.glitch_random  = glitch_.RandomValue();
     }
+
+    const dsp::glitch::Glitch& GlitchState() const { return glitch_; }
 
     const dsp::Multiband& Comp() const { return comp_; }
 
@@ -295,7 +354,8 @@ class Engine
         t = now;
     }
 
-    void ProcessChunk(const float* const in[2], float* const out[2], int n, EngineMeters& m)
+    void ProcessChunk(const float* const in[2], float* const out[2], int n, EngineMeters& m, const dsp::glitch::GridIn& grid,
+                      dsp::glitch::GateIn freeze)
     {
         uint32_t t = Stamp();
         float* l = a_[0];
@@ -316,7 +376,26 @@ class Engine
         gate_.Process(in[0], in[1], l, r, n);
         Lap(m, kStageIn, t);
 
-        // (The glitch engine goes here in M6.)
+        // Glitch: bypassed, no new glitches (CHANCE off, presses dropped, a held MOMENT let
+        // go), crossfaded to its input
+        if(glitch_buf_ != nullptr)
+        {
+            dsp::glitch::GlitchSettings s = glitch_set_;
+            if(glt_x_.target)
+            {
+                s.schedule.chance = 0.0f;
+                freeze.press      = -1;
+                if(!glt_off_)
+                    freeze.release = 0;
+            }
+            glt_off_ = glt_x_.target;
+            glitch_.Set(s);
+            if(!glt_x_.Still() || glt_x_.target)
+                Copy(l, r, n);
+            glitch_.Process(l, r, n, grid, freeze);
+            Blend(glt_x_, l, r, d_[0], d_[1], n);
+        }
+        Lap(m, kStageGlitch, t);
 
         // EQ
         Copy(l, r, n);
@@ -407,12 +486,19 @@ class Engine
     float               sample_rate_ = 0.0f;
     CycleClock          clock_ = nullptr;
     dsp::Gate           gate_;
+    dsp::glitch::Glitch         glitch_;
+    float*              glitch_buf_    = nullptr;
+    uint32_t            glitch_frames_ = 0, glitch_seed_ = 0;
+    dsp::glitch::GlitchSettings glitch_set_;
+    dsp::glitch::GridIn         grid_;
+    dsp::glitch::GateIn         freeze_;
+    bool                glt_off_ = false;
     dsp::Eq             eq_;
     dsp::Multiband      comp_;
     dsp::Saturator      sat_;
     dsp::Limiter        lim_;
     engine::FadedDelay  dry_, lim_dry_;
-    engine::Xfade       bypass_, eq_x_, comp_x_, sat_x_, lim_x_;
+    engine::Xfade       bypass_, glt_x_, eq_x_, comp_x_, sat_x_, lim_x_;
     dsp::Smooth2        trim_, out_;
     float               out_t_ = 1.0f;
     float               trim_t_ = 0.0f, k_trim_ = 0.0f;

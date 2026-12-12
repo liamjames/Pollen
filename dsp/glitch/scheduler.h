@@ -188,6 +188,14 @@ class Scheduler
         return k;
     }
 
+    // The glitch ended early (the recorder's length): a held FREEZE stays held, so CHANCE
+    // waits for its release, which then does nothing.
+    void Stop()
+    {
+        playing_ = false;
+        end_     = kOpen;
+    }
+
     bool     Held() const { return held_; }
     bool     Waiting() const { return waiting_; }
     bool     Playing() const { return playing_; }

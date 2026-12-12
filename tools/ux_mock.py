@@ -174,7 +174,7 @@ def item_corner(s, index, count, y0=10):
     s.text(W - w, y0, t, F4)
 
 
-RING_NOW = ["HOM", "SCP", "CLK", "EQ", "CMP", "SAT", "LIM", "KNB", "PRE", "SYS"]  # the ring's pages today (M5)
+RING_NOW = ["HOM", "SCP", "GLT", "CLK", "EQ", "CMP", "SAT", "LIM", "KNB", "PRE", "SYS"]  # the ring's pages today (M6)
 
 
 def tab_strip(s, tags, index, on=True, rule=True):

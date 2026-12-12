@@ -42,7 +42,7 @@ struct GlitchSettings
     float            variation  = 0.0f; // VARIATION, 0..1: each type's own amount
     float            random     = 0.0f; // RANDOM, 0..1: the chance a glitch's type is drawn at random (G6)
     float            smooth_ms  = 2.0f; // SMOOTH, 0.5-10 ms
-    float            decay      = 0.0f; // DECAY, 0..1: each repeat (1 - DECAY) of the last
+    float            decay      = 0.0f; // DECAY, 0..1: each repeat 12 x DECAY dB under the last
     float            pitch_st   = 0.0f; // PITCH, -12..0 semitones on the repeats
     Filter           filter     = Filter::kOff;
     float            filter_amt = 0.5f; // FILTER AMT, 0..1
@@ -64,7 +64,7 @@ class Glitch
         rng_     = seed ^ 0xA5A5A5A5u;
         rng_     = rng_ ? rng_ : 1u;
         playing_ = false;
-        repeats_ = 0;
+        repeats_ = expired_ = 0;
         type_    = Type::kRepeat;
         Reset();
     }
@@ -75,6 +75,14 @@ class Glitch
     void Process(float* l, float* r, int n, const GridIn& g, const GateIn& gate)
     {
         bar_ = g.bar < 1 ? 1 : g.bar;
+        // A glitch held longer than the recorder keeps its slice ends here (on the module,
+        // a FREEZE held about 40 s), rather than playing what has been written over it
+        if(playing_ && Stale())
+        {
+            Apply(Event{0, Event::kStop, 0.0});
+            sched_.Stop();
+            ++expired_;
+        }
         Event     ev[Scheduler::kMaxEvents];
         const int k = sched_.Block(set_.schedule, g, gate, n, ev);
         if(k == 0 && !playing_ && !player_.Active())
@@ -120,6 +128,7 @@ class Glitch
     uint32_t         Repeat() const { return repeat_; }   // the repeat playing: 0 is the slice passing
     uint32_t         Repeats() const { return repeats_; } // repeats started since Init
     double           RepeatLength() const { return len_; } // samples, the repeat playing
+    uint32_t         Expired() const { return expired_; }  // glitches ended by the recorder's length
 
   private:
     // ---- a glitch starts or stops
@@ -144,6 +153,7 @@ class Glitch
         slice_   = rec_.Head();
         playing_ = true;
         len_     = Length(0);
+        inv_len_ = static_cast<float>(1.0 / len_);
         acc_     = len_;
         next_    = Round(acc_);
         Splice();
@@ -174,7 +184,8 @@ class Glitch
 
     void Reset()
     {
-        since_ = start_ = 0;
+        since_ = 0;
+        pos_   = 0;
         repeat_         = 0;
         skip_           = 0;
         gain_ = pitch_ = 1.0f;
@@ -191,7 +202,9 @@ class Glitch
     {
         if(since_ == next_)
             NextRepeat();
-        const float x = Clamp(static_cast<float>(static_cast<double>(since_ - start_) / len_), 0.0f, 1.0f);
+        // x: 0 -> 1 across the repeat (in float: a double divide a sample is too dear)
+        const float x = Clamp(static_cast<float>(pos_) * inv_len_, 0.0f, 1.0f);
+        ++pos_;
         if(type_ == Type::kStop || type_ == Type::kStart)
         {
             // a tape stop (or start): the rate along a curve, the level with it (a tape
@@ -216,14 +229,17 @@ class Glitch
     {
         ++repeat_;
         ++repeats_;
-        start_ = since_;
-        len_   = Length(repeat_);
+        pos_     = 0;
+        len_     = Length(repeat_);
+        inv_len_ = static_cast<float>(1.0 / len_);
         acc_ += len_;
         next_ = Round(acc_);
         // DECAY per repeat (GRAIN: per GRID played, its grains being short)
         const float steps = type_ == Type::kGrain ? static_cast<float>(static_cast<double>(since_) / rep_)
                                                   : static_cast<float>(repeat_);
-        gain_ = set_.decay > 0.0f ? std::pow(1.0f - set_.decay, steps) : 1.0f;
+        // (12 dB a repeat at most, so K5's second half, DECAY held full, still has
+        // repeats to drop the pitch of: G7)
+        gain_ = set_.decay > 0.0f ? std::exp2(-2.0f * set_.decay * steps) : 1.0f;
         float st = set_.pitch_st < 0.0f ? set_.pitch_st : 0.0f;
         if(type_ == Type::kPitch)
             st -= type::PitchStep(var_) * static_cast<float>(repeat_);
@@ -308,6 +324,16 @@ class Glitch
         return rep_;
     }
 
+    // The oldest sample this glitch may still read is about to be written over: the slice's
+    // age, plus how far before it the voices reach (REVERSE a repeat, SKIP its jumps back,
+    // GRAIN its grains), plus 0.1 s.
+    bool Stale() const
+    {
+        const double back = rep_ + (skip_ < 0 ? -static_cast<double>(skip_) * rep_ : 0.0) + 1.5 * GrainSamples()
+                            + 0.1 * static_cast<double>(fs_);
+        return static_cast<double>(rec_.Head() - slice_) + back >= static_cast<double>(rec_.Frames());
+    }
+
     double GrainSamples() const
     {
         return static_cast<double>(type::GrainMs(var_)) * 0.001 * static_cast<double>(fs_);
@@ -333,9 +359,15 @@ class Glitch
 
     void FilterCoefs()
     {
-        // the corner glides (log, about 2 ms); coefficients once a block
+        // the corner glides (log, about 2 ms); coefficients once a block, and only while
+        // the filter is in and its corner moves
+        if(set_.filter == Filter::kOff && flt_mix_ == 0.0f)
+            return;
         const float lc = std::log2(cutoff_target_ > 1.0f ? cutoff_target_ : 1.0f);
-        log_cut_ += (lc - log_cut_) * 0.4f;
+        log_cut_       = std::fabs(lc - log_cut_) < 1e-4f ? lc : log_cut_ + (lc - log_cut_) * 0.4f;
+        if(log_cut_ == coef_cut_)
+            return;
+        coef_cut_       = log_cut_;
         const double fc = std::pow(2.0, static_cast<double>(log_cut_));
         const double g  = std::tan(3.14159265358979 * fc / static_cast<double>(fs_));
         const double kq = 1.0 / 0.8; // Q 0.8: a gentle resonance on the sweep
@@ -420,12 +452,14 @@ class Glitch
     float          var_ = 0.0f, gain_ = 1.0f, pitch_ = 1.0f, random_ = 0.0f;
     double         rep_ = 0.0, spb_ = 24000.0, len_ = 0.0, acc_ = 0.0;
     int            bar_ = 4, skip_ = 0;
-    uint32_t       slice_ = 0, repeat_ = 0, repeats_ = 0, rng_ = 1u;
-    int64_t        since_ = 0, start_ = 0, next_ = 0;
+    uint32_t       slice_ = 0, repeat_ = 0, repeats_ = 0, expired_ = 0, rng_ = 1u;
+    int64_t        since_ = 0, next_ = 0;
+    int32_t        pos_     = 0;   // samples into the repeat
+    float          inv_len_ = 0.0f;
     // processing
     float    ramp_ = 1.0f / 96.0f, wet_ = 0.0f, gate_ = 1.0f, gate_target_ = 1.0f, env_ = 0.0f;
     float    flt_mix_ = 0.0f, flt_target_ = 0.0f, cutoff_target_ = 18000.0f, log_cut_ = 14.0f;
-    float    a1_ = 1.0f, a2_ = 0.0f, a3_ = 0.0f, k_ = 1.25f;
+    float    a1_ = 1.0f, a2_ = 0.0f, a3_ = 0.0f, k_ = 1.25f, coef_cut_ = -1.0f;
     SvfState fl_, fr_;
     float    crush_mix_ = 0.0f, crush_target_ = 0.0f, crush_amt_ = 0.0f, held_l_ = 0.0f, held_r_ = 0.0f;
     int      hold_i_ = 0;
