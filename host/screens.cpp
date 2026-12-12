@@ -313,11 +313,13 @@ int main(int argc, char** argv)
     r.Page(core::Page::kKnobs);
     r.Item(ui::Action::kParam, P::kSatDrive);
     {
-        const float pos[] = {0.5f, 0.3f, 0.55f, 0.8f, 0.65f, 1.0f};
+        // core::kKnobSlots order: K1 K6 K7 K8 L R, then K2-K5
+        const float pos[] = {0.5f, 0.3f, 0.55f, 0.8f, 0.65f, 1.0f, 0.35f, 0.66f, 0.6f, 0.2f};
+        static_assert(sizeof(pos) / sizeof(pos[0]) == core::Meters::kKnobs, "a position a knob");
         for(int k = 0; k < core::Meters::kKnobs; ++k)
             r.meters_.knob[k] = pos[k];
     }
-    r.Shot("knobs", "KNOBS: K7's BASE; every knob's position in the panel, the edited one underlined");
+    r.Shot("knobs", "KNOBS: K7's BASE; all ten knobs in the panel (G12), the edited one underlined");
     {
         const core::Meters defaults;
         for(int k = 0; k < core::Meters::kKnobs; ++k)
@@ -378,6 +380,104 @@ int main(int argc, char** argv)
     r.store_.Set(P::kUiHomeView, view);
     r.meters_.clock.state = static_cast<uint8_t>(core::ClockState::kLocked);
     r.store_.Set(P::kClockPpqn, 2);
+
+    // GLITCH (M6): each type's repeat shape, GRID, LENGTH, QUANTISE, off, playing
+    r.meters_.clock.beat = 1;
+    r.Page(core::Page::kGlitch);
+    r.Item(ui::Action::kParam, P::kGlitchType);
+    {
+        static const char* const kShot[] = {"glt-repeat", "glt-roll", "glt-reverse", "glt-stop", "glt-start",
+                                            "glt-pitch",  "glt-skip", "glt-grain",   "glt-chop", "glt-crush"};
+        for(int t = 0; t < 10; ++t)
+        {
+            r.store_.Set(P::kGlitchType, t);
+            std::string cap = std::string("GLITCH: TYPE ") + core::names::kGlitchType[t] + ", its repeat shape";
+            r.Shot(kShot[t], cap.c_str());
+        }
+    }
+    r.store_.Set(P::kGlitchType, 0);
+    r.store_.Set(P::kGlitchDecay, 30);
+    r.Shot("glt-repeat-decay", "GLITCH: REPEAT with DECAY 30% (each repeat 3.6 dB under the last)");
+    r.store_.Set(P::kGlitchDecay, 0);
+    r.store_.Set(P::kGlitchType, 1);
+    r.Do(Ev::kClickLeft);
+    r.Shot("glt-off", "GLITCH switched off: tag outlined, OFF in the panel");
+    r.Do(Ev::kClickLeft);
+    r.meters_.glitch.playing = true;
+    r.meters_.glitch.type    = 1;
+    r.meters_.glitch.repeat  = 3;
+    r.meters_.clock.beat     = 3;
+    r.Shot("glt-playing", "GLITCH while a ROLL plays: its repeat count in the panel, the marker in the header");
+    r.meters_.glitch = core::GlitchView{};
+    r.meters_.clock.beat = 1;
+    r.Item(ui::Action::kParam, P::kGlitchGrid);
+    r.store_.Set(P::kGlitchGrid, 4); // 1/16T
+    r.Shot("glt-grid", "GLITCH: GRID 1/16T, six to a beat in the panel");
+    r.store_.Set(P::kGlitchGrid, 6);
+    r.Item(ui::Action::kParam, P::kGlitchLength);
+    r.Shot("glt-length", "GLITCH: LENGTH 1 BEAT, four 1/16 repeats (CHANCE is rolled on it too)");
+    r.Item(ui::Action::kParam, P::kGlitchQuantise);
+    r.store_.Set(P::kGlitchQuantise, 2);
+    r.Shot("glt-quantise", "GLITCH: QUANTISE BEAT, a press waits for the next beat");
+    r.store_.Set(P::kGlitchQuantise, 1);
+
+    // HOME's glitch box: playing, waiting; and the BIG view
+    r.Page(core::Page::kHome);
+    {
+        const int32_t hv = r.store_.Get(P::kUiHomeView);
+        r.store_.Set(P::kUiHomeView, 0);
+        r.meters_.clock.beat     = 2;
+        r.meters_.glitch.playing = true;
+        r.meters_.glitch.type    = 1;
+        r.meters_.glitch.repeat  = 3;
+        r.Shot("home-glitch", "HOME while a ROLL plays: the box filled, its type and repeat count");
+        r.meters_.glitch         = core::GlitchView{};
+        r.meters_.glitch.waiting = true;
+        r.meters_.glitch.wait    = 0.45f;
+        r.store_.Set(P::kGlitchType, 1);
+        r.Shot("home-waiting", "HOME: a FREEZE press waiting for QUANTISE's line (G11)");
+        r.meters_.glitch         = core::GlitchView{};
+        r.meters_.glitch.playing = true;
+        r.meters_.glitch.type    = 1;
+        r.meters_.glitch.repeat  = 3;
+        r.store_.Set(P::kUiHomeView, 1);
+        r.meters_.clock.beat = 3;
+        r.Shot("home-big-glitch", "HOME, BIG view, a ROLL playing: tempo, GRID and the glitch from across a stage");
+        r.meters_.glitch = core::GlitchView{};
+        r.store_.Set(P::kGlitchType, 0);
+        r.store_.Set(P::kUiHomeView, hv);
+    }
+
+    // the glitch knobs' touch views (K2-K5)
+    r.store_.Set(P::kUiHomeView, 0);
+    r.meters_.clock.beat = 1;
+    {
+        struct Touch
+        {
+            int         slot;
+            float       pos;
+            const char *name, *caption;
+        };
+        const Touch touches[] = {
+            {6, 0.35f, "touch-chance", "Touch view: K2 CHANCE at 35%, rolled once each LENGTH (G5)"},
+            {7, 0.66f, "touch-type", "Touch view: K3 scans the ten types; the bar cut into ten"},
+            {8, 0.6f, "touch-variation", "Touch view: K4 VARIATION, what it does to the type (G6)"},
+            {9, 0.71f, "touch-decay-pitch", "Touch view: K5 past half way: DECAY full, PITCH dropping (G7)"},
+            {9, 0.25f, "touch-decay", "Touch view: K5 in its first half: DECAY from its BASE to 100%"},
+        };
+        for(const Touch& t : touches)
+        {
+            r.Knobs();
+            r.meters_.knob[t.slot] = t.pos;
+            r.Knobs();
+            r.Shot(t.name, t.caption);
+            r.Do(Ev::kClickRight); // an encoder ends it
+            r.meters_.knob[t.slot] = 0.0f;
+            r.Knobs();
+            r.Do(Ev::kClickRight);
+        }
+    }
+    r.store_.Set(P::kUiHomeView, 0);
 
     r.Page(core::Page::kSystem);
     r.Item(ui::Action::kParam, P::kBrightness);

@@ -106,6 +106,7 @@ class Scheduler
                 held_ = true;
             early_     = false;
             waiting_   = true;
+            wait_from_ = b;
             wait_at_   = gate.press;
             wait_beat_ = q > 0.0 ? Ceil(b / q) * q : b;
             wait_len_  = s.trigger == Trigger::kOneShot ? s.length_beats * spb : -1.0;
@@ -203,8 +204,9 @@ class Scheduler
     uint32_t Rolls() const { return rolls_; }
     uint32_t Hits() const { return hits_; }
     int64_t  Now() const { return now_; }
-    // The beat a waiting trigger starts on.
+    // The beat a waiting trigger starts on, and the beat it was pressed on.
     double WaitBeat() const { return wait_beat_; }
+    double WaitFrom() const { return wait_from_; }
 
     static double QuantiseBeats(const ScheduleSettings& s, const GridIn& g)
     {
@@ -255,7 +257,7 @@ class Scheduler
     }
 
     int64_t  now_ = 0, start_ = 0, end_ = kOpen, line_ = INT64_MIN;
-    double   rep_ = 0.0, wait_beat_ = 0.0, wait_len_ = -1.0;
+    double   rep_ = 0.0, wait_beat_ = 0.0, wait_from_ = 0.0, wait_len_ = -1.0;
     int      wait_at_ = 0;
     bool     held_ = false, waiting_ = false, playing_ = false, early_ = false;
     uint32_t rng_ = 1u, starts_ = 0, rolls_ = 0, hits_ = 0;

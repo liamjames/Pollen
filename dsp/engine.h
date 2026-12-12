@@ -82,6 +82,7 @@ struct EngineMeters
     // The glitch, at the end of the call
     bool     glitch_playing = false; // a glitch is on (and the block on): Clock R
     bool     glitch_waiting = false; // a FREEZE press waits for QUANTISE's line
+    float    glitch_wait    = 0.0f;  // how far it is from the press to the line, 0..1
     uint8_t  glitch_type    = 0;     // dsp::glitch::Type, the one playing
     uint32_t glitch_repeat  = 0;     // 0: the slice passing, then each repeat
     float    glitch_env     = 0.0f;  // the repeat envelope, 0..1: CV 5
@@ -309,6 +310,13 @@ class Engine
         const bool on    = glitch_buf_ != nullptr && !glt_x_.target;
         m.glitch_playing = on && glitch_.Playing();
         m.glitch_waiting = on && glitch_.Schedule().Waiting();
+        if(m.glitch_waiting)
+        {
+            const dsp::glitch::Scheduler& sc = glitch_.Schedule();
+            const double span = sc.WaitBeat() - sc.WaitFrom();
+            const double f    = span > 1e-9 ? (grid_.beat - sc.WaitFrom()) / span : 1.0;
+            m.glitch_wait     = static_cast<float>(f < 0.0 ? 0.0 : f > 1.0 ? 1.0 : f);
+        }
         m.glitch_type    = static_cast<uint8_t>(glitch_.PlayingType());
         m.glitch_repeat  = glitch_.Repeat();
         m.glitch_env     = on ? glitch_.Envelope() : 0.0f;

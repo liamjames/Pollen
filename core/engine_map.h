@@ -44,13 +44,27 @@ struct KnobSlot
     ParamId     id;
     float       offset;
 };
+// K2-K5 (M6) come last, so the M3 slots keep their places; kKnobPanel gives the panel's
+// order (the KNOBS page).
 inline constexpr KnobSlot kKnobSlots[] = {
-    {"K1", "IN TRIM", ParamId::kInTrim, 0.0f},     {"K6", "COMP", ParamId::kCompDrive, 0.0f},
-    {"K7", "SAT DRIVE", ParamId::kSatDrive, 0.0f}, {"K8", "LIMIT", ParamId::kLimDrive, 0.0f},
-    {"ML", "TILT", ParamId::kTilt, -0.5f},         {"MR", "OUTPUT", ParamId::kOutput, -1.0f},
+    {"K1", "IN TRIM", ParamId::kInTrim, 0.0f},         {"K6", "COMP", ParamId::kCompDrive, 0.0f},
+    {"K7", "SAT DRIVE", ParamId::kSatDrive, 0.0f},     {"K8", "LIMIT", ParamId::kLimDrive, 0.0f},
+    {"ML", "TILT", ParamId::kTilt, -0.5f},             {"MR", "OUTPUT", ParamId::kOutput, -1.0f},
+    {"K2", "CHANCE", ParamId::kGlitchChance, 0.0f},    {"K3", "TYPE", ParamId::kGlitchType, 0.0f},
+    {"K4", "VARIATION", ParamId::kGlitchVariation, 0.0f}, {"K5", "DECAY", ParamId::kGlitchDecay, 0.0f},
 };
 constexpr int kNumKnobSlots = static_cast<int>(sizeof(kKnobSlots) / sizeof(kKnobSlots[0]));
 static_assert(kNumKnobSlots == Meters::kKnobs, "one Meters::knob per slot");
+inline constexpr int kKnobPanel[kNumKnobSlots] = {0, 6, 7, 8, 9, 1, 2, 3, 4, 5}; // K1-K8, mini L, mini R
+
+// What a knob gives: BASE plus the knob, in raw steps. K3 wraps through the ten types
+// (core::ToGlitch); the rest clamp.
+inline int32_t SlotRaw(const KnobSlot& s, int32_t base, float pos)
+{
+    if(s.id == ParamId::kGlitchType)
+        return (base + static_cast<int32_t>(std::lround(9.0f * dsp::Clamp(pos, 0.0f, 1.0f)))) % dsp::glitch::kNumTypes;
+    return KnobRaw(s.id, base, pos + s.offset);
+}
 
 // Knob positions (0..1, as Meters::knob holds them) from the knob readings.
 inline void KnobPositions(const KnobInputs& k, float (&pos)[Meters::kKnobs])
@@ -61,6 +75,10 @@ inline void KnobPositions(const KnobInputs& k, float (&pos)[Meters::kKnobs])
     pos[3] = k.limit;
     pos[4] = k.tilt + 0.5f;
     pos[5] = k.output + 1.0f;
+    pos[6] = k.chance;
+    pos[7] = k.type;
+    pos[8] = k.variation;
+    pos[9] = k.decay;
 }
 
 // GRID and LENGTH in beats; BAR is BAR LEN's beats.

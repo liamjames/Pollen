@@ -72,7 +72,7 @@ y:26 n/N or ▪··· NEXT PARAMETER (4x6, to x 77)           ┊  (x 80-127, y 
 | Top row (6x8, y 0) | Tempo `128.0` + where it comes from (4x6): `BPM` a clock (locked or locking), `INT` the internal tempo (INT BPM or taps), `HLD` the clock stopped and the grid holding its tempo (HOME BIG: the same label under `.0`); the grid `1/16` (M6), the loaded preset (4x6, `PUNCH*`: `*` once edited since it was loaded or saved); beat pips at the right |
 | Left, rows y 8 / 14 / 20 / 26 (4x6) | Gain reduction for **LO, MD, HI** bands and the **LM** limiter: label, bar (x 10-58, 0-12 dB at 4 px/dB), dB value |
 | Middle (x 79-90) | Levels, -36..0 dBFS over 22 px, with a 0 dBFS tick: **IN** L and R (x 79-83, after IN TRIM, so K1's effect shows), then **OUT** L and R (x 86-90), 2 px each. An input clip (at the converter, before TRIM) fills the IN pair for 1 s, an output clip the OUT pair |
-| Right box (x 92-127) | **Glitch in progress**: filled, type and repeat count (`ROLL` / `x3`). **Idle**: outlined, `--`. **Bypass**: filled, `BYP` (below) |
+| Right box (x 92-127) | **Glitch in progress**: filled, type and repeat count (`ROLL` / `x3`). **Waiting** for QUANTISE: outlined, the type, `WAIT` and a bar filling to the start. **Idle**: outlined, `--`. **Bypass**: filled, `BYP` (below) |
 
 ![HOME, bypass](ux/home-bypass.png)
 
@@ -194,6 +194,10 @@ Turning a knob (by hand, not CV) shows its parameter over the whole screen for *
 
 The hardware can't tell the knob from the CV behind it (HARDWARE.md: the knob attenuates its jack, and there's no jack detect), so M3 shows the reading as `KNOB`, with no `+CV`, `NOW` or notch. Those wait for a way to tell a patched jack.
 
+**As built in M6** (K2 CHANCE with the LENGTH it rolls on, K3 TYPE as `n OF 10` from its BASE, K4 VARIATION with what it does for the playing type, K5 DECAY up to half way and PITCH past it):
+
+![](ux/touch-chance.png) ![](ux/touch-type.png) ![](ux/touch-variation.png) ![](ux/touch-decay-pitch.png)
+
 KNOB POP (KNOBS page) chooses what a turned knob does:
 
 - **TOUCH** (default): the touch view, then back to where you were. Turning or pressing an encoder ends it at once, so the encoders always work on the page you can see.
@@ -245,14 +249,14 @@ Turning the left encoder shows the ring in the header, so you can see where you 
 |---|---|---|---|
 | HOME | — | (meters) | — (right encoder: view) |
 | SCOPE | — | (plot) | VIEW, SLOT, FROM (AVG / FLAT / WARM / BRIGHT / CLEAR), CAPTURE (3 turns), SOURCE (OUT/IN), AVG TIME, TILT, RANGE, CHANNEL, NORMALISE, FALL |
-| GLITCH | GLT | Repeat shape | TYPE base, RANDOM, TRIGGER (MOMENT/ONE SHOT), MIX MODE, QUANTISE, SMOOTH, DECAY base, FILTER, FILTER AMT, CRUSH |
+| GLITCH | GLT | The playing type's shape (REPEAT's heights falling with DECAY), `xN` while one plays; on GRID a bar cut at the grid, on LENGTH `4 X GRID`, on QUANTISE what a press waits for | TYPE base, GRID, LENGTH, TRIGGER (MOMENT/1 SHOT), QUANTISE, MIX MODE, SMOOTH, DECAY base, FILTER, FILTER AMT, CRUSH, RANDOM, CHANCE base, VARIATION base (M6) |
 | CLOCK | CLK | Tempo; `JIT 0.3MS` when locked, else LOCKING / HOLD, or `INT TEMPO` + `TAP ON SYNC` with nothing patched; the last 12 edges scrolling 4 px a pulse (a stray a short tick). On DOWNBEAT: the bar's beats as the lock counts them, the one playing filled, `1` under the downbeat | PPQN (1, 2, 4, 8, 24), BAR LEN (1-16), CLK OUT (OFF, BAR, 1/2 ... 1/32, PULSE), OUT DELAY (AUTO = the audio's latency, the default, the footer showing `= 4.2MS`; or 0-50 ms), INT BPM (40-300; taps set it), DOWNBEAT (each detent moves beat 1 by a beat; not saved, 0 at each new lock) |
 | EQ | EQ | (whole-screen plot: spectrum, target, response, handles, band splits) | HPF, HPF SLOPE, LOW GAIN, LOW FREQ, BELL GAIN, BELL FREQ, BELL Q, HIGH GAIN, HIGH FREQ |
 | COMP | CMP | GR and character per band, edited band underlined | BAND (LO/MD/HI/ALL), then for that band: CHARACTER (VCA/FET/OPTO), THRESHOLD, RATIO, KNEE, ATTACK, RELEASE, MAKEUP, SOLO, MUTE; then XOVER LO, XOVER HI, STEREO, SC HPF |
 | SAT | SAT | Transfer curve: the TYPE's curve at the DRIVE playing now (BASE plus K7), input across, output up | TYPE, DRIVE base, MIX, OUTPUT |
 | LIMIT | LIM | GR history (5 s, newest at the right, 0-12 dB as COMP's bars; short peaks held so none fall between frames) | CEILING, LIMIT base, LOOKAHEAD, RELEASE, TRUE PEAK |
 | CV | CV | Six output bars | OUT 1-6: SOURCE, POLARITY, OFFSET (18), then CLOCK L, CLOCK R |
-| KNOBS | KNB | Knob positions: a bar per knob (TILT's from the centre), the edited knob's number inverted | CV BASE for each knob, in panel order and named by the knob (`K7 SAT DRIVE`): the same values as on the blocks' pages. M3 has K1, K6, K7, K8, mini L and mini R (OUTPUT, -60..0 dB, saved with the rig, not in a preset); then KNOB POP |
+| KNOBS | KNB | Knob positions: a bar per knob (TILT's from the centre), the edited knob's number inverted | CV BASE for each knob, in panel order and named by the knob (`K7 SAT DRIVE`): the same values as on the blocks' pages. Since M6 all ten: K1, K2 CHANCE, K3 TYPE, K4 VARIATION, K5 DECAY, K6, K7, K8, mini L and mini R (OUTPUT, -60..0 dB, saved with the rig, not in a preset); then KNOB POP |
 | MIDI | MID | Last message received | CHANNEL, LEARN, CLEAR LEARN (3 turns), PROG CHANGE, CLOCK SOURCE (M7; see below) |
 | PRESETS | PRE | Slot list | SLOT (F1-F8, U1-U16), LOAD (3 turns), SAVE (3 turns) |
 | SYSTEM | SYS | CPU now / peak | BYPASS, IN TRIM base (K1 adds to it), GATE (input gate threshold, OFF / -89.9 to -40 dBFS, default -70), BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), DEBUG PAGE, INIT ALL (3 turns), version |
@@ -269,7 +273,13 @@ As built in M3 (TAPE, TRANSFORMER and TUBE at 12 dB; LIMIT's history):
 ![GLITCH](ux/glitch.png)
 ![CLOCK](ux/clock.png)
 ![CV](ux/cvout.png)
-![KNOBS, M3](ux/knobs.png)
+![KNOBS, ten knobs](ux/knobs.png)
+
+As built in M6 (TYPE's panel for each type, then GRID, LENGTH, QUANTISE, off, and one playing):
+
+![](ux/glt-repeat.png) ![](ux/glt-roll.png) ![](ux/glt-reverse.png) ![](ux/glt-stop.png) ![](ux/glt-start.png)
+![](ux/glt-pitch.png) ![](ux/glt-skip.png) ![](ux/glt-grain.png) ![](ux/glt-chop.png) ![](ux/glt-crush.png)
+![](ux/glt-repeat-decay.png) ![](ux/glt-grid.png) ![](ux/glt-length.png) ![](ux/glt-quantise.png) ![](ux/glt-off.png) ![](ux/glt-playing.png)
 
 ### Blocks on and off
 
