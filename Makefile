@@ -9,6 +9,7 @@
 #   make manual                  the user manual and quick reference as HTML -> build/manual (pip install markdown)
 #   make manual-check            the manual against the code: ranges, defaults, screens, every parameter
 #   make manual-update           copy the manual's screens into docs/manual/img, regenerate its appendix
+#   make match                   build/host/match: the rolling targets on real tracks (measure, drill, comp)
 #   make renders                 the listening corpus (tools/make_corpus.py) through every preset -> build/renders
 #   make glitch-renders          the corpus's drums and mix through every glitch type (M6) -> build/renders/glitch
 #   make cpu-host                time each block on this computer (a sanity check, not the module)
@@ -33,7 +34,7 @@ TEST_SRC  := $(filter-out host/tests/strict_check.cpp,$(TEST_SRC))
 HEADERS   := $(wildcard dsp/*.h dsp/*/*.h core/*.h ui/*.h host/tests/*.h host/*.h)
 
 
-.PHONY: host-test strict arm-check arm-test render renders glitch-renders screens manual manual-check manual-update manual-pdf cpu-host cpu-emu firmware libdaisy flash clean
+.PHONY: host-test strict arm-check arm-test render match renders glitch-renders screens manual manual-check manual-update manual-pdf cpu-host cpu-emu firmware libdaisy flash clean
 
 host-test: $(BUILD)/tests strict
 	$(BUILD)/tests
@@ -65,6 +66,12 @@ render: $(BUILD)/render
 $(BUILD)/render: host/render.cpp $(HEADERS)
 	@mkdir -p $(BUILD)
 	$(CXX) $(TOOL_FLAGS) -o $@ host/render.cpp -lm
+
+match: $(BUILD)/match
+
+$(BUILD)/match: host/match.cpp $(HEADERS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(TOOL_FLAGS) -o $@ host/match.cpp -lm
 
 CORPUS  := build/corpus
 PRESETS := bypass vca fet opto clean glue punch warm bright loud split live

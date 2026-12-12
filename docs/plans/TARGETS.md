@@ -33,7 +33,7 @@ Nine rolling targets. How each is found is in MATCH.md (Which knobs a reference 
 | **K3** | **LOW** (low shelf, centred on BASE) | Low band against the mid | **HPF** (a sub-cut sweep, OFF to 300 Hz) | none |
 | **K4** | **MID** (bell gain at MID FREQ, centred on BASE) | Mid band against its neighbours | **MID FREQ** (a sweep of the bell, 100 Hz-8 kHz) | none |
 | **K5** | **HIGH** (high shelf, centred on BASE) | High band against the mid | **TILT** | The broad slope |
-| **K6** | **COMP** (drive into all bands) | Loudness range | **BALANCE**: drive tilted between the low and high bands (mid as the pivot) | Low band's loudness range against the high band's |
+| **K6** | **COMP** (drive into all bands) | The preset's gain reduction (P11; was the loudness range, which COMP turned out not to move: `docs/notes/M7.md`) | **BALANCE**: drive tilted between the low and high bands (mid as the pivot) | The low band's gain reduction against the high band's, as the preset has it (P11) |
 | **K7** | SAT DRIVE | none (colour) | **SAT MIX** | none |
 | **K8** | **WIDTH** (side against mid, 0-200%; new, see below) | The side-to-mid energy of the target | **GLITCH FILTER** (centred: off; left low-pass, right high-pass, on the repeats) | (glitch) |
 | **Mini L** | **IN**: the input level, fully left silent, fully right +12 dB | The level the presets expect (-18 dBFS RMS to start, fixed in M9) | (no shift: the minis have no CV and stay set-and-forget) | |
@@ -203,3 +203,4 @@ All of it is **M7, part 1** in place of MATCH alone (after PRs 9 and 10 and M4's
 | P8 | The glitch, held: the GLITCH page goes; each type reworked for one continuous VARIATION as in the table; RANDOM a TYPE position; GLITCH FILTER on SHIFT + K8; QUANTISE and GRID's BASE to CLOCK; CHANCE, ONE SHOT, LENGTH, MIX MODE, SMOOTH and CRUSH retired? | Yes (the user's direction, 2026-12-12) |
 | P9 | Mini L's taper: silent under 2%, then -48 to +12 dB, unity at 80%? | Yes |
 | P10 | Mini R LIMIT (no CV), K8 WIDTH (new DSP, with CV), SHIFT + K8 the GLITCH FILTER, OUTPUT to SYSTEM behind DETAIL? | Yes |
+| P11 | COMP's target: the preset holds an average gain reduction per band (taken with the sound, F1-F8 tuned in M9), and the tick shows the drive (and BALANCE) that meets it. A reference's loudness range can't be turned into a COMP drive (step 1 on the user's 17 tracks) | Asked 2026-12-12; recommended |

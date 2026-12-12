@@ -212,3 +212,17 @@ void StrictCheckGlitch(float* l, float* r, int n, float* ring)
     g.Process(l, r, n, pollen::dsp::glitch::GridIn{}, pollen::dsp::glitch::GateIn{});
     (void)g.Playing();
 }
+
+#include "core/match.h"
+
+float StrictCheckMatch(const float* diff, const bool* valid, float peak, float power, bool moving, uint32_t now)
+{
+    namespace m = pollen::core::match;
+    static m::LimiterWindows w;
+    static m::TargetHold     h;
+    w.Push(peak, power);
+    const m::ToneGains  g = m::FitTone(diff, valid, m::ToneBands{}, m::ToneGains{});
+    const m::DriveTarget d = m::SolveLimitDrive(w, 9.0f, 12.0f, 4.0f, -1.0f, 80.0f);
+    h.Tick(now, moving, true, d.drive);
+    return static_cast<float>(g.tilt) + h.Value() + m::WidthTarget(0.2f, 0.3f) + m::InputGainTarget(-20.0f);
+}
