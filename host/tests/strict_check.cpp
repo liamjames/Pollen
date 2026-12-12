@@ -102,7 +102,7 @@ pollen::EngineParams StrictCheckCore(uint32_t now_ms)
     static Autosave             autosave;
     const BootResult boot = PowerUp(storage, now_ms == 0, set);
     store.Apply(set);
-    if(boot.notice != nullptr && BootText(boot.from)[0] == '\0')
+    if(boot.notice != nullptr && boot.notice[0] == '\0')
         return pollen::EngineParams{};
     if(Command* c = queue.Begin())
     {
@@ -171,7 +171,7 @@ const uint8_t* StrictCheckUi(uint32_t now, bool l, bool r, int ls, int rs, const
     core::Meters m;
     meters.Read(m);
     u.Draw(canvas, m, now);
-    u.DrawBoot(canvas, "LAST STATE");
+    u.DrawBoot(canvas, now);
     return canvas.Data();
 }
 

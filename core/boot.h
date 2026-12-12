@@ -1,12 +1,14 @@
 // Pollen core: the state power-up starts from (UX.md, The saved state, and power-up;
 // ARCHITECTURE.md, Storage). Platform-free; app/main.cpp calls it before the audio starts.
 //
-//   safe boot (left encoder held)   defaults; the ring isn't read, nothing is erased
+//   safe boot (left encoder held)   defaults; the ring isn't read, nothing is erased;
+//                                   the SAFE BOOT notice
 //   ring has a valid record         that record, then SYSTEM -> BOOT:
 //                                     LAST     as saved
 //                                     INIT     the sound to defaults, the rest as saved
 //                                     F1-F8    that factory preset's sound, the rest as saved
-//                                     U1-U16   that user preset's sound (an empty slot: as saved)
+//                                     U1-U16   that user preset's sound (an empty slot: as
+//                                              saved, and the BOOT SLOT EMPTY notice)
 //   ring blank (a new module)       defaults, quietly
 //   ring damaged, nothing valid     defaults, and the SETTINGS RESET notice
 #pragma once
@@ -27,17 +29,10 @@ enum class BootFrom : uint8_t
     kSafe,
 };
 
-// The boot screen's line for each (at most 14 characters: 4x6 font from x 70).
-inline const char* BootText(BootFrom f)
-{
-    static const char* const kText[] = {"LAST STATE", "INIT", "BOOT PRESET", "PRESET EMPTY", "DEFAULTS", "SAFE BOOT"};
-    return kText[static_cast<int>(f)];
-}
-
 struct BootResult
 {
     BootFrom    from   = BootFrom::kDefaults;
-    const char* notice = nullptr; // shown over the first page, or none
+    const char* notice = nullptr; // shown over the first page after the splash, or none
 };
 
 template <typename Flash>
@@ -47,7 +42,8 @@ BootResult PowerUp(Storage<Flash>& storage, bool safe, ParamSet& out)
     if(safe)
     {
         out.Defaults();
-        r.from = BootFrom::kSafe;
+        r.from   = BootFrom::kSafe;
+        r.notice = "SAFE BOOT";
         return r;
     }
     const BootState st = storage.Boot(out);
@@ -86,7 +82,10 @@ BootResult PowerUp(Storage<Flash>& storage, bool safe, ParamSet& out)
             r.from = BootFrom::kPreset;
         }
         else
-            r.from = BootFrom::kPresetEmpty;
+        {
+            r.from   = BootFrom::kPresetEmpty;
+            r.notice = "BOOT SLOT EMPTY";
+        }
     }
     else
         r.from = BootFrom::kLast;
