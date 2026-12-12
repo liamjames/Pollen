@@ -4,7 +4,7 @@
     python3 tools/compare_screens.py build/screens docs/ux name [name...]
 
 Both are drawn at 5x with the same palette. The beat pips and glitch marker (x >= 105,
-y <= 4) are left out: the real screens have no clock yet. Prints the differing pixels.
+y <= 4) are left out: the mock-ups show assorted beats and clock states. Prints the differing pixels.
 """
 import sys
 

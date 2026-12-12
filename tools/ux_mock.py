@@ -173,7 +173,7 @@ def item_corner(s, index, count, y0=10):
     s.text(W - w, y0, t, F4)
 
 
-RING_NOW = ["HOM", "SCP", "EQ", "CMP", "SAT", "LIM", "KNB", "PRE", "SYS"]  # the ring's pages today (M4)
+RING_NOW = ["HOM", "SCP", "CLK", "EQ", "CMP", "SAT", "LIM", "KNB", "PRE", "SYS"]  # the ring's pages today (M5)
 
 
 def tab_strip(s, tags, index, on=True, rule=True):
@@ -350,9 +350,10 @@ def home_scope():
     """HOME, SCOPE MINI as built in M4: HOME's top row, the band differences, the live trace at half height."""
     s = Screen()
     live, avg, ref, octs = sc_data()
-    s.text(0, 0, "---.-", F6)
+    s.text(0, 0, "128.0", F6)
     s.text(31, 1, "BPM", F4)
     s.text(76, 1, "PUNCH*", F4, right=104)
+    beat_pips(s, 2)
     s.text(0, 9, sc_band_diffs(live, ref), F4)
     for c in range(W):
         for y in range(sc_row(sc_tilted(live[c], octs[c]), 16, SC_Y1) + 1, SC_Y1 + 1):
@@ -671,7 +672,7 @@ def clock():
     s = Screen()
     header(s, "CLK", "PPQN", beat=0)
     focus_value(s, "24", "")
-    footer(s, 2, 5, "QUANTISE ON")
+    footer(s, 0, 5, "BAR LEN 4")
     panel(s)
     s.text(81, 12, "128.0", F6)
     s.text(81, 21, "JIT 0.3MS", F4)

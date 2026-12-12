@@ -201,11 +201,24 @@ int main(int argc, char** argv)
 
     r.store_.Set(P::kUiPreset, 3); // F3 PUNCH, edited
     r.store_.Set(P::kUiEdited, 1);
+    // A clock on SYNC, as the mock-ups have it: 128 BPM, locked, beat 3 of the bar, the
+    // last 12 pulses one each 4 px on CLOCK's panel.
+    {
+        core::ClockView& k = r.meters_.clock;
+        k.state            = static_cast<uint8_t>(core::ClockState::kLocked);
+        k.bpm              = 128.0f;
+        k.beat             = 2;
+        k.jitter_ms        = 0.3f;
+        k.edges            = core::ClockView::kEdges;
+        k.edge_ok          = 0xFFF;
+        for(int i = 0; i < k.edges; ++i)
+            k.edge_age[i] = static_cast<float>(i);
+    }
     r.BootShot("splash-grow", 700, "Power-up splash, 0.7 s: the flower and the grass grow");
     r.BootShot("splash-gust", 1400, "Splash, 1.4 s: a gust, the pollen leaves the flower");
     r.BootShot("splash-word", 1870, "Splash, 1.87 s: the grains settle into POLLEN");
     r.BootShot("boot", ui::splash::kDurationMs, "Splash, 3.6 s: the last frame, then the page you left");
-    r.Shot("home", "HOME, METERS (tempo and glitch arrive in M5/M6)");
+    r.Shot("home", "HOME, METERS (the glitch arrives in M6)");
     r.Do(Ev::kTurnRight, 1);
     r.Shot("home-big", "HOME, BIG view");
     r.Do(Ev::kTurnRight, 1);
@@ -320,6 +333,19 @@ int main(int argc, char** argv)
     r.Shot("preset-save", "PRESETS: SAVE to U3, two turns of three");
     r.Do(Ev::kTurnRight, -2);
 
+    r.Page(core::Page::kClock);
+    r.store_.Set(P::kClockPpqn, 4); // 24
+    r.meters_.clock.beat = 0;
+    r.Shot("clock", "CLOCK: PPQN; the tempo, the jitter and the last pulses");
+    r.meters_.clock.state = static_cast<uint8_t>(core::ClockState::kHold);
+    r.meters_.clock.edges = 0;
+    r.Item(ui::Action::kParam, P::kClockOut);
+    r.Shot("clock-hold", "CLOCK in HOLD (no pulse for 2 s): the last tempo, the pips stopped; CLK OUT");
+    r.meters_.clock.state = static_cast<uint8_t>(core::ClockState::kLocked);
+    r.meters_.clock.edges = core::ClockView::kEdges;
+    r.meters_.clock.beat  = 2;
+    r.store_.Set(P::kClockPpqn, 2);
+
     r.Page(core::Page::kSystem);
     r.Item(ui::Action::kParam, P::kBrightness);
     r.Shot("system", "SYSTEM: brightness; CPU now and peak in the panel");
@@ -344,7 +370,7 @@ int main(int argc, char** argv)
 
     // the page tab strip, for 1.5 s after the left encoder turns
     r.Turning(core::Page::kComp);
-    r.Shot("tabs-comp", "Turning the left encoder: the ring in the header, a dot per page on row 9 (COMP, 4 of 9)");
+    r.Shot("tabs-comp", "Turning the left encoder: the ring in the header, a dot per page on row 9 (COMP, 5 of 10)");
     r.Do(Ev::kTurnLeft, 1);
     r.Do(Ev::kClickLeft);
     r.Shot("tabs-sat-off", "One turn on, SAT switched off: its tag outlined in the strip too");

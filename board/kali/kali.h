@@ -7,6 +7,8 @@
 //     platform-free canvas (ui/canvas.h, the same SSD1306 page order) and Blit()s it.
 //   - SetContrast() for SYSTEM -> BRIGHTNESS.
 //   - Cycles: the DWT cycle counter, for the CPU meter.
+//   - GateStamps: each gate jack's rising edges stamped with the cycle counter by an EXTI
+//     interrupt (Pollen ROADMAP D1), for a sample-accurate clock.
 // Copy changes back to kali-blank by hand.
 //
 // Every panel control, jack and the screen has one name here. See docs/HARDWARE.md for the full I/O spec
@@ -287,6 +289,74 @@ struct Cycles
         DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     }
     static uint32_t Now() { return DWT->CYCCNT; }
+};
+
+// Gate edge timestamps. The gate jacks (SYNC on PG13, FREEZE on PG14) are read once a block
+// by ProcessAllControls(), which places an edge only to within the block (1 ms). Here an
+// EXTI interrupt stamps each rise with the DWT cycle counter as it happens. The Patch SM's
+// input stage inverts, so a gate rising is the pin falling. The interrupt is given
+// priority 0 and the SAI DMA streams (the audio callback) are lowered to 1, so a stamp is
+// never held up by the callback; the other priority-0 interrupts (ADC, I2C, DAC DMA) can
+// now pre-empt the callback too, for the few microseconds each takes.
+//
+// Call Init() once the audio has started (Cycles::Init() first). The interrupt handler
+// (EXTI15_10_IRQHandler, which libDaisy leaves to the default) calls OnInterrupt().
+struct GateStamps
+{
+    static constexpr int kRing = 4; // a few edges per gate between two reads: bounces
+
+    void Init()
+    {
+        __HAL_RCC_SYSCFG_CLK_ENABLE();
+        GPIO_InitTypeDef gi = {};
+        gi.Pin              = GPIO_PIN_13 | GPIO_PIN_14;
+        gi.Mode             = GPIO_MODE_IT_FALLING; // the gate rising
+        gi.Pull             = GPIO_NOPULL;          // as libDaisy's GateIn has it
+        gi.Speed            = GPIO_SPEED_FREQ_LOW;
+        HAL_GPIO_Init(GPIOG, &gi);
+        HAL_NVIC_SetPriority(DMA1_Stream0_IRQn, 1, 0); // SAI1 A and B: the audio callback
+        HAL_NVIC_SetPriority(DMA1_Stream1_IRQn, 1, 0);
+        HAL_NVIC_SetPriority(EXTI15_10_IRQn, 0, 0);
+        HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
+    }
+
+    void OnInterrupt()
+    {
+        const uint32_t now = DWT->CYCCNT;
+        for(int g = 0; g < 2; ++g)
+        {
+            const uint32_t line = g == 0 ? GPIO_PIN_13 : GPIO_PIN_14;
+            if(__HAL_GPIO_EXTI_GET_IT(line) == 0u)
+                continue;
+            __HAL_GPIO_EXTI_CLEAR_IT(line);
+            const uint32_t n = count_[g];
+            stamp_[g][n % kRing] = now;
+            count_[g]            = n + 1;
+        }
+    }
+
+    // The first stamp of gate g (0 SYNC, 1 FREEZE) in the cycle window (after, upto]; false
+    // if there is none (the edge came too close to the read, or the stamps were missed).
+    bool First(int g, uint32_t after, uint32_t upto, uint32_t& out) const
+    {
+        const uint32_t n     = count_[g];
+        const uint32_t span  = upto - after;
+        bool           found = false;
+        for(int i = 1; i <= kRing && static_cast<uint32_t>(i) <= n; ++i)
+        {
+            const uint32_t s = stamp_[g][(n - static_cast<uint32_t>(i)) % kRing];
+            if(s - after - 1u < span) // after < s <= upto, across the counter's wrap
+            {
+                out   = s; // older ones overwrite: the first in the window wins
+                found = true;
+            }
+        }
+        return found;
+    }
+
+  private:
+    volatile uint32_t stamp_[2][kRing] = {};
+    volatile uint32_t count_[2]        = {};
 };
 
 // ------------------------------------------------------------------------------------------------ the board

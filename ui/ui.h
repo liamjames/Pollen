@@ -294,13 +294,14 @@ class Ui
     // Screen pacing (fix list F3): every frame's I2C traffic reaches the audio input, so the
     // screen is only sent as often as it needs to be. A page with a live spectrum (SCOPE,
     // the EQ plot, HOME's SCOPE view) keeps the scope's rate, as do the touch view and the
-    // second after an encoder moves; anything else idles at 10 frames a second. Meters hold
+    // second after an encoder moves, and CLOCK (its pulses scroll); anything else idles at
+    // 10 frames a second (the beat pips move at most a few times a second). Meters hold
     // their peaks (20 dB/s fall), so a peak between frames still shows.
     static constexpr uint32_t kFastFrameMs = 33, kIdleFrameMs = 100, kBusyMs = 1000;
     uint32_t FrameMs(uint32_t now) const
     {
         const Page p    = CurrentPage();
-        const bool live = p == Page::kScope || p == Page::kEq
+        const bool live = p == Page::kScope || p == Page::kEq || p == Page::kClock
                           || (p == Page::kHome && store_.Get(ParamId::kUiHomeView) == 2);
         const bool busy = static_cast<int32_t>(now - last_input_) < static_cast<int32_t>(kBusyMs);
         return live || busy || Touching(now) || Navigating(now) ? kFastFrameMs : kIdleFrameMs;
@@ -310,6 +311,9 @@ class Ui
     void Track(const core::Meters& m, uint32_t now)
     {
         TrackLimiter(m, now);
+        clock_ = m.clock;
+        if(clock_.state != static_cast<uint8_t>(core::ClockState::kHold))
+            pip_beat_ = clock_.beat; // HOLD: the pips stop
         if(m.in_clips != last_in_clips_)
         {
             last_in_clips_ = m.in_clips;
@@ -490,7 +494,7 @@ class Ui
         char          v[kValueChars] = "";
         if(id != ParamId::kCount)
             FormatValue(id, store_.Get(id), v);
-        Header(c, "EQ", id != ParamId::kCount ? core::Def(id).name : "", on, Beat::kNone, 0);
+        Header(c, "EQ", id != ParamId::kCount ? core::Def(id).name : "", on, PipState(), PipBeat());
         if(*v)
             c.InvText(104 - Canvas::Width(v, kFont6x8) - 2, 0, v, kFont6x8);
 
@@ -628,7 +632,7 @@ class Ui
         float                 pos = m.knob[touch_knob_];
         pos                       = pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos;
         const int32_t raw         = core::KnobRaw(s.id, store_.Get(s.id), pos + s.offset);
-        Header(c, s.tag, s.label, true, Beat::kNone, 0);
+        Header(c, s.tag, s.label, true, PipState(), PipBeat());
         char v[kValueChars];
         FormatValue(s.id, raw, v);
         FocusValue(c, v, UnitText(s.id, raw, true));
@@ -850,7 +854,7 @@ class Ui
             case Action::kLoad: Join(name, sizeof(name), "LOAD", "", ""); break;
             case Action::kSave: Join(name, sizeof(name), "SAVE", "", ""); break;
         }
-        Header(c, PageTag(p), name, on, Beat::kNone, 0);
+        Header(c, PageTag(p), name, on, PipState(), PipBeat());
 
         switch(it.action)
         {
@@ -945,6 +949,55 @@ class Ui
             DrawKnobsPanel(c, m);
         else if(p == Page::kPresets)
             DrawPresetPanel(c);
+        else if(p == Page::kClock)
+            DrawClockPanel(c);
+    }
+
+    // The beat pips (UX.md, Screen anatomy): a dash with no clock, outlined while locking,
+    // the beat filled once locked; in HOLD they stop where they were.
+    Beat PipState() const
+    {
+        switch(static_cast<core::ClockState>(clock_.state))
+        {
+            case core::ClockState::kNoClock: return Beat::kNone;
+            case core::ClockState::kLocking: return Beat::kLocking;
+            default: break;
+        }
+        return Beat::kLocked;
+    }
+    int PipBeat() const { return pip_beat_ % 4; }
+
+    // The tempo, `128.0`.
+    void TempoText(char* out) const { fmt::Fixed(out, fmt::Round(clock_.bpm * 10.0f), 1, false); }
+
+    // CLOCK: the tempo, the jitter (or what the clock is doing), and the last edges
+    // scrolling left, 4 px a pulse: a stray is a short tick.
+    void DrawClockPanel(Canvas& c) const
+    {
+        char t[16];
+        TempoText(t);
+        c.Text(81, 12, t, kFont6x8);
+        switch(static_cast<core::ClockState>(clock_.state))
+        {
+            case core::ClockState::kNoClock: c.Text(81, 21, "NO CLOCK", kFont4x6); break;
+            case core::ClockState::kLocking: c.Text(81, 21, "LOCKING", kFont4x6); break;
+            case core::ClockState::kHold: c.Text(81, 21, "HOLD", kFont4x6); break;
+            case core::ClockState::kLocked:
+            {
+                char j[16], line[24];
+                fmt::Fixed(j, fmt::Round(clock_.jitter_ms * 10.0f), 1, false);
+                Join(line, sizeof(line), "JIT", j, "MS"); // JIT 0.3MS
+                c.Text(81, 21, line, kFont4x6);
+                break;
+            }
+        }
+        for(int i = 0; i < clock_.edges && i < core::ClockView::kEdges; ++i)
+        {
+            const int x = 125 - static_cast<int>(std::lround(clock_.edge_age[i] * 4.0f));
+            if(x < 80)
+                continue;
+            c.VLine(x, (clock_.edge_ok >> i) & 1u ? 28 : 30, 31);
+        }
     }
 
     // PRESETS: the slots either side of the selected one, `>` on the selection.
@@ -1137,14 +1190,22 @@ class Ui
         Join(out, cap, name, "", store_.Get(ParamId::kUiEdited) ? "*" : "");
     }
 
-    void DrawHome(Canvas& c, const core::Meters& m, uint32_t now) const
+    // HOME's top row: the tempo, the loaded preset, the beat pips.
+    void DrawTopRow(Canvas& c) const
     {
-        c.Text(0, 0, "---.-", kFont6x8); // tempo: the clock tracker arrives in M5
+        char t[16];
+        TempoText(t);
+        c.Text(0, 0, t, kFont6x8);
         c.Text(31, 1, "BPM", kFont4x6);
         char label[12];
         PresetLabel(label, sizeof(label));
         c.Text(76, 1, label, kFont4x6, true, layout::kNameRight);
-        BeatPips(c, Beat::kNone, 0);
+        BeatPips(c, PipState(), PipBeat());
+    }
+
+    void DrawHome(Canvas& c, const core::Meters& m, uint32_t now) const
+    {
+        DrawTopRow(c);
 
         static const char* const kRows[] = {"LO", "MD", "HI", "LM"};
         for(int i = 0; i < 4; ++i)
@@ -1379,12 +1440,7 @@ class Ui
     // trace at half height, filled 50% under the line.
     void DrawHomeScope(Canvas& c) const
     {
-        c.Text(0, 0, "---.-", kFont6x8); // tempo: the clock tracker arrives in M5
-        c.Text(31, 1, "BPM", kFont4x6);
-        char label[12];
-        PresetLabel(label, sizeof(label));
-        c.Text(76, 1, label, kFont4x6, true, layout::kNameRight);
-        BeatPips(c, Beat::kNone, 0);
+        DrawTopRow(c);
 
         char line[40], tag[16];
         BandDiffs(line, sizeof(line));
@@ -1408,10 +1464,17 @@ class Ui
 
     void DrawHomeBig(Canvas& c) const
     {
-        c.Text(0, 0, "---", kFont11x18);
-        c.Text(34, 2, ".-", kFont6x8);
+        // the whole BPM big, ending before x 34; the tenth small beside it
+        const int32_t tenths = fmt::Round(clock_.bpm * 10.0f);
+        char          whole[8], tenth[4];
+        fmt::Fixed(whole, tenths / 10, 0, false);
+        tenth[0] = '.';
+        tenth[1] = static_cast<char>('0' + tenths % 10);
+        tenth[2] = '\0';
+        c.Text(33 - Canvas::Width(whole, kFont11x18), 0, whole, kFont11x18);
+        c.Text(34, 2, tenth, kFont6x8);
         c.Text(34, 11, "BPM", kFont4x6);
-        BeatPips(c, Beat::kNone, 0);
+        BeatPips(c, PipState(), PipBeat());
         DrawStatusBox(c, 60, 8, true);
     }
 
@@ -1433,6 +1496,8 @@ class Ui
         }
     }
 
+    core::ClockView clock_;        // the clock, as the meters last brought it
+    uint8_t         pip_beat_ = 0; // the beat the pips show (held in HOLD)
     core::ParamStore& store_;
     UiHost&           host_;
     Item              items_[core::kNumPages][kMaxItems];

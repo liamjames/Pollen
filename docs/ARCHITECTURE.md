@@ -84,8 +84,8 @@ pollen/
 │  6 publish                meters (seqlock), scope samples (ring), events                   │
 │  7 outputs                6 CV outs (SPI on change), 2 clock outs                          │
 ├──────────────────────────────────────────────────────────────────────────────────────────┤
-│ GATE EDGE INTERRUPT (optional, decided in M5)  EXTI on PG13/PG14: timestamp edges with the │
-│  SAI sample counter so the clock is sample-accurate instead of 1 ms-accurate              │
+│ GATE EDGE INTERRUPT (D1, M5)  EXTI on PG13/PG14, priority 0 (the audio DMA is lowered to  │
+│  1): stamp each rise with the DWT cycle counter, so the clock is sample-accurate          │
 ├──────────────────────────────────────────────────────────────────────────────────────────┤
 │ MAIN LOOP  (everything else, never time-critical)                                         │
 │  input events -> UI -> parameter edits / commands                                         │
@@ -102,7 +102,7 @@ pollen/
 |---|---|---|
 | Audio callback | < 60% of the 1 ms block on average, < 75% worst case | CPU meter (avg and peak) on SYSTEM; DWT cycle counts per stage in profiling builds |
 | Main loop frame | ~33 ms (30 fps); a full OLED frame should be ~5 ms with the burst transport | Frame time on the DEBUG page |
-| Gate interrupt | < 1 µs: read a counter, store a timestamp | n/a |
+| Gate interrupt | < 1 µs: read a counter, store a timestamp (priority 0, above the audio's DMA) | n/a |
 
 ### Overload response
 
@@ -195,11 +195,11 @@ dry (bypass) ─> latency-matched delay ─────────────�
 
 | Function | How |
 |---|---|
-| **Input** | Edge timestamps. Block-accurate (1 ms) by default; sample-accurate if the EXTI timestamping is adopted in M5 |
-| **Tempo** | Interval between edges x PPQN → beat period. A median of the last 5 intervals rejects stray pulses (such as a SYNC press merged into the clock); a one-pole then smooths it |
-| **Phase** | A simple PLL nudges the beat phase towards each edge, so the grid stays aligned without jumping |
-| **States** | NO CLOCK → LOCKING (2 edges) → LOCKED → HOLD (no edge for 2 s: keep the tempo, freewheel). Shown on the UI |
-| **Output** | `samplesPerStep(grid)`, `stepPhase`, `isStepBoundary(sampleIndex)` for the scheduler; a re-timed clock for Clock L |
+| **Input** | Edge times in samples. The callback reads the gate once a block; a rise takes its EXTI stamp (D1: the DWT cycle count, `kali::GateStamps`), or the middle of the block without one |
+| **Lock** | The first edge is beat 1 of a bar. LOCKED once a few intervals (2 at PPQN 1, 5 at 24) agree with their median within 25%. Slower than the tempo range at the set PPQN but a tempo as one a beat: taps, which set the internal tempo |
+| **Tempo and phase** | A degree-2 PLL: each pulse's time, the period and the period's change, so a ramp is followed without lag. Least-squares gains from the lock, settling to a fading memory set by PPQN; a lean in the residuals (a ramp's turn) restarts the fit. An edge more than 6x the jitter (at least 0.5 ms or 1% of a pulse) from its prediction is a stray (a SYNC press merged into the clock) and ignored. Re-lock, keeping the bar, after 3 strays in a row, half the last 8 edges strays, or 4 skipped pulses running |
+| **States** | NO CLOCK (the internal tempo: INT BPM or taps) → LOCKING → LOCKED → HOLD (no edge for 2 s: keep the tempo, freewheel). Shown on the UI |
+| **Output** | `BeatAt(t)`, `SamplesPerBeat()`, `BeatInBar()` for the scheduler (M6); `ClockOut` for Clock L, counting steps so a correction never fires one twice |
 
 ### Spectrum (`dsp/analysis/spectrum.h`, main loop)
 

@@ -134,6 +134,7 @@ inline void FormatValue(core::ParamId id, int32_t raw, char* out)
                 fmt::Fixed(out, fmt::Round(v), 0, plus);
             return;
         case Unit::kMin: fmt::Fixed(out, fmt::Round(v), 0, false); return;
+        case Unit::kBpm: fmt::Fixed(out, fmt::Round(v * 10.0f), 1, false); return;
     }
     out[0] = '\0';
 }
@@ -154,6 +155,7 @@ inline const char* UnitText(core::ParamId id, int32_t raw, bool big)
         case Unit::kSec: return big ? "s" : "S";
         case Unit::kDbOct: return big ? "dB/oct" : "DB/OCT";
         case Unit::kDbSec: return big ? "dB/s" : "DB/S";
+        case Unit::kBpm: return "BPM";
         case Unit::kRatio:
         case Unit::kNone: break;
     }

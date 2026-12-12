@@ -184,6 +184,8 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 ## M5: Clock tracker (S-M)
 
+**Status:** built and host-tested 2026-12-10, every check below passes on the host; not yet run on the module ([notes/M5.md](notes/M5.md)). D1 decided for the edge stamps.
+
 **Goal:** a tempo and grid that can be trusted, before anything is built on it.
 
 **Deliverables:**
@@ -288,7 +290,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 | ID | When | Question | Default if no strong reason |
 |---|---|---|---|
-| D1 | M0 | Block-accurate clock or EXTI timestamps? | EXTI only if 24 PPQN jitter fails the M5 targets |
+| D1 | M0 | Block-accurate clock or EXTI timestamps? | EXTI only if 24 PPQN jitter fails the M5 targets. **Decided 2026-12-10 (M5): EXTI timestamps.** Block-accurate reads give up to 1.4 ms of grid error on a steady clock, and exactly 0.5 ms at tempos whose pulses fall on whole milliseconds; with the stamps, 0.02 ms |
 | D2 | M0 | Burst I2C or DMA for the screen? | Burst |
 | D3 | M3 | Per-band saturation? True peak on by default? Linear or minimum-phase oversampler? | No / on / linear. **Decided 2026-12-10: no / on (4X) / linear** |
 | D4 | M4 | Default tilt 3 or 4.5 dB/oct; which preset curves ship | 4.5; flat, warm, bright. **Decided 2026-12-11: the default**, unless M4's checks on the module say otherwise (plans/DECISIONS.md U13) |

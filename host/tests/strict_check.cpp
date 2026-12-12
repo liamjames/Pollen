@@ -186,3 +186,18 @@ float StrictCheckSpectrum(const float* x, int n)
     (void)s.Push(x, n);
     return s.Raw()[0] + s.Live()[1] + s.Average(2) + pollen::dsp::Spectrum<>::Read(s.Raw()[3], 3, 4.5f);
 }
+
+#include "core/clock.h"
+
+bool StrictCheckClock(double t, int ppqn)
+{
+    static pollen::core::ClockTracker c;
+    static pollen::core::ClockOut     out;
+    c.Init(48000.0);
+    c.SetPpqn(ppqn, t);
+    c.SetInternalBpm(120.0, t);
+    c.Edge(t);
+    c.Advance(t + 48.0);
+    const pollen::core::ClockView v = pollen::core::MakeView(c, t, 4);
+    return out.Process(c, t, pollen::core::ClockDiv::kQuarter, 4, 0.0) && v.bpm > 0.0f;
+}

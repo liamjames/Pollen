@@ -93,6 +93,7 @@ These have no CV jacks. On a plain Patch SM, A2 and A3 are the UART1 pins; on Ka
 - Each button and its jack share **one** input. You can't tell a press from a gate, so the firmware treats them as one control. **HW**
 - `GetButton()` is true while the button is held or the gate is high. `TakeButtonPresses()` counts rising edges for the main loop. The Patch SM input stage inverts, and libDaisy's `GateIn` undoes it.
 - **SPEC** Gate threshold and input range are the Patch SM's.
+- **Edge timestamps (Pollen M5, D1):** `kali::GateStamps` puts an EXTI interrupt on PG13 and PG14 (falling: the input inverts) at priority 0 and lowers the SAI DMA streams (DMA1 streams 0 and 1, the audio callback) to 1, so each rise is stamped with the DWT cycle counter as it happens, never held up by the callback. libDaisy leaves `EXTI15_10_IRQHandler` to the default handler; Pollen defines it (`app/clock.cpp`). **SPEC** until checked on the module.
 
 ## Encoders
 
