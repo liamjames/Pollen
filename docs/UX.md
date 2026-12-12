@@ -57,7 +57,7 @@ y:26 n/N or ▪··· NEXT PARAMETER (4x6, to x 77)           ┊  (x 80-127, y 
 |---|---|
 | **Page tag** | 2-3 letters, 6x8, inverse with margin (box x 0..n, y 0-8). Outlined, not filled, when the page's block is switched **off** |
 | **Parameter name** | 6x8 at y 1, from tag end + 3 px to x 104 |
-| **Beat pips** | Four 3 x 3 squares at x 111-126, y 1-3. The current beat in the bar is filled. While LOCKING all four are outlined; with NO CLOCK there are no pips, a dash instead |
+| **Beat pips** | 3 x 3 squares at x 111-126, one a beat: up to four on y 1-3, bars of 5-8 beats on two rows (y 1-3 and 5-7), longer bars counting modulo 8. The current beat in the bar is filled. While LOCKING all are outlined; with NO CLOCK they move on the internal tempo (it runs the grid); in HOLD they stop |
 | **Glitch marker** | A 4 x 4 square at x 105-108 while a glitch is playing, on every page |
 | **Focus value** | 11x18 at y 10, up to x 77. The unit is 6x8 at y 18, right after |
 | **Footer** | Position: dots (filled = current) for up to 5 parameters, else `2/9`; then the **next** parameter and its value in 4x6, up to x 77 |
@@ -69,7 +69,7 @@ y:26 n/N or ▪··· NEXT PARAMETER (4x6, to x 77)           ┊  (x 80-127, y 
 
 | Region | Content |
 |---|---|
-| Top row (6x8, y 0) | Tempo `128.0` + `BPM` (4x6; with no clock, the internal tempo: INT BPM or taps), the grid `1/16` (M6), the loaded preset (4x6, `PUNCH*`: `*` once edited since it was loaded or saved); beat pips at the right |
+| Top row (6x8, y 0) | Tempo `128.0` + where it comes from (4x6): `BPM` a clock (locked or locking), `INT` the internal tempo (INT BPM or taps), `HLD` the clock stopped and the grid holding its tempo (HOME BIG: the same label under `.0`); the grid `1/16` (M6), the loaded preset (4x6, `PUNCH*`: `*` once edited since it was loaded or saved); beat pips at the right |
 | Left, rows y 8 / 14 / 20 / 26 (4x6) | Gain reduction for **LO, MD, HI** bands and the **LM** limiter: label, bar (x 10-58, 0-12 dB at 4 px/dB), dB value |
 | Middle (x 79-90) | Levels, -36..0 dBFS over 22 px, with a 0 dBFS tick: **IN** L and R (x 79-83, after IN TRIM, so K1's effect shows), then **OUT** L and R (x 86-90), 2 px each. An input clip (at the converter, before TRIM) fills the IN pair for 1 s, an output clip the OUT pair |
 | Right box (x 92-127) | **Glitch in progress**: filled, type and repeat count (`ROLL` / `x3`). **Idle**: outlined, `--`. **Bypass**: filled, `BYP` (below) |
@@ -246,7 +246,7 @@ Turning the left encoder shows the ring in the header, so you can see where you 
 | HOME | — | (meters) | — (right encoder: view) |
 | SCOPE | — | (plot) | VIEW, SLOT, FROM (AVG / FLAT / WARM / BRIGHT / CLEAR), CAPTURE (3 turns), SOURCE (OUT/IN), AVG TIME, TILT, RANGE, CHANNEL, NORMALISE, FALL |
 | GLITCH | GLT | Repeat shape | TYPE base, RANDOM, TRIGGER (MOMENT/ONE SHOT), MIX MODE, QUANTISE, SMOOTH, DECAY base, FILTER, FILTER AMT, CRUSH |
-| CLOCK | CLK | Tempo; `JIT 0.3MS` when locked, else NO CLOCK / LOCKING / HOLD; the last 12 edges scrolling 4 px a pulse (a stray a short tick) | PPQN (1, 2, 4, 8, 24), BAR LEN (1-16), CLK OUT (OFF, BAR, 1/2 ... 1/32, PULSE), OUT DELAY (0-50 ms), INT BPM (40-300; taps set it) |
+| CLOCK | CLK | Tempo; `JIT 0.3MS` when locked, else LOCKING / HOLD, or `INT TEMPO` + `TAP ON SYNC` with nothing patched; the last 12 edges scrolling 4 px a pulse (a stray a short tick). On DOWNBEAT: the bar's beats as the lock counts them, the one playing filled, `1` under the downbeat | PPQN (1, 2, 4, 8, 24), BAR LEN (1-16), CLK OUT (OFF, BAR, 1/2 ... 1/32, PULSE), OUT DELAY (AUTO = the audio's latency, the default, the footer showing `= 4.2MS`; or 0-50 ms), INT BPM (40-300; taps set it), DOWNBEAT (each detent moves beat 1 by a beat; not saved, 0 at each new lock) |
 | EQ | EQ | (whole-screen plot: spectrum, target, response, handles, band splits) | HPF, HPF SLOPE, LOW GAIN, LOW FREQ, BELL GAIN, BELL FREQ, BELL Q, HIGH GAIN, HIGH FREQ |
 | COMP | CMP | GR and character per band, edited band underlined | BAND (LO/MD/HI/ALL), then for that band: CHARACTER (VCA/FET/OPTO), THRESHOLD, RATIO, KNEE, ATTACK, RELEASE, MAKEUP, SOLO, MUTE; then XOVER LO, XOVER HI, STEREO, SC HPF |
 | SAT | SAT | Transfer curve: the TYPE's curve at the DRIVE playing now (BASE plus K7), input across, output up | TYPE, DRIVE base, MIX, OUTPUT |
@@ -328,7 +328,7 @@ At power-up:
 |---|---|---|
 | Glitch playing | HOME right box filled with type and count; 4 x 4 marker in every header | All pages |
 | Beat | Beat pips | All pages but SCOPE |
-| Clock: none / locking / locked / hold | Dash / outlined pips / filled pip moving / pips stop moving with the last tempo shown | HOME, CLOCK page |
+| Clock: none / locking / locked / hold | Pips moving on the internal tempo, `INT` / outlined pips / filled pip moving, `BPM` / pips stop with the last tempo, `HLD`, and a `CLOCK STOPPED` notice once | HOME, CLOCK page |
 | Bypass | HOME right box `BYP` | HOME |
 | Block off | Outlined tag, `OFF` in panel | Its page |
 | CV patched on a knob | `+CV` in the touch view | Touch view |

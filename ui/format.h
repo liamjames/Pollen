@@ -76,6 +76,11 @@ inline void FormatValue(core::ParamId id, int32_t raw, char* out)
         std::strcpy(out, "OFF");
         return;
     }
+    if(core::IsAuto(id, raw))
+    {
+        std::strcpy(out, "AUTO");
+        return;
+    }
     if(d.curve == core::Curve::kEnum)
     {
         std::strcpy(out, d.names[raw - d.min]);
@@ -135,6 +140,7 @@ inline void FormatValue(core::ParamId id, int32_t raw, char* out)
             return;
         case Unit::kMin: fmt::Fixed(out, fmt::Round(v), 0, false); return;
         case Unit::kBpm: fmt::Fixed(out, fmt::Round(v * 10.0f), 1, false); return;
+        case Unit::kBeat: fmt::Fixed(out, fmt::Round(v), 0, plus); return;
     }
     out[0] = '\0';
 }
@@ -143,7 +149,7 @@ inline void FormatValue(core::ParamId id, int32_t raw, char* out)
 inline const char* UnitText(core::ParamId id, int32_t raw, bool big)
 {
     using core::Unit;
-    if(core::IsOff(id, raw) || core::Def(id).curve == core::Curve::kEnum)
+    if(core::IsOff(id, raw) || core::IsAuto(id, raw) || core::Def(id).curve == core::Curve::kEnum)
         return "";
     switch(core::Def(id).unit)
     {
@@ -156,6 +162,7 @@ inline const char* UnitText(core::ParamId id, int32_t raw, bool big)
         case Unit::kDbOct: return big ? "dB/oct" : "DB/OCT";
         case Unit::kDbSec: return big ? "dB/s" : "DB/S";
         case Unit::kBpm: return "BPM";
+        case Unit::kBeat: return big ? "BEAT" : ""; // the footer: `DOWNBEAT +1`
         case Unit::kRatio:
         case Unit::kNone: break;
     }

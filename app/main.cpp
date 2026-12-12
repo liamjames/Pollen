@@ -374,6 +374,7 @@ int main()
     core::OverloadGuard overload;
     core::Meters m;
     uint32_t     taps_seen = 0;
+    uint32_t     locks_seen = 0;
     for(;;)
     {
         const uint32_t now = System::GetNow();
@@ -403,6 +404,11 @@ int main()
             {
                 taps_seen = m.clock.taps;
                 store.Edit(ParamId::kIntBpm, static_cast<int32_t>(std::lround(m.clock.int_bpm * 10.0f)));
+            }
+            if(m.clock.locks != locks_seen) // a new lock: beat 1 is its first pulse, DOWNBEAT back to 0
+            {
+                locks_seen = m.clock.locks;
+                store.Edit(ParamId::kClockDownbeat, 0);
             }
             if(now - last_draw >= ui.FrameMs(now) - 1) // paced: fewer I2C frames near the audio (F3)
             {
