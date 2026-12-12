@@ -6,17 +6,17 @@ Pollen uses the Kali's controls for different jobs from the stock firmware, so t
 
 | Control | Stock label | Pollen label |
 |---|---|---|
-| Big knob 1 | META 1 | **IN TRIM** |
-| Big knob 2 | META 2 | **CHANCE** |
-| Big knob 3 | LFO RATE | **TYPE** |
-| Big knob 4 | L TIME | **VARIATION** |
-| Big knob 5 | R TIME | **DECAY / PITCH** |
+| Big knob 1 | META 1 | **TYPE** |
+| Big knob 2 | META 2 | **VARIATION** |
+| Big knob 3 | LFO RATE | **LOW** |
+| Big knob 4 | L TIME | **MID** |
+| Big knob 5 | R TIME | **HIGH** |
 | Big knob 6 | CUTOFF | **COMP** |
 | Big knob 7 | FEEDBACK | **SAT** |
-| Big knob 8 | MIX | **LIMIT** |
-| Left small knob | LFO ADJ | **TILT** |
-| Right small knob | DELAY ADJ | **OUTPUT** |
-| Left encoder | | **PAGE** |
+| Big knob 8 | MIX | **WIDTH** |
+| Left small knob | LFO ADJ | **IN** |
+| Right small knob | DELAY ADJ | **LIMIT** |
+| Left encoder | | **PAGE / SHIFT** |
 | Right encoder | | **VALUE** |
 | SYNC button and jack | SYNC | **CLOCK / TAP** |
 | FREEZE button and jack | FREEZE | **GLITCH** |
@@ -26,7 +26,7 @@ Pollen uses the Kali's controls for different jobs from the stock firmware, so t
 | Clock out L | L TIME | **CLOCK OUT** |
 | Clock out R | R TIME | **GLITCH GATE** |
 
-The audio jacks and the MIDI jack keep their stock labels. The full sticker sheet, with the optional small reminders for the encoders, is in the [appendix](13-appendix.md#sticker-sheet).
+The audio jacks and the MIDI jack keep their stock labels. The full sticker sheet, with the optional small reminders for each knob's SHIFT setting and the encoders, is in the [appendix](13-appendix.md#sticker-sheet).
 
 ## Flashing
 
@@ -41,7 +41,7 @@ You need `Pollen.bin` from the [releases page](https://github.com/liamjames/poll
 2. **Upload Pollen.** Press **RESET**, then **BOOT** within 2 seconds, so the bootloader waits. Upload `Pollen.bin` to address `0x90040000`.
 3. Unplug USB and power the rack.
 
-Your settings, presets and reference slots live in their own corner of the flash memory, so updating Pollen keeps them.
+Your settings and presets (with their targets) live in their own corner of the flash memory, so updating Pollen keeps them.
 
 ## First power-up
 

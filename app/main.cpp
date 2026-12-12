@@ -22,6 +22,7 @@ namespace pollen::app
 {
 kali::Kali                  hw;
 core::ParamStore            store;
+core::ShiftLayer            shift;
 core::CommandQueue<4>       commands;
 core::Seqlock<core::Meters> meters;
 volatile uint8_t            overload_level = 0;
@@ -40,6 +41,7 @@ namespace
     ui::InputModel            input;
     ui::Canvas                canvas;
     core::ParamSet            boot_set, save_set; // big: kept off the stack
+    core::ParamSet            load_set;           // a preset read for its target only
 
     struct Host : ui::UiHost
     {
@@ -52,21 +54,43 @@ namespace
             c->mask        = 0;
             c->preset_slot = 0;
             commands.Commit();
+            SetTarget(core::Target(), 0);
         }
-        bool LoadPreset(int slot) override
+        // TAKE (TARGETS.md, Presets carry their target): ALL the sound and its target, SOUND
+        // the sound with the target kept, TARGET the target with the sound kept. Factory
+        // presets carry no target until M9 tunes theirs.
+        bool LoadPreset(int slot, int take) override
         {
+            core::Target t;
+            if(take == kTakeTarget)
+            {
+                if(slot <= core::kFactoryPresets || !storage.LoadPreset(slot - core::kFactoryPresets - 1, load_set, &t)
+                   || !t.valid)
+                    return false;
+                SetTarget(t, slot);
+                store.Edit(ParamId::kUiEdited, 1);
+                return true;
+            }
             core::Command* c = commands.Begin();
             if(c == nullptr)
                 return false;
             c->values.Defaults();
             if(slot >= 1 && slot <= core::kFactoryPresets)
                 core::LoadFactory(slot - 1, c->values);
-            else if(!storage.LoadPreset(slot - core::kFactoryPresets - 1, c->values))
+            else if(!storage.LoadPreset(slot - core::kFactoryPresets - 1, c->values, &t))
                 return false; // an empty user slot: nothing committed
             c->mask        = core::flag::kPreset;
             c->preset_slot = static_cast<int8_t>(slot);
             commands.Commit();
+            if(take == kTakeAll)
+                SetTarget(t, slot);
             return true;
+        }
+        bool PresetHasTarget(int slot) const override
+        {
+            core::Target t;
+            return slot > core::kFactoryPresets && storage.LoadPreset(slot - core::kFactoryPresets - 1, load_set, &t)
+                   && t.valid;
         }
         bool SavePreset(int slot) override
         {
@@ -77,21 +101,17 @@ namespace
             if(from > core::kFactoryPresets)
                 UserSlot(from, origin);
             store.Snapshot(save_set);
-            return storage.SavePreset(slot - core::kFactoryPresets - 1, save_set, static_cast<uint8_t>(origin));
+            const core::Target& t = CurrentTarget();
+            if(!storage.SavePreset(slot - core::kFactoryPresets - 1, save_set, static_cast<uint8_t>(origin),
+                                   t.valid ? &t : nullptr))
+                return false;
+            if(t.valid)
+                store.Edit(ParamId::kUiTarget, slot); // the target is the preset's now
+            return true;
         }
         void ResetCpuPeaks() override { reset_cpu_peaks = true; }
 
-        bool CaptureReference(int slot, int from) override
-        {
-            core::RefTrace t;
-            const bool     clear = from == static_cast<int>(core::RefFrom::kClear);
-            if(!clear && !ScopeCapture(from, t))
-                return false;
-            if(!storage.SaveReference(slot, t.shape, t.level, clear))
-                return false;
-            SetScopeReference(slot, !clear, t);
-            return true;
-        }
+        bool Take(int source) override { return MatchTake(source); }
 
         bool UserSlot(int slot, int& origin) const override
         {
@@ -102,8 +122,8 @@ namespace
             return true;
         }
     };
-    Host   host;
-    ui::Ui ui_main(store, host);
+    Host                 host;
+    POLLEN_D2_BSS ui::Ui ui_main(store, host); // DTCM is full
 
     // Safe boot: the left encoder held at power-up. The encoders are only debounced in
     // the audio callback, so debounce by hand here (one sample a millisecond).
@@ -346,19 +366,14 @@ int main()
     Stage("C SAFE");
     ProbeStorage();
 
-    const core::BootResult boot = core::PowerUp(storage, safe, boot_set);
+    InitMatch();
+    const core::BootResult boot = core::PowerUp(storage, safe, boot_set, &CurrentTarget());
     Stage("D FLASH");
     store.Defaults();
     store.Apply(boot_set);
-    autosave.Reset(store.Edits()); // nothing to save until something is edited
-
     InitScope(hw.AudioSampleRate());
-    for(int s = 0; s < core::ScopeData::kSlots; ++s) // the reference slots, from sector 14
-    {
-        core::RefTrace t;
-        if(storage.LoadReference(s, t.shape, t.level))
-            SetScopeReference(s, true, t);
-    }
+    BootTarget(); // the target that came with the state: the scope's slot 0 (R1-R4 retired, M7)
+    autosave.Reset(store.Edits()); // nothing to save until something is edited
     StartAudio(); // silent first, then a 100 ms fade-in
     Stage("E AUDIO");
 
@@ -384,12 +399,15 @@ int main()
         in.right_down  = hw.encoder[kali::ENC_RIGHT].Pressed();
         in.left_steps  = static_cast<int>(hw.TakeEncoderTurns(kali::ENC_LEFT));
         in.right_steps = static_cast<int>(hw.TakeEncoderTurns(kali::ENC_RIGHT));
+        shift.SetDown(in.left_down); // SHIFT: from the moment it goes down (TARGETS.md)
+        ui.Shift(in.left_down);      // the header's SHIFT, the touch view, SHIFT + turn to HOME
         ui::Event events[ui::InputModel::kMaxEvents];
         const int n = input.Poll(now, in, events);
         for(int i = 0; i < n; ++i)
             ui.Input(events[i], now);
 
         RunScope(ui); // whatever the callback has pushed, 512 samples at a time
+        RunMatch(ui, now, m, ScopeAverageOut()); // the rolling targets, 4 times a second
 
         if(now - last_frame >= kFrameMs)
         {
@@ -430,7 +448,8 @@ int main()
         if(autosave.Tick(now, store.Edits()))
         {
             store.Snapshot(save_set);
-            if(!storage.SaveSettings(save_set))
+            const core::Target& t = CurrentTarget();
+            if(!storage.SaveSettings(save_set, t.valid ? &t : nullptr))
                 ui.Notice("SAVE FAILED", now);
             autosave.Saved(); // a failure is retried at the next edit
         }

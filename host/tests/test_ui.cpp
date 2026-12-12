@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include "core/params.h"
 #include "test.h"
 #include "ui/canvas.h"
@@ -19,21 +20,24 @@ struct CountingHost : ui::UiHost
 {
     int  init = 0, loaded = 0, saved = 0, peaks_reset = 0;
     void ResetCpuPeaks() override { ++peaks_reset; }
-    int  cap_slot = -1, cap_from = -1;
-    bool CaptureReference(int slot, int from) override
+    int  take = -1, takes = 0, take_what = -1;
+    bool take_kept = true, has_target = false;
+    bool Take(int source) override
     {
-        cap_slot = slot;
-        cap_from = from;
-        return true;
+        take = source;
+        ++takes;
+        return source != 0 || take_kept;
     }
+    bool PresetHasTarget(int) const override { return has_target; }
     int  used[25] = {}; // user slots in use: origin + 1
     bool full     = false;
     void InitAll() override { ++init; }
-    bool LoadPreset(int slot) override
+    bool LoadPreset(int slot, int what) override
     {
         if(full)
             return false;
-        loaded = slot;
+        loaded    = slot;
+        take_what = what;
         return true;
     }
     bool SavePreset(int slot) override
@@ -48,6 +52,22 @@ struct CountingHost : ui::UiHost
         return used[slot] > 0;
     }
 };
+
+// True if `text` is drawn at (x, y) in `c`: every pixel of its cell as the font draws it.
+bool HasText(const ui::Canvas& c, int x, int y, const char* text, const ui::Font& f, bool inverse = false)
+{
+    ui::Canvas t;
+    if(inverse)
+        t.InvText(x, y, text, f);
+    else
+        t.Text(x, y, text, f);
+    const int w = ui::Canvas::Width(text, f);
+    for(int yy = y; yy < y + f.height; ++yy)
+        for(int xx = x; xx < x + w && xx < ui::kWidth; ++xx)
+            if(t.Get(xx, yy) != c.Get(xx, yy))
+                return false;
+    return true;
+}
 
 std::string Fmt(ParamId id, float v)
 {
@@ -172,38 +192,54 @@ TEST(ui_pages_and_edits)
 {
     static core::ParamStore s;
     s.Defaults();
+    s.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
     CountingHost h;
     ui::Ui       u(s, h);
     uint32_t     t = 1000;
     auto         go = [&](Ev e, int steps = 0) { u.Input({e, steps}, t += 10); };
+    auto         home = [&] { // SHIFT + a left turn
+        u.Shift(true);
+        go(Ev::kTurnLeft, 1);
+        u.Shift(false);
+    };
 
     CHECK(u.CurrentPage() == core::Page::kHome);
-    // the ring skips pages with nothing on them yet, and wraps
+    // the ring (TARGETS.md): MATCH, CLOCK, TONE, COMP, SAT, LIMIT, PRESETS, then the rig's
+    // pages; it skips pages with nothing on them yet (CV), and wraps. No GLITCH page.
     go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kScope);
     go(Ev::kTurnLeft, 1);
-    CHECK(u.CurrentPage() == core::Page::kGlitch); // M6
-    go(Ev::kTurnLeft, 1);
-    CHECK(u.CurrentPage() == core::Page::kClock); // M5
+    CHECK(u.CurrentPage() == core::Page::kClock);
     go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kEq);
-    go(Ev::kTurnLeft, -5);
-    CHECK(u.CurrentPage() == core::Page::kSystem);
-    go(Ev::kTurnLeft, -1);
-    CHECK(u.CurrentPage() == core::Page::kPresets); // just before SYSTEM
-    go(Ev::kTurnLeft, 1);
-    go(Ev::kHoldLeft);
-    CHECK(u.CurrentPage() == core::Page::kHome);
-    CHECK(u.Enabled(core::Page::kScope) && u.Enabled(core::Page::kGlitch) && !u.Enabled(core::Page::kCv));
-    CHECK(u.ItemCount(core::Page::kGlitch) == 14); // the block switch is not an item
-
-    // EQ: left click switches the block; right turns edit and mark the preset edited
     go(Ev::kTurnLeft, 4);
+    CHECK(u.CurrentPage() == core::Page::kPresets);
+    go(Ev::kTurnLeft, 1);
+    CHECK(u.CurrentPage() == core::Page::kKnobs); // CV skipped
+    go(Ev::kTurnLeft, -9);
+    CHECK(u.CurrentPage() == core::Page::kSystem); // wrapped back past HOME
+    // the left press is SHIFT and nothing else: a click or a hold changes nothing; SHIFT +
+    // a left turn (either way) goes HOME
     go(Ev::kClickLeft);
-    CHECK(s.Get(ParamId::kEqOn) == 0);
+    go(Ev::kHoldLeft);
+    CHECK(u.CurrentPage() == core::Page::kSystem && u.ItemIndex() == 0);
+    u.Shift(true);
+    go(Ev::kTurnLeft, -1);
+    u.Shift(false);
+    CHECK(u.CurrentPage() == core::Page::kHome);
+    CHECK(u.Enabled(core::Page::kScope) && !u.Enabled(core::Page::kGlitch) && !u.Enabled(core::Page::kCv));
+
+    // TONE: ON is the first item (the block); right turns edit and mark the preset edited
+    go(Ev::kTurnLeft, 3);
+    CHECK(u.CurrentPage() == core::Page::kEq && u.CurrentItem().id == ParamId::kEqOn);
     go(Ev::kClickLeft);
     CHECK(s.Get(ParamId::kEqOn) == 1);
-    CHECK(u.CurrentItem().id == ParamId::kHpf); // the block switch is not an item
+    go(Ev::kTurnRight, -1);
+    CHECK(s.Get(ParamId::kEqOn) == 0);
+    go(Ev::kTurnRight, 1);
+    CHECK(s.Get(ParamId::kEqOn) == 1);
+    go(Ev::kClickRight);
+    CHECK(u.CurrentItem().id == ParamId::kHpf);
     go(Ev::kClickRight);
     go(Ev::kClickRight);
     CHECK(u.CurrentItem().id == ParamId::kLowGain);
@@ -220,10 +256,12 @@ TEST(ui_pages_and_edits)
     go(Ev::kTurnLeft, -1);
     CHECK(u.CurrentItem().id == ParamId::kLowGain);
 
-    // COMP: BAND first; the band chooses which id an edit touches; ALL moves all three
+    // COMP: ON, then BAND; the band chooses which id an edit touches; ALL moves all three
     go(Ev::kTurnLeft, 1);
-    CHECK(u.CurrentPage() == core::Page::kComp && u.CurrentItem().action == ui::Action::kBand);
-    CHECK(u.ItemCount(core::Page::kComp) == 14);
+    CHECK(u.CurrentPage() == core::Page::kComp && u.CurrentItem().id == ParamId::kCompOn);
+    CHECK(u.ItemCount(core::Page::kComp) == 16); // ON, BAND, ... BALANCE (SHIFT + K6)
+    go(Ev::kClickRight);
+    CHECK(u.CurrentItem().action == ui::Action::kBand);
     go(Ev::kTurnRight, -1); // MD -> LO
     go(Ev::kClickRight);
     go(Ev::kClickRight);
@@ -232,11 +270,10 @@ TEST(ui_pages_and_edits)
         go(Ev::kTurnRight, -1); // ten slow detents
     CHECK(s.Physical(core::BandId(ParamId::kCompThresh, 0)) == -13.0f);
     CHECK(s.Physical(core::BandId(ParamId::kCompThresh, 1)) == -12.0f);
-    go(Ev::kClickLeft); // COMP has a block: left click switches it
-    CHECK(s.Get(ParamId::kCompOn) == 0);
-    go(Ev::kClickLeft);
-    go(Ev::kClickRight); // wraps through to BAND
-    for(int i = 0; i < 11; ++i)
+    go(Ev::kClickLeft); // no block switch on the left any more
+    CHECK(s.Get(ParamId::kCompOn) == 1);
+    go(Ev::kClickRight); // wraps through ON to BAND
+    for(int i = 0; i < 13; ++i)
         go(Ev::kClickRight);
     CHECK(u.CurrentItem().action == ui::Action::kBand);
     go(Ev::kTurnRight, -1); // LO -> ALL (wraps)
@@ -250,7 +287,7 @@ TEST(ui_pages_and_edits)
     CHECK(s.Physical(core::BandId(ParamId::kCompThresh, 2)) == -12.2f);
 
     // SYSTEM: INIT ALL takes three turns; back off and nothing happens
-    go(Ev::kHoldLeft);
+    home();
     go(Ev::kTurnLeft, -1);
     while(u.CurrentItem().action != ui::Action::kInitAll)
         go(Ev::kClickRight);
@@ -269,7 +306,7 @@ TEST(ui_pages_and_edits)
 
     // no UPDATE: the bootloader is the Patch SM's buttons only, and holding both
     // encoders does nothing (a performance can't fall into it)
-    go(Ev::kHoldLeft);
+    home();
     go(Ev::kBothHold);
     CHECK(u.CurrentPage() == core::Page::kHome);
     go(Ev::kTurnLeft, -1); // SYSTEM again, still on INIT ALL
@@ -298,7 +335,10 @@ TEST(ui_draws_every_item_and_times_out_notices)
         }
         u.Input({Ev::kTurnLeft, 1}, t += 10);
     }
-    u.Input({Ev::kHoldLeft, 0}, t);
+    u.Shift(true);
+    u.Input({Ev::kTurnLeft, 1}, t);
+    u.Shift(false);
+    t += ui::Ui::kNavMs;
     u.Draw(before, m, t);
     u.Notice("U3 SAVED", t);
     u.Draw(c, m, t + 1499);
@@ -319,15 +359,17 @@ TEST(ui_presets_load_and_save_take_three_turns)
     ui::Canvas   c;
     core::Meters m;
 
-    go(Ev::kTurnLeft, -2); // HOME -> SYSTEM -> PRESETS
-    CHECK(u.CurrentPage() == core::Page::kPresets && u.ItemCount(core::Page::kPresets) == 3);
+    go(Ev::kTurnLeft, 7); // HOME -> MATCH ... LIMIT -> PRESETS
+    CHECK(u.CurrentPage() == core::Page::kPresets && u.ItemCount(core::Page::kPresets) == 4);
     CHECK(u.CurrentItem().action == ui::Action::kSlot);
     go(Ev::kTurnRight, 2); // F1 -> F3: browsing changes nothing
     go(Ev::kTurnRight, -25); // and the list wraps: F3 back round to F2
     u.Draw(c, m, t);
     CHECK(h.loaded == 0);
 
-    // LOAD: three turns, then the host posts the preset
+    // LOAD: three turns, then the host posts the preset (TAKE ALL)
+    go(Ev::kClickRight);
+    CHECK(u.CurrentItem().action == ui::Action::kTakeWhat);
     go(Ev::kClickRight);
     CHECK(u.CurrentItem().action == ui::Action::kLoad);
     go(Ev::kTurnRight, 1);
@@ -335,7 +377,7 @@ TEST(ui_presets_load_and_save_take_three_turns)
     CHECK(h.loaded == 0 && u.ConfirmStep() == 2);
     u.Draw(c, m, t);
     go(Ev::kTurnRight, 1);
-    CHECK(h.loaded == 2 && u.ConfirmStep() == 0); // F2
+    CHECK(h.loaded == 2 && h.take_what == ui::UiHost::kTakeAll && u.ConfirmStep() == 0); // F2
 
     // SAVE onto a factory slot: refused
     go(Ev::kClickRight);
@@ -347,6 +389,7 @@ TEST(ui_presets_load_and_save_take_three_turns)
     go(Ev::kClickRight); // back to SLOT
     go(Ev::kTurnRight, 9); // F2 -> U3 (slot 11)
     go(Ev::kClickRight);
+    go(Ev::kClickRight);
     go(Ev::kTurnRight, 3);
     CHECK(h.loaded == 2); // nothing posted for an empty slot
     go(Ev::kClickRight);
@@ -357,12 +400,34 @@ TEST(ui_presets_load_and_save_take_three_turns)
     // now it loads, and a full command queue is reported rather than lost
     go(Ev::kClickRight);
     go(Ev::kClickRight);
+    go(Ev::kClickRight);
     h.full = true;
     go(Ev::kTurnRight, 3);
     CHECK(h.loaded == 2);
     h.full = false;
     go(Ev::kTurnRight, 3);
     CHECK(h.loaded == 11);
+
+    // TAKE TARGET: only from a preset that has one; SOUND keeps the target you have
+    go(Ev::kClickRight); // SAVE
+    go(Ev::kClickRight); // SLOT
+    go(Ev::kClickRight); // TAKE
+    go(Ev::kTurnRight, 2);
+    u.Draw(c, m, t);
+    go(Ev::kClickRight); // LOAD
+    h.loaded = 0;
+    go(Ev::kTurnRight, 3);
+    CHECK(h.loaded == 0); // U3 has no target: nothing loaded
+    h.has_target = true;
+    go(Ev::kTurnRight, 3);
+    CHECK(h.loaded == 11 && h.take_what == ui::UiHost::kTakeTarget);
+    go(Ev::kClickRight); // SAVE
+    go(Ev::kClickRight); // SLOT
+    go(Ev::kClickRight); // TAKE
+    go(Ev::kTurnRight, -1);
+    go(Ev::kClickRight);
+    go(Ev::kTurnRight, 3);
+    CHECK(h.take_what == ui::UiHost::kTakeSound);
 }
 
 TEST(ui_knob_watch_tells_a_hand_from_noise_and_cv)
@@ -414,6 +479,7 @@ TEST(ui_touch_view_follows_knob_pop)
 {
     static core::ParamStore s;
     s.Defaults();
+    s.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
     CountingHost h;
     ui::Ui       u(s, h);
     uint32_t     t = 1000;
@@ -423,7 +489,7 @@ TEST(ui_touch_view_follows_knob_pop)
 
     knobs(0);
     u.Draw(page, m, t);
-    m.knob[2] = 0.5f; // K7 by hand
+    m.knob[core::kK7] = 0.5f; // K7 by hand
     knobs(33);
     CHECK(u.Touching(t));
     u.Draw(touch, m, t);
@@ -436,7 +502,7 @@ TEST(ui_touch_view_follows_knob_pop)
     CHECK(std::memcmp(&page, &after, sizeof(page)) == 0); // back where it was
 
     // an encoder ends it at once: the encoders work on the page
-    m.knob[2] = 0.6f;
+    m.knob[core::kK7] = 0.6f;
     knobs(33);
     CHECK(u.Touching(t));
     u.Input({Ev::kTurnLeft, 1}, t += 10);
@@ -444,17 +510,17 @@ TEST(ui_touch_view_follows_knob_pop)
 
     // PAGE: to the knob's page and item, and no overlay
     s.Edit(ParamId::kKnobPop, 1);
-    m.knob[4] = 0.8f; // the TILT mini
+    m.knob[core::kK5] = 0.8f; // K5 HIGH
     knobs(500);
     CHECK(!u.Touching(t) && u.CurrentPage() == core::Page::kEq);
-    CHECK(u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == ParamId::kTilt);
-    m.knob[0] = 0.4f; // K1: IN TRIM on SYSTEM
+    CHECK(u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == ParamId::kHighGain);
+    m.knob[core::kMiniL] = 0.4f; // mini L: IN, IN TRIM's BASE on SYSTEM
     knobs(500);
     CHECK(u.CurrentPage() == core::Page::kSystem && u.CurrentItem().id == ParamId::kInTrim);
 
     // OFF: nothing
     s.Edit(ParamId::kKnobPop, 2);
-    m.knob[3] = 0.9f;
+    m.knob[core::kK4] = 0.9f;
     knobs(500);
     CHECK(!u.Touching(t) && u.CurrentPage() == core::Page::kSystem);
 }
@@ -505,6 +571,7 @@ TEST(ui_eq_plot_draws_what_the_eq_does)
     // The page: TILT's mini moves the curve; off draws it dotted; each band's items fill its handle
     static core::ParamStore st;
     st.Defaults();
+    st.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
     CountingHost h;
     ui::Ui       u(st, h);
     uint32_t     t = 1000;
@@ -513,7 +580,8 @@ TEST(ui_eq_plot_draws_what_the_eq_does)
     core::Meters m;
     ui::Canvas   flat, tilted, off;
     u.Draw(flat, m, t);
-    m.knob[4] = 1.0f; // TILT +12 dB
+    m.knob[core::kK3] = 0.0f; // LOW -12 dB
+    m.knob[core::kK5] = 1.0f; // HIGH +12 dB
     u.Draw(tilted, m, t);
     CHECK(std::memcmp(&flat, &tilted, sizeof(flat)) != 0);
     auto lit = [](const ui::Canvas& c, int x0, int x1, int y0, int y1) {
@@ -524,12 +592,12 @@ TEST(ui_eq_plot_draws_what_the_eq_does)
         return n;
     };
     CHECK(lit(tilted, 120, 127, 10, 15) > 0 && lit(tilted, 0, 6, 25, 31) > 0); // high end up, low end down
-    u.Input({Ev::kClickLeft, 0}, t += 10);
+    st.Set(ParamId::kEqOn, 0);
     u.Draw(off, m, t);
     CHECK(lit(off, 0, 127, 10, 31) < lit(tilted, 0, 127, 10, 31));
-    u.Input({Ev::kClickLeft, 0}, t += 10);
+    st.Set(ParamId::kEqOn, 1);
     st.Set(ParamId::kHpf, 38); // 30 Hz: its handle on the plot, not at the edge
-    m.knob[4] = 0.5f;
+    m.knob[core::kK3] = m.knob[core::kK5] = 0.5f;
     int filled = 0;
     for(int i = 0; i < u.ItemCount(core::Page::kEq); ++i)
     {
@@ -543,8 +611,8 @@ TEST(ui_eq_plot_draws_what_the_eq_does)
         filled += found ? 1 : 0;
         u.Input({Ev::kClickRight, 0}, t += 10);
     }
-    METRIC("EQ plot: %d of %d items show a filled handle (TILT has none)", filled, u.ItemCount(core::Page::kEq));
-    CHECK(filled == u.ItemCount(core::Page::kEq) - 1);
+    METRIC("EQ plot: %d of %d items show a filled handle (ON and TILT have none)", filled, u.ItemCount(core::Page::kEq));
+    CHECK(filled == u.ItemCount(core::Page::kEq) - 2);
 }
 
 TEST(ui_limit_history_keeps_5_s_and_catches_short_peaks)
@@ -599,36 +667,40 @@ TEST(ui_limit_history_keeps_5_s_and_catches_short_peaks)
 TEST(ui_knobs_page_holds_every_knobs_base)
 {
     // CV BASE: the KNOBS page lists each knob's BASE in panel order (K1-K8, mini L, mini R),
-    // then KNOB POP; the header names the knob; the panel bars follow the knobs.
+    // then KNOB POP, and DECAY and the GLITCH FILTER (SHIFT + K2's and K8's BASEs); the header names the knob; the panel bars follow the knobs.
     static core::ParamStore s;
     s.Defaults();
+    s.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
     CountingHost h;
     ui::Ui       u(s, h);
     uint32_t     t = 1000;
     for(int i = 0; i < 16 && u.CurrentPage() != core::Page::kKnobs; ++i)
         u.Input({Ev::kTurnLeft, 1}, t += 10);
     CHECK(u.CurrentPage() == core::Page::kKnobs);
-    const ParamId want[] = {ParamId::kInTrim,       ParamId::kGlitchChance, ParamId::kGlitchType,
-                            ParamId::kGlitchVariation, ParamId::kGlitchDecay, ParamId::kCompDrive,
-                            ParamId::kSatDrive,     ParamId::kLimDrive,     ParamId::kTilt,
-                            ParamId::kOutput,       ParamId::kKnobPop};
-    CHECK(u.ItemCount(core::Page::kKnobs) == 11);
+    const ParamId want[] = {ParamId::kGlitchType, ParamId::kGlitchVariation, ParamId::kLowGain,     ParamId::kBellGain,
+                            ParamId::kHighGain,   ParamId::kCompDrive,       ParamId::kSatDrive,    ParamId::kWidth,
+                            ParamId::kInTrim,     ParamId::kLimDrive,        ParamId::kKnobPop,     ParamId::kGlitchDecay,
+                            ParamId::kGlitchTone};
+    CHECK(u.ItemCount(core::Page::kKnobs) == 13);
     int in_order = 0;
     for(ParamId id : want)
     {
         in_order += u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == id;
         u.Input({Ev::kClickRight, 1}, t += 10);
     }
-    METRIC("KNOBS page: %d of 11 items in panel order", in_order);
-    CHECK(in_order == 11);
+    METRIC("KNOBS page: %d of 13 items in panel order", in_order);
+    CHECK(in_order == 13);
 
-    // a turn edits the BASE, as on the block's own page: OUTPUT from 0 dB down
-    for(int i = 0; i < 9; ++i)
-        u.Input({Ev::kClickRight, 1}, t += 10); // KNOB POP -> ... -> OUTPUT
-    CHECK(u.CurrentItem().id == ParamId::kOutput);
-    u.Input({Ev::kTurnRight, -3}, t += 10);
-    CHECK(s.Get(ParamId::kOutput) < 0);
-    CHECK(!(core::Def(ParamId::kOutput).flags & core::flag::kPreset)); // the rig's level, not in a preset
+    // a turn edits the BASE, as on the block's own page: K7 SAT DRIVE from 0 dB up
+    for(int i = 0; i < 6; ++i)
+        u.Input({Ev::kClickRight, 1}, t += 10);
+    CHECK(u.CurrentItem().id == ParamId::kSatDrive);
+    u.Input({Ev::kTurnRight, 3}, t += 10);
+    CHECK(s.Get(ParamId::kSatDrive) > 0);
+    s.Set(ParamId::kSatDrive, 0);
+    // OUTPUT has no knob since M7: SYSTEM with DETAIL on, the rig's level, not in a preset
+    CHECK(core::Def(ParamId::kOutput).page == core::Page::kSystem);
+    CHECK((core::Def(ParamId::kOutput).flags & core::flag::kDetail) && !(core::Def(ParamId::kOutput).flags & core::flag::kPreset));
 
     // the panel: moving a knob changes it, and only the panel
     core::Meters m;
@@ -675,12 +747,13 @@ TEST(ui_scope_page_draws_the_spectrum_with_tilt_and_range)
     // draws flat at TILT 3.
     static core::ParamStore s;
     s.Defaults();
+    s.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
     CountingHost h;
     static ui::Ui u(s, h);
     uint32_t      t = 1000;
     u.Input({Ev::kTurnLeft, 1}, t += 10);
     CHECK(u.CurrentPage() == core::Page::kScope);
-    CHECK(u.ItemCount(core::Page::kScope) == 11); // with FROM and CAPTURE (the reference slots)
+    CHECK(u.ItemCount(core::Page::kScope) == 9); // TARGET, CAPTURE, MATCH, VIEW and five set-up items
     core::Meters m;
     ui::Canvas   c;
 
@@ -727,6 +800,7 @@ TEST(ui_scope_edit_line_freeze_and_band_differences)
 {
     static core::ParamStore s;
     s.Defaults();
+    s.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
     CountingHost h;
     static ui::Ui u(s, h);
     uint32_t      t = 1000;
@@ -738,7 +812,7 @@ TEST(ui_scope_edit_line_freeze_and_band_differences)
     // a turn edits; 2 s later the header is back
     u.Input({Ev::kClickRight, 1}, t += 10);
     CHECK(u.Editing(t) && u.ItemIndex() == 0);
-    for(int i = 0; i < 6; ++i) // SLOT, FROM, CAPTURE, SOURCE, AVG TIME, TILT
+    for(int i = 0; i < 5; ++i) // CAPTURE, MATCH, VIEW, SOURCE, TILT
         u.Input({Ev::kClickRight, 1}, t += 10);
     CHECK(u.CurrentItem().id == ParamId::kScopeTilt);
     u.Input({Ev::kTurnRight, -1}, t += 10);
@@ -746,14 +820,14 @@ TEST(ui_scope_edit_line_freeze_and_band_differences)
     u.Draw(c, m, t);
     want.Text(0, 0, ">TILT", ui::kFont4x6);
     want.Text(24, 0, "4DB/OCT", ui::kFont4x6); // whole values drop the .0, as every dB value
-    want.Text(128 - 16, 0, "7/11", ui::kFont4x6);
+    want.Text(128 - 12, 0, "6/9", ui::kFont4x6);
     want.HLine(0, 127, 6);
     CHECK(SameRows(c, want, 0, 6));
     t += ui::Ui::kEditMs;
     CHECK(!u.Editing(t));
     u.Draw(c, m, t);
     want.Clear();
-    want.Text(0, 0, "R1 OVR", ui::kFont4x6);
+    want.Text(0, 0, "TGT OVR", ui::kFont4x6);
     CHECK(SameRows(c, want, 0, 6));
 
     // the band differences: live minus the reference over each compressor band's columns
@@ -767,11 +841,15 @@ TEST(ui_scope_edit_line_freeze_and_band_differences)
     }
     d.ref_valid[0] = true;
     d.frames       = 10;
-    s.Set(ParamId::kScopeNorm, 0); // as stored: NORMALISE is checked on its own
-    u.Scope(d);
+    u.Scope(d); // NORMALISE always: the target at the live level, so each band's difference less that
     u.Draw(c, m, t);
+    const float norm = core::NormOffset(d, 0, d.live);
+    char        diffs[48];
+    std::snprintf(diffs, sizeof(diffs), "TGT OVR  L%+.1f M%+.1f H%+.1f", double(1.5f - norm), double(-0.5f - norm),
+                  double(-2.0f - norm));
+    METRIC("MATCH header: %s (normalised by %.2f dB)", diffs, double(norm));
     want.Clear();
-    want.Text(0, 0, "R1 OVR  L+1.5 M-0.5 H-2.0", ui::kFont4x6);
+    want.Text(0, 0, diffs, ui::kFont4x6);
     CHECK(SameRows(c, want, 0, 5));
 
     // freeze: hold right; new frames don't move the traces; FROZEN in the header
@@ -810,15 +888,15 @@ TEST(ui_frame_pacing_idles_unless_something_moves)
     ui.Input({Ev::kTurnRight, 1}, t0);
     const uint32_t after_turn = ui.FrameMs(t0 + 500), later = ui.FrameMs(t0 + 1500);
     store.Set(ParamId::kUiHomeView, 2);
-    const uint32_t home_scope = ui.FrameMs(t0 + 5000);
+    const uint32_t home_match = ui.FrameMs(t0 + 5000);
     store.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kScope));
     const uint32_t scope = ui.FrameMs(t0 + 5000);
     store.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kEq));
     const uint32_t eq = ui.FrameMs(t0 + 5000);
-    METRIC("frame pacing: HOME meters idle %u ms, 0.5 s after a turn %u, 1.5 s after %u; HOME SCOPE %u, SCOPE %u, EQ %u",
-           home_idle, after_turn, later, home_scope, scope, eq);
+    METRIC("frame pacing: HOME meters idle %u ms, 0.5 s after a turn %u, 1.5 s after %u; HOME MATCH %u, SCOPE %u, EQ %u",
+           home_idle, after_turn, later, home_match, scope, eq);
     CHECK(home_idle == 100 && after_turn == 33 && later == 100);
-    CHECK(home_scope == 33 && scope == 33 && eq == 33);
+    CHECK(home_match == 100 && scope == 33 && eq == 33); // MATCH's targets move 4 times a second
 }
 
 TEST(ui_debug_page_shows_each_stage_and_resets_peaks)
@@ -868,53 +946,118 @@ TEST(ui_debug_page_shows_each_stage_and_resets_peaks)
     CHECK(!seen_off && seen_on && lit > 200 && h.peaks_reset == 1);
 }
 
-TEST(ui_scope_capture_takes_three_turns_and_the_eq_shows_the_target)
+TEST(ui_match_page_takes_matches_and_undoes)
 {
-    // SCOPE: FROM, then CAPTURE (three turns) asks the host to put FROM into SLOT; backing
-    // off cancels. The EQ plot then draws the slot's trace as its target.
+    // MATCH (TARGETS.md, What each page shows): TARGET, CAPTURE, MATCH, VIEW with DETAIL off.
+    // CAPTURE: one turn starts a take (right OUT, left IN), three over a target; a turn
+    // while it runs stops it. MATCH: three turns put each knob's BASE where the knob lands on
+    // its target; one turn back within 10 s undoes. The EQ plot draws the target's spectrum.
+    namespace mt = core::match;
     static core::ParamStore s;
     s.Defaults();
     CountingHost h;
     static ui::Ui u(s, h);
     uint32_t      t = 1000;
     auto          go = [&](Ev e, int steps = 0) { u.Input({e, steps}, t += 10); };
+    core::Meters  m;
+    for(int k = 0; k < core::kNumKnobs; ++k)
+        m.knob[k] = core::kNeutral[k];
+    m.knob[core::kK6]    = 0.25f; // COMP 9 dB on BASE 0
+    m.knob[core::kMiniR] = 0.1f;  // LIMIT 3 dB
+    m.knob[core::kK3]    = 0.6f;
+    u.Knobs(m.knob, t);
     go(Ev::kTurnLeft, 1);
-    CHECK(u.CurrentPage() == core::Page::kScope);
-    s.Set(ParamId::kScopeSlot, 2);  // R3
-    s.Set(ParamId::kScopeFrom, 2);  // WARM
-    for(int i = 0; i < 4; ++i)      // first click shows the line; SLOT, FROM, CAPTURE
-        go(Ev::kClickRight);
-    const bool on_capture = u.ConfirmStep() == 0 && h.cap_slot < 0;
-    go(Ev::kTurnRight, 2);
-    go(Ev::kTurnRight, -1); // backing off
-    go(Ev::kTurnRight, 1);
-    const bool not_yet = h.cap_slot < 0;
-    go(Ev::kTurnRight, 1);
-    METRIC("CAPTURE: three turns put FROM %d into slot %d (backing off cancels a step)", h.cap_from, h.cap_slot);
-    CHECK(on_capture && not_yet && h.cap_slot == 2 && h.cap_from == 2);
+    CHECK(u.CurrentPage() == core::Page::kScope && u.ItemCount(core::Page::kScope) == 4);
+    CHECK(u.CurrentItem().action == ui::Action::kTarget);
+    go(Ev::kClickRight); // the first click shows the line
+    go(Ev::kClickRight);
+    CHECK(u.CurrentItem().action == ui::Action::kCapture);
 
-    // the EQ target: a flat reference in R3 at -12 dB adds a dashed line on the plot
+    // no target yet: one turn right takes OUT
+    go(Ev::kTurnRight, 1);
+    CHECK(h.take == 2 && h.takes == 1);
+    ui::Canvas c;
+    u.Taking(2, 4.0f);
+    u.Draw(c, m, t);
+    CHECK(HasText(c, 0, 0, ">CAPTURE OUT 4S", ui::kFont4x6));
+    CHECK(c.Get(30, 6) && !c.Get(100, 6) && c.Get(101, 6)); // the rule: 4 s of 10 solid, the rest dotted
+    go(Ev::kTurnRight, -1); // a turn stops it
+    CHECK(h.take == 0 && h.takes == 2);
+    u.Taking(0, 0.0f);
+    // over a target: three turns, and the other way starts again
+    s.Set(ParamId::kUiTarget, core::kTargetTakeOut);
+    go(Ev::kTurnRight, -2);
+    go(Ev::kTurnRight, 1);
+    CHECK(h.takes == 2);
+    go(Ev::kTurnRight, 2);
+    CHECK(h.takes == 3 && h.take == 2);
+    u.Taking(0, 0.0f);
+
+    // MATCH: targets for COMP 6 dB, LIMIT 4.5 dB, LOW -1.5 dB, TILT +2; BALANCE measuring
+    mt::Targets tg;
+    tg.t[mt::kTargetComp]    = {6.0f, true, false, true};
+    tg.t[mt::kTargetLimit]   = {4.5f, true, false, true};
+    tg.t[mt::kTargetLow]     = {-1.5f, true, false, true};
+    tg.t[mt::kTargetTilt]    = {2.0f, true, false, true};
+    tg.t[mt::kTargetBalance] = {3.0f, true, true, true};
+    u.Targets(tg);
+    go(Ev::kClickRight);
+    CHECK(u.CurrentItem().action == ui::Action::kMatch);
+    const int32_t low0 = s.Get(ParamId::kLowGain);
+    go(Ev::kTurnRight, 2);
+    CHECK(s.Get(ParamId::kCompDrive) == 0);
+    go(Ev::kTurnRight, 1);
+    const int32_t comp = s.Get(ParamId::kCompDrive), lim = s.Get(ParamId::kLimDrive);
+    const int32_t low = s.Get(ParamId::kLowGain), tilt = s.Get(ParamId::kTilt), bal = s.Get(ParamId::kCompBalance);
+    METRIC("MATCH: COMP BASE %.1f, LIMIT BASE %.1f, LOW BASE %.1f, TILT %.1f, BALANCE %.1f (measuring: left)",
+           comp * 0.1, lim * 0.1, low * 0.1, tilt * 0.1, bal * 0.1);
+    CHECK(comp == -30 || comp == 0); // COMP's range starts at 0: 9 dB on the knob is past 6
+    CHECK(lim == 15 && tilt == 20 && bal == 0);
+    // LOW where the knob sits (0.6) lands on -1.5
+    CHECK(std::fabs(core::ToPhysical(ParamId::kLowGain, core::SlotRaw(core::kKnobSlots[core::kK3], low, 0.6f)) + 1.5f) < 0.06f);
+    go(Ev::kTurnRight, -1); // undo
+    CHECK(s.Get(ParamId::kLimDrive) == 0 && s.Get(ParamId::kTilt) == 0 && s.Get(ParamId::kLowGain) == low0);
+    go(Ev::kTurnRight, 3);
+    t += ui::Ui::kUndoMs + 10;
+    go(Ev::kTurnRight, -1); // too late to undo
+    CHECK(s.Get(ParamId::kLimDrive) == 15);
+
+    // the EQ plot draws the target's spectrum (slot 0), dashed
+    for(int k = 0; k < core::kNumKnobs; ++k)
+        m.knob[k] = core::kNeutral[k];
+    for(const ParamId id : {ParamId::kLowGain, ParamId::kTilt, ParamId::kLimDrive, ParamId::kCompDrive})
+        s.Set(id, core::Def(id).def);
     static core::ScopeData d;
-    for(int c = 0; c < core::ScopeData::kColumns; ++c)
-        d.ref[2][c] = 0;
-    d.ref_level[2] = -120;
-    d.ref_valid[2] = true;
-    s.Set(ParamId::kScopeNorm, 0);
+    for(int col = 0; col < core::ScopeData::kColumns; ++col)
+        d.ref[0][col] = 0;
+    d.ref_level[0] = -120;
+    d.ref_valid[0] = true;
     s.Set(ParamId::kScopeTilt, 0);
+    u.Targets(mt::Targets{});
     u.Scope(d);
     s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kEq));
-    core::Meters m;
-    ui::Canvas   with, without;
+    ui::Canvas with, without;
     u.Draw(with, m, t += 3000);
-    d.ref_valid[2] = false;
+    d.ref_valid[0] = false;
     u.Scope(d);
     u.Draw(without, m, t);
     int changed = 0;
     for(int y = 0; y < 32; ++y)
         for(int x = 0; x < 128; ++x)
             changed += with.Get(x, y) != without.Get(x, y) ? 1 : 0;
-    METRIC("EQ target: a flat reference changes %d pixels (dashed, 2 on 2 off: 64 expected)", changed);
+    METRIC("EQ target: a flat target spectrum changes %d pixels (dashed, 2 on 2 off: 64 expected)", changed);
     CHECK(changed == 64);
+    // and the targets' curve, dotted
+    tg = mt::Targets{};
+    tg.t[mt::kTargetTilt] = {6.0f, true, false, true};
+    u.Targets(tg);
+    u.Draw(with, m, t);
+    changed = 0;
+    for(int y = 0; y < 32; ++y)
+        for(int x = 0; x < 128; ++x)
+            changed += with.Get(x, y) != without.Get(x, y) ? 1 : 0;
+    METRIC("EQ targets' curve: TILT +6 dB dotted, %d pixels", changed);
+    CHECK(changed > 40);
 }
 
 TEST(ui_clock_pips_tempo_and_page)
@@ -997,8 +1140,7 @@ TEST(ui_tab_strip_shows_the_ring_while_the_left_encoder_turns)
     // a left turn shows it for 1.5 s after the last detent
     go(Ev::kTurnLeft, 1);
     go(Ev::kTurnLeft, 1);
-    go(Ev::kTurnLeft, 1);
-    go(Ev::kTurnLeft, 1); // EQ
+    go(Ev::kTurnLeft, 1); // TONE
     CHECK(u.CurrentPage() == core::Page::kEq && u.Navigating(t));
     u.Draw(strip, m, t);
     CHECK(u.Navigating(t + ui::Ui::kNavMs - 1) && !u.Navigating(t + ui::Ui::kNavMs));
@@ -1027,20 +1169,21 @@ TEST(ui_tab_strip_shows_the_ring_while_the_left_encoder_turns)
             dash_at = i;
         }
     }
-    CHECK(dots == pages - 1 && dash == 1 && dash_at == 4);
+    CHECK(dots == pages - 1 && dash == 1 && dash_at == 3);
 
-    // a left click (the block switch) keeps it; the right encoder, a hold left and a knob end it
+    // a left press (SHIFT) keeps it; the right encoder and a knob end it; SHIFT + a turn
+    // goes HOME, the strip up there
     go(Ev::kClickLeft);
-    CHECK(u.Navigating(t) && s.Get(ParamId::kEqOn) == 0);
-    go(Ev::kClickLeft);
+    CHECK(u.Navigating(t));
     go(Ev::kClickRight);
     CHECK(!u.Navigating(t));
     go(Ev::kTurnLeft, 1);
     go(Ev::kTurnRight, 1);
     CHECK(!u.Navigating(t));
+    u.Shift(true);
     go(Ev::kTurnLeft, 1);
-    go(Ev::kHoldLeft);
-    CHECK(!u.Navigating(t) && u.CurrentPage() == core::Page::kHome);
+    u.Shift(false);
+    CHECK(u.CurrentPage() == core::Page::kHome);
     go(Ev::kTurnLeft, -1);
     m.knob[2] = 0.5f; // K7 by hand: the touch view, and the strip goes
     u.Knobs(m.knob, t += 10);
@@ -1055,9 +1198,12 @@ TEST(ui_tab_strip_shows_the_ring_while_the_left_encoder_turns)
     {
         go(Ev::kTurnLeft, 1);
         u.Draw(c, m, t);
-        go(Ev::kClickLeft);
+        ParamId b;
+        if(ui::BlockParam(u.CurrentPage(), b))
+            s.Set(b, 0);
         u.Draw(c, m, t);
-        go(Ev::kClickLeft);
+        if(ui::BlockParam(u.CurrentPage(), b))
+            s.Set(b, 1);
         drawn += 2;
     }
 
@@ -1084,6 +1230,7 @@ TEST(ui_clock_followups)
     // AUTO with the delay in use in the footer, and a CLOCK STOPPED notice once a stop.
     static core::ParamStore s;
     s.Defaults();
+    s.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
     CountingHost h;
     ui::Ui       u(s, h);
     static core::Meters m;
@@ -1218,45 +1365,198 @@ TEST(ui_glitch_box_marker_wait_and_knobs)
     CHECK(playing > 600 && idle < 100 && wait25 == 7 && wait75 == 20);
     CHECK(u.FrameMs(t + 5000) == ui::Ui::kFastFrameMs); // the bar moves: full rate
 
-    // the marker on edit pages
-    for(int i = 0; i < 4 && u.CurrentPage() != core::Page::kGlitch; ++i)
+    // the marker on edit pages (CLOCK, where GRID and GLT QUANT went)
+    for(int i = 0; i < 4 && u.CurrentPage() != core::Page::kClock; ++i)
         u.Input({Ev::kTurnLeft, 1}, t += 10);
-    CHECK(u.CurrentPage() == core::Page::kGlitch);
+    CHECK(u.CurrentPage() == core::Page::kClock);
     t += 2000; // past the tab strip
     m.glitch = core::GlitchView{};
     u.Draw(c, m, t);
     const int off_marker = lit(105, 1, 108, 4);
-    ui::Canvas panel_repeat = c;
     m.glitch.playing = true;
     u.Draw(c, m, t);
     const int on_marker = lit(105, 1, 108, 4);
     CHECK(off_marker == 0 && on_marker == 16);
+    m.glitch = core::GlitchView{};
 
-    // K3 moves the panel's shape (TYPE's BASE REPEAT plus the knob)
-    m.glitch     = core::GlitchView{};
-    m.knob[7]    = 0.12f; // REPEAT + 1 = ROLL
+    // SHIFT: outlined in the header at once; a knob turned under it shows its shift
+    // parameter (SHIFT + K3: HPF), not the primary (LOW)
     u.Draw(c, m, t);
-    int changed = 0;
-    for(int y = 11; y < 32; ++y)
-        for(int x = 80; x < 128; ++x)
-            changed += c.Get(x, y) != panel_repeat.Get(x, y);
-    CHECK(changed > 20);
-    m.knob[7] = 0.0f;
-
-    // K5's touch view: DECAY, then PITCH past half way
+    const ui::Canvas plain = c;
+    u.Shift(true);
+    u.Draw(c, m, t);
+    int head = 0, below = 0;
+    for(int y = 0; y < 32; ++y)
+        for(int x = 0; x < 128; ++x)
+            (y <= 8 ? head : below) += c.Get(x, y) != plain.Get(x, y);
     u.Knobs(m.knob, t += 33);
-    m.knob[9] = 0.3f;
+    m.knob[core::kK3] = 0.7f;
+    u.Knobs(m.knob, t += 33);
+    u.Draw(c, m, t);
+    const ui::Canvas shifted = c;
+    u.Shift(false);
+    u.Input({Ev::kClickRight, 0}, t += 10);
+    m.knob[core::kK3] = 0.5f;
+    u.Knobs(m.knob, t += 33);
+    m.knob[core::kK3] = 0.7f;
+    u.Knobs(m.knob, t += 33);
+    u.Draw(c, m, t);
+    int differ = 0;
+    for(int y = 0; y < 32; ++y)
+        for(int x = 0; x < 128; ++x)
+            differ += c.Get(x, y) != shifted.Get(x, y);
+    METRIC("SHIFT: %d px change in the header, %d below; SHIFT + K3's touch view differs from K3's in %d px", head,
+           below, differ);
+    CHECK(head > 20 && below == 0 && u.Touching(t) && differ > 40);
+    u.Input({Ev::kClickRight, 0}, t += 10);
+    m.knob[core::kK3] = 0.5f;
+    u.Knobs(m.knob, t += 33);
+    t += 2000;
+
+    // Mini L's touch view: IN in dB, OFF at the bottom
+    u.Knobs(m.knob, t += 33);
+    m.knob[core::kMiniL] = 0.5f;
     u.Knobs(m.knob, t += 33);
     CHECK(u.Touching(t));
     u.Draw(c, m, t);
-    ui::Canvas decay = c;
-    m.knob[9] = 0.8f;
+    ui::Canvas in_db = c;
+    m.knob[core::kMiniL] = 0.01f;
     u.Knobs(m.knob, t += 33);
     u.Draw(c, m, t);
-    int head = 0;
-    for(int y = 0; y < 9; ++y)
-        for(int x = 20; x < 100; ++x)
-            head += c.Get(x, y) != decay.Get(x, y);
-    METRIC("K5 touch view: the header's name changes in %d px between 30%% (DECAY) and 80%% (PITCH)", head);
-    CHECK(head > 20);
+    int value = 0;
+    for(int y = 9; y < 28; ++y)
+        for(int x = 0; x < 80; ++x)
+            value += c.Get(x, y) != in_db.Get(x, y);
+    METRIC("mini L touch view: the value changes in %d px between 50%% (-18.5 dB) and 1%% (OFF)", value);
+    CHECK(value > 20);
+}
+
+TEST(ui_detail_off_shows_the_creative_settings)
+{
+    // DETAIL (TARGETS.md, P3): off by default, each page lists what you'd choose; on, every
+    // setting. No page over 9 items with it off; a page stays on its item when DETAIL
+    // changes, if that item is still listed.
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    CHECK(s.Get(ParamId::kDetail) == 0);
+    CHECK(!u.Enabled(core::Page::kCv)); // (not built yet)
+    struct Want
+    {
+        core::Page  page;
+        const char* names; // the parameters listed, in order ("" for an action)
+    };
+    const Want want[] = {
+        {core::Page::kEq, "BLOCK,HPF,LOW FREQ,MID FREQ,MID Q,HIGH FREQ"},
+        {core::Page::kComp, "BLOCK,,CHAR,RATIO,ATTACK,RELEASE,STEREO"},
+        {core::Page::kSat, "BLOCK,TYPE,MIX"},
+        {core::Page::kLimit, "BLOCK,LOOKAHEAD,RELEASE,REL MODE"},
+        {core::Page::kClock, "CLK OUT,INT BPM,DOWNBEAT,GLT QUANT"},
+        {core::Page::kSystem, "BYPASS,DETAIL,GATE,BRIGHTNESS,SAVER,BOOT,,"},
+        {core::Page::kKnobs, "TYPE,VARIATION,KNOB POP,DECAY,GLT FILTER"}, // the mastering BASEs are MATCH's
+    };
+    int worst = 0, wrong = 0;
+    for(int pi = 0; pi < core::kNumPages; ++pi)
+        worst = std::max(worst, u.ItemCount(static_cast<core::Page>(pi)));
+    uint32_t t = 1000;
+    for(const Want& w : want)
+    {
+        s.Set(ParamId::kUiPage, static_cast<int32_t>(w.page));
+        std::string got;
+        for(int i = 0; i < u.ItemCount(w.page); ++i)
+        {
+            const ui::Item it = u.CurrentItem();
+            got += (i ? "," : "") + std::string(it.action == ui::Action::kParam ? core::Def(it.id).name : "");
+            u.Input({Ev::kClickRight, 0}, t += 10);
+        }
+        if(got != w.names)
+        {
+            ++wrong;
+            std::printf("    %s: %s\n", core::names::kPages[static_cast<int>(w.page)], got.c_str());
+        }
+    }
+    METRIC("DETAIL off: at most %d items on a page; %d of %zu pages list other than the creative set", worst, wrong,
+           sizeof(want) / sizeof(want[0]));
+    CHECK(worst <= 9 && wrong == 0);
+
+    // on: everything, and COMP stays on RATIO
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kComp));
+    while(!(u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == ParamId::kCompRatio))
+        u.Input({Ev::kClickRight, 0}, t += 10);
+    s.Set(ParamId::kDetail, 1);
+    u.Input({Ev::kTurnRight, 0}, t += 10);
+    CHECK(u.ItemCount(core::Page::kComp) == 16 && u.ItemCount(core::Page::kEq) == 11);
+    CHECK(u.CurrentItem().id == ParamId::kCompRatio);
+    // and off again from KNEE (not listed): back to the first item
+    u.Input({Ev::kClickRight, 0}, t += 10);
+    CHECK(u.CurrentItem().id == ParamId::kCompKnee);
+    s.Set(ParamId::kDetail, 0);
+    u.Input({Ev::kTurnRight, 0}, t += 10);
+    CHECK(u.ItemCount(core::Page::kComp) == 7 && u.ItemIndex() == 0);
+}
+
+
+TEST(ui_touch_views_and_home_show_the_targets)
+{
+    // MATCH.md, Touch view with a target; TARGETS.md, HOME's MATCH view.
+    namespace mt = core::match;
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    uint32_t     t = 1000;
+    core::Meters m;
+    ui::Canvas   c;
+    for(int k = 0; k < core::kNumKnobs; ++k)
+        m.knob[k] = core::kNeutral[k];
+    auto touch = [&](int knob, float pos) {
+        u.Input({Ev::kClickRight, 0}, t += 10); // end any touch view
+        u.Knobs(m.knob, t += 1500);
+        m.knob[knob] = pos;
+        u.Knobs(m.knob, t += 33);
+        CHECK(u.Touching(t));
+        c.Clear();
+        u.Draw(c, m, t);
+    };
+    mt::Targets tg;
+    tg.t[mt::kTargetLimit] = {4.5f, true, false, true};
+    tg.t[mt::kTargetTilt]  = {-1.4f, true, false, true};
+    tg.t[mt::kTargetWidth] = {1.25f, true, true, true};
+    tg.t[mt::kTargetComp]  = {4.0f, true, false, true};
+    u.Targets(tg);
+    u.Knobs(m.knob, t);
+
+    touch(core::kMiniR, 0.05f); // LIMIT 1.5 dB, its target 4.5
+    CHECK(HasText(c, 82, 12, "TGT 4.5DB", ui::kFont4x6) && HasText(c, 82, 19, "UP 3.0DB", ui::kFont4x6));
+    CHECK(c.Get(1 + int(std::lround(0.15f * 125.0f)), 26)); // the tick's cap at 15% of the travel
+    touch(core::kMiniR, 0.16f); // 4.8 dB: within 0.5 of it
+    CHECK(HasText(c, 82, 11, "TGT 4.5DB", ui::kFont4x6) && HasText(c, 82, 18, "MATCH", ui::kFont6x8, true));
+    touch(core::kK8, 0.6f); // WIDTH, still measuring
+    CHECK(HasText(c, 82, 12, "TGT 125%", ui::kFont4x6) && HasText(c, 82, 19, "MEASURING", ui::kFont4x6));
+    s.Set(ParamId::kLimDrive, 110); // LIMIT's BASE 11 dB: its target is out of the knob's reach
+    touch(core::kMiniR, 0.1f);
+    CHECK(HasText(c, 82, 19, "BASE -6.5DB", ui::kFont4x6));
+    CHECK(c.Get(3, 25) && c.Get(3, 31)); // the arrowhead at the left end
+    s.Set(ParamId::kLimDrive, 0);
+    touch(core::kK7, 0.4f); // SAT DRIVE: no target, today's touch view
+    CHECK(HasText(c, 82, 13, "KNOB 40%", ui::kFont4x6));
+    u.Shift(true); // SHIFT + K5: TILT, its target on the line under SHIFT
+    s.Set(ParamId::kTilt, -20);
+    touch(core::kK5, 0.6f);
+    CHECK(HasText(c, 82, 22, "UP 0.6DB", ui::kFont4x6));
+    u.Shift(false);
+
+    // HOME, MATCH: COMP 4 dB to go, LIMIT 4.5, no target on LOW
+    u.Input({Ev::kClickRight, 0}, t += 10);
+    m.knob[core::kMiniR] = 0.0f;
+    m.knob[core::kK5]    = 0.5f;
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kHome));
+    s.Set(ParamId::kUiHomeView, 2);
+    c.Clear();
+    u.Draw(c, m, t += 3000);
+    CHECK(HasText(c, 66 + 62 - ui::Canvas::Width("+4.0", ui::kFont4x6), 8, "+4.0", ui::kFont4x6));
+    CHECK(HasText(c, 66 + 62 - ui::Canvas::Width("+4.5", ui::kFont4x6), 20, "+4.5", ui::kFont4x6));
+    CHECK(HasText(c, 62 - ui::Canvas::Width("--", ui::kFont4x6), 8, "--", ui::kFont4x6));
+    CHECK(c.Get(66 + 28 + 2, 10) && !c.Get(66 + 28 - 1, 10)); // CMP: 4 of 36 dB, filled right of the centre
 }

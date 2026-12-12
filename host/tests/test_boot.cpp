@@ -117,3 +117,45 @@ TEST(boot_safe_and_damaged)
         CHECK(r.from == BootFrom::kDefaults && r.notice != nullptr && std::strcmp(r.notice, "SETTINGS RESET") == 0);
     }
 }
+
+TEST(boot_brings_the_target_with_the_state_or_the_boot_preset)
+{
+    // M7: the state's target comes back with it; BOOT INIT or a factory preset start with
+    // none; a user preset with its own (kUiTarget follows).
+    auto make = [](int16_t loud) {
+        core::Target t;
+        t.valid = true;
+        t.loud  = loud;
+        t.plr   = 95;
+        return t;
+    };
+    auto up = [&](int32_t boot, core::ParamSet& out, core::Target& tgt, bool user_target) {
+        FakeFlash& f = Flash();
+        f            = FakeFlash();
+        core::Storage<FakeFlash> s(f);
+        core::ParamSet           tmp;
+        s.Boot(tmp);
+        core::ParamSet st = Saved(boot);
+        st.Set(ParamId::kUiTarget, core::kTargetTakeOut);
+        const core::Target mine = make(-120);
+        s.SaveSettings(st, &mine);
+        core::ParamSet user;
+        user.Defaults();
+        const core::Target theirs = make(-90);
+        s.SavePreset(1, user, 0, user_target ? &theirs : nullptr); // U2
+        core::Storage<FakeFlash> fresh(f);
+        return core::PowerUp(fresh, false, out, &tgt);
+    };
+    core::ParamSet out;
+    core::Target   tgt;
+    up(0, out, tgt, true); // LAST
+    CHECK(tgt.valid && tgt.loud == -120 && out.Get(ParamId::kUiTarget) == core::kTargetTakeOut);
+    up(1, out, tgt, true); // INIT
+    CHECK(!tgt.valid && out.Get(ParamId::kUiTarget) == 0);
+    up(2 + 2, out, tgt, true); // F3
+    CHECK(!tgt.valid && out.Get(ParamId::kUiTarget) == 0);
+    up(2 + core::kFactoryPresets + 1, out, tgt, true); // U2, with its target
+    CHECK(tgt.valid && tgt.loud == -90 && out.Get(ParamId::kUiTarget) == core::kFactoryPresets + 2);
+    up(2 + core::kFactoryPresets + 1, out, tgt, false); // U2 without one
+    CHECK(!tgt.valid && out.Get(ParamId::kUiTarget) == 0);
+}

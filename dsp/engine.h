@@ -34,6 +34,7 @@
 #include "dsp/master/limiter.h"
 #include "dsp/master/multiband.h"
 #include "dsp/master/saturator.h"
+#include "dsp/master/width.h"
 #include "dsp/util/math.h"
 #include "dsp/util/smooth.h"
 #include "dsp/master/gate.h"
@@ -43,7 +44,7 @@ namespace pollen
 {
 struct EngineParams
 {
-    float                  trim_db = 0.0f; // -24..24 (BASE + K1)
+    float                  trim_db = 0.0f; // -72..36 (IN TRIM's BASE + mini L); -100 or less: silent
     float                  out_db  = 0.0f; // OUTPUT, -60..0 after the limiter (BASE + mini R); -60: silent
     dsp::GateSettings      gate;           // after IN TRIM, keyed from the input (fix list F3)
     dsp::glitch::GlitchSettings    glitch;
@@ -51,6 +52,7 @@ struct EngineParams
     dsp::MultibandSettings comp;
     dsp::SaturatorSettings sat;
     dsp::LimiterSettings   limiter;
+    float                  width = 1.0f; // WIDTH (K8): the side's gain, 0-2, before the limiter
     bool                   bypass         = false; // the whole of Pollen
     bool                   glitch_bypass  = false;
     bool                   eq_bypass      = false;
@@ -71,8 +73,22 @@ enum EngineStage
     kNumEngineStages
 };
 
+// What the rolling targets measure (docs/plans/TARGETS.md, Rolling targets), summed over a
+// call: powers are (L^2 + R^2) / 2, mid ((L + R) / 2)^2, side ((L - R) / 2)^2. IN at the
+// converters (before IN), WID before the width stage (the knob doesn't move its own
+// measure), LIM at the limiter's input (before its drive), OUT what leaves the jacks.
+struct EngineSums
+{
+    float in_power = 0.0f, in_mid = 0.0f, in_side = 0.0f, in_peak = 0.0f;
+    float wid_mid = 0.0f, wid_side = 0.0f;
+    float lim_power = 0.0f, lim_peak = 0.0f;
+    float out_power = 0.0f, out_mid = 0.0f, out_side = 0.0f, out_peak = 0.0f;
+    int   n = 0;
+};
+
 struct EngineMeters
 {
+    EngineSums sums;
     uint32_t stage_cycles[kNumEngineStages] = {}; // summed over the call; 0 without a clock
     float in_peak[2]   = {}; // |x| before TRIM (the converter's), the most during the last call
     float trim_peak[2] = {}; // |x| after TRIM: what the chain is given
@@ -189,6 +205,7 @@ class Engine
         eq_.Init(sample_rate);
         comp_.Init(sample_rate);
         sat_.Init(sample_rate);
+        width_.Init(sample_rate);
         lim_.Init(sample_rate);
         dry_.Init(sample_rate);
         lim_dry_.Init(sample_rate);
@@ -203,7 +220,7 @@ class Engine
     // New settings; they glide (each block smooths its own).
     void Set(const EngineParams& p)
     {
-        trim_t_ = dsp::DbToGain(dsp::Clamp(p.trim_db, -24.0f, 24.0f));
+        trim_t_ = p.trim_db <= -100.0f ? 0.0f : dsp::DbToGain(dsp::Clamp(p.trim_db, -72.0f, 36.0f)); // IN: mini L can silence it
         out_t_  = p.out_db <= -59.95f ? 0.0f : dsp::DbToGain(p.out_db > 0.0f ? 0.0f : p.out_db);
         gate_.Set(p.gate);
         glitch_set_ = p.glitch;
@@ -212,6 +229,7 @@ class Engine
         comp_.SetTarget(p.comp);
         sat_.Set(p.sat);
         lim_.Set(p.limiter);
+        width_.Set(p.width);
         bypass_.target = p.bypass;
         eq_x_.target   = p.eq_bypass;
         comp_x_.target = p.comp_bypass;
@@ -226,6 +244,7 @@ class Engine
         comp_.Snap();
         sat_.Snap();
         lim_.Snap();
+        width_.Snap();
         trim_.Snap(trim_t_);
         out_.Snap(out_t_);
         for(engine::Xfade* x : {&bypass_, &glt_x_, &eq_x_, &comp_x_, &sat_x_, &lim_x_})
@@ -285,6 +304,8 @@ class Engine
             m.in_peak[c] = m.trim_peak[c] = m.out_peak[c] = 0.0f;
         for(float& g : m.band_gr_db)
             g = 0.0f;
+        m.sums   = EngineSums{};
+        m.sums.n = n;
         int done = 0;
         while(done < n)
         {
@@ -368,10 +389,14 @@ class Engine
         uint32_t t = Stamp();
         float* l = a_[0];
         float* r = a_[1];
+        EngineSums& su = m.sums;
         for(int i = 0; i < n; ++i)
         {
             m.in_peak[0] = std::fmax(m.in_peak[0], std::fabs(in[0][i]));
             m.in_peak[1] = std::fmax(m.in_peak[1], std::fabs(in[1][i]));
+            const float mi = 0.5f * (in[0][i] + in[1][i]), si = 0.5f * (in[0][i] - in[1][i]);
+            su.in_mid += mi * mi;
+            su.in_side += si * si; // (L^2 + R^2) / 2 = mid^2 + side^2
             const float g = trim_.Next(trim_t_, k_trim_);
             l[i]          = in[0][i] * g;
             r[i]          = in[1][i] * g;
@@ -379,6 +404,8 @@ class Engine
             m.trim_peak[1] = std::fmax(m.trim_peak[1], std::fabs(r[i]));
         }
         trim_.Settle(trim_t_, 1e-6f);
+        su.in_power = su.in_mid + su.in_side;
+        su.in_peak  = std::fmax(su.in_peak, std::fmax(m.in_peak[0], m.in_peak[1]));
 
         // Input gate: silence under its threshold, so the gain after it can't lift the floor
         gate_.Process(in[0], in[1], l, r, n);
@@ -433,12 +460,23 @@ class Engine
         sat_pos_ += static_cast<uint32_t>(n);
         sat_.Process(l, r, n);
         Blend(sat_x_, l, r, d_[0], d_[1], n);
+        for(int i = 0; i < n; ++i)
+        {
+            const float mi = 0.5f * (l[i] + r[i]), si = 0.5f * (l[i] - r[i]);
+            su.wid_mid += mi * mi;
+            su.wid_side += si * si;
+        }
+        width_.Process(l, r, n);
         Lap(m, kStageSat, t);
 
         // Limiter: its bypass is its input, delayed by its latency (which can move)
         lim_dry_.SetLength(lim_.Latency());
         for(int i = 0; i < n; ++i)
+        {
             lim_dry_.Tick(l[i], r[i], d_[0][i], d_[1][i]);
+            su.lim_power += 0.5f * (l[i] * l[i] + r[i] * r[i]);
+            su.lim_peak = std::fmax(su.lim_peak, std::fmax(std::fabs(l[i]), std::fabs(r[i])));
+        }
         lim_.Process(l, r, n);
         Blend(lim_x_, l, r, d_[0], d_[1], n);
 
@@ -478,7 +516,12 @@ class Engine
             out[1][i]     = yr;
             m.out_peak[0] = std::fmax(m.out_peak[0], std::fabs(yl));
             m.out_peak[1] = std::fmax(m.out_peak[1], std::fabs(yr));
+            const float mo = 0.5f * (yl + yr), so = 0.5f * (yl - yr);
+            su.out_mid += mo * mo;
+            su.out_side += so * so;
         }
+        su.out_power = su.out_mid + su.out_side;
+        su.out_peak  = std::fmax(su.out_peak, std::fmax(m.out_peak[0], m.out_peak[1]));
         Lap(m, kStageLimit, t);
     }
 
@@ -504,6 +547,7 @@ class Engine
     dsp::Eq             eq_;
     dsp::Multiband      comp_;
     dsp::Saturator      sat_;
+    dsp::Width          width_;
     dsp::Limiter        lim_;
     engine::FadedDelay  dry_, lim_dry_;
     engine::Xfade       bypass_, glt_x_, eq_x_, comp_x_, sat_x_, lim_x_;

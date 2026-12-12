@@ -74,6 +74,7 @@ namespace flag
     constexpr uint16_t kBand     = 1 << 6; // one of three per-band ids
     constexpr uint16_t kOffAtMin = 1 << 7; // raw == min reads OFF
     constexpr uint16_t kAutoAtMin = 1 << 8; // raw == min reads AUTO (the firmware works the value out)
+    constexpr uint16_t kDetail    = 1 << 9; // on its page only with SYSTEM -> DETAIL ON (TARGETS.md, P3)
 } // namespace flag
 
 // Append only. The comments give the page order.
@@ -170,6 +171,12 @@ enum class ParamId : uint16_t
     kGlitchRandom,
     kGlitchChance,
     kGlitchVariation,
+    // M7 part 1 (docs/plans/TARGETS.md)
+    kWidth,       // K8: the side's gain
+    kCompBalance, // SHIFT + K6: COMP's drive tilted between the low and high bands
+    kGlitchTone,  // SHIFT + K8: the GLITCH FILTER, -100 (LP) .. 0 (off) .. +100 (HP)
+    kDetail,      // SYSTEM: DETAIL, every setting on the pages (off: the creative ones)
+    kUiTarget,    // whose target is in use: 0 none, 1-24 a preset's (kUiPreset's numbers), 25 a take of IN, 26 of OUT
 
     kCount
 };
@@ -194,6 +201,9 @@ struct ParamDef
     int32_t            knob_range; // kKnob: raw steps across the knob's travel
 };
 
+// kUiTarget's values past the presets' 1-24: the target came from a take (MATCH -> CAPTURE).
+constexpr int32_t kTargetTakeIn = 25, kTargetTakeOut = 26;
+
 namespace names
 {
     inline constexpr const char* kOffOn[]     = {"OFF", "ON"};
@@ -204,9 +214,9 @@ namespace names
                                                   "U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9",
                                                   "U10", "U11", "U12", "U13", "U14", "U15", "U16"};
     inline constexpr const char* kKnobPop[]   = {"TOUCH", "PAGE", "OFF"};
-    inline constexpr const char* kPages[]     = {"-",    "HOME", "SCOPE", "GLITCH", "CLOCK",   "EQ",    "COMP",
+    inline constexpr const char* kPages[]     = {"-",    "HOME", "MATCH", "GLITCH", "CLOCK",   "TONE",  "COMP",
                                                  "SAT",  "LIMIT", "CV",   "KNOBS",  "PRESETS", "SYSTEM", "DEBUG"};
-    inline constexpr const char* kHomeView[]  = {"METERS", "BIG", "SCOPE"};
+    inline constexpr const char* kHomeView[]  = {"METERS", "BIG", "MATCH"};
     inline constexpr const char* kSlope[]     = {"12DB", "24DB"};
     inline constexpr const char* kChar[]      = {"VCA", "FET", "OPTO"};
     inline constexpr const char* kStereo[]    = {"LINK", "M/S"};
@@ -222,8 +232,9 @@ namespace names
     inline constexpr const char* kClockOut[]  = {"OFF", "BAR", "1/2", "1/4", "1/8", "1/16", "1/32", "PULSE"};
     // GLITCH (M6): dsp::kTypeNames' order; note values in whole notes (1/4 is a beat), BAR
     // is BAR LEN's beats (core::GridBeats, LengthBeats)
-    inline constexpr const char* kGlitchType[] = {"REPEAT", "ROLL", "REVERSE", "STOP", "START",
-                                                  "PITCH",  "SKIP", "GRAIN",   "CHOP", "CRUSH"};
+    // the ten types, then RANDOM (a type drawn at each press: TARGETS.md, The glitch, held)
+    inline constexpr const char* kGlitchType[] = {"REPEAT", "ROLL", "REVERSE", "STOP", "START", "PITCH",
+                                                  "SKIP",   "GRAIN", "CHOP",   "CRUSH", "RANDOM"};
     inline constexpr const char* kGrid[]       = {"1/64", "1/32T", "1/64D", "1/32", "1/16T", "1/32D",
                                                   "1/16", "1/8T",  "1/16D", "1/8",  "1/4T",  "1/8D",
                                                   "1/4",  "1/2T",  "1/4D",  "1/2",  "1/2D",  "1 BAR"};
@@ -280,19 +291,21 @@ namespace detail
     // then CHAR 1, THRESH 2 ... MUTE 9; then the globals.
     constexpr ParamDef kBandDefs[] = {
         Enum(ParamId::kCompChar, "CHAR", names::kChar, 0, Page::kComp, 1, kSound | kXfade),
-        Lin(ParamId::kCompThresh, "THRESH", -480, 0, -120, 0.1f, Unit::kDb, Page::kComp, 2, kSound | kSmooth),
+        Lin(ParamId::kCompThresh, "THRESH", -480, 0, -120, 0.1f, Unit::kDb, Page::kComp, 2, kSound | kSmooth | kDetail),
         Lin(ParamId::kCompRatio, "RATIO", 10, 500, 40, 0.1f, Unit::kRatio, Page::kComp, 3, kSound | kSmooth),
-        Lin(ParamId::kCompKnee, "KNEE", 0, 240, 60, 0.1f, Unit::kDb, Page::kComp, 4, kSound | kSmooth),
+        Lin(ParamId::kCompKnee, "KNEE", 0, 240, 60, 0.1f, Unit::kDb, Page::kComp, 4, kSound | kSmooth | kDetail),
         Log(ParamId::kCompAttack, "ATTACK", -40, 80, 40, 1.0f, 40.0f, Unit::kMs, Page::kComp, 5, kSound | kSmooth),
         Log(ParamId::kCompRelease, "RELEASE", 40, 139, 87, 1.0f, 40.0f, Unit::kMs, Page::kComp, 6, kSound | kSmooth),
-        Lin(ParamId::kCompMakeup, "MAKEUP", -120, 240, 0, 0.1f, Unit::kDb, Page::kComp, 7, kSound | kSmooth),
-        Enum(ParamId::kCompSolo, "SOLO", names::kOffOn, 0, Page::kComp, 8, kSound | kSmooth),
-        Enum(ParamId::kCompMute, "MUTE", names::kOffOn, 0, Page::kComp, 9, kSound | kSmooth),
+        // MAKEUP: AUTO at the bottom (raw -121, the default; P6), then -12 .. +24 dB
+        Lin(ParamId::kCompMakeup, "MAKEUP", -121, 240, -121, 0.1f, Unit::kDb, Page::kComp, 7,
+            kSound | kSmooth | kAutoAtMin | kDetail),
+        Enum(ParamId::kCompSolo, "SOLO", names::kOffOn, 0, Page::kComp, 8, kSound | kSmooth | kDetail),
+        Enum(ParamId::kCompMute, "MUTE", names::kOffOn, 0, Page::kComp, 9, kSound | kSmooth | kDetail),
     };
 
     constexpr ParamDef kOne[] = {
         Enum(ParamId::kBypass, "BYPASS", names::kOffOn, 0, Page::kSystem, 0, kSaved | kXfade),
-        Lin(ParamId::kInTrim, "IN TRIM", -240, 240, 0, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kSmooth | kKnob | kCv, 240),
+        Lin(ParamId::kInTrim, "IN TRIM", -240, 240, 0, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kSmooth | kDetail),
         Lin(ParamId::kBrightness, "BRIGHTNESS", 1, 16, 8, 1.0f, Unit::kNone, Page::kSystem, 2, kSaved),
         Lin(ParamId::kSaver, "SAVER", 0, 60, 10, 1.0f, Unit::kMin, Page::kSystem, 3, kSaved | kOffAtMin),
         Enum(ParamId::kBoot, "BOOT", names::kBoot, 0, Page::kSystem, 4, kSaved),
@@ -302,96 +315,114 @@ namespace detail
         Enum(ParamId::kUiPreset, "PRESET", names::kPresetSlot, 0, Page::kNone, 0, kSaved),
         Enum(ParamId::kUiEdited, "EDITED", names::kOffOn, 0, Page::kNone, 0, kSaved),
 
-        Enum(ParamId::kEqOn, "EQ", names::kOffOn, 1, Page::kEq, 0, kSound | kXfade),
+        Enum(ParamId::kEqOn, "BLOCK", names::kOffOn, 1, Page::kEq, 0, kSound | kXfade),
         // 80 steps a decade (~1/24 octave) on every frequency: 100 Hz, 1 kHz, 10 kHz exact
         Log(ParamId::kHpf, "HPF", 23, 94, 23, 10.0f, 80.0f, Unit::kHz, Page::kEq, 1, kSound | kSmooth | kOffAtMin),
-        Enum(ParamId::kHpfSlope, "HPF SLOPE", names::kSlope, 0, Page::kEq, 2, kSound | kXfade),
-        Lin(ParamId::kLowGain, "LOW GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 3, kSound | kSmooth),
+        Enum(ParamId::kHpfSlope, "HPF SLOPE", names::kSlope, 0, Page::kEq, 2, kSound | kXfade | kDetail),
+        Lin(ParamId::kLowGain, "LOW GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 3,
+            kSound | kSmooth | kKnob | kCv | kDetail, 240),
         Log(ParamId::kLowFreq, "LOW FREQ", 38, 118, 80, 10.0f, 80.0f, Unit::kHz, Page::kEq, 4, kSound | kSmooth),
-        Lin(ParamId::kBellGain, "BELL GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 5, kSound | kSmooth),
-        Log(ParamId::kBellFreq, "BELL FREQ", 80, 232, 160, 10.0f, 80.0f, Unit::kHz, Page::kEq, 6, kSound | kSmooth),
-        Log(ParamId::kBellQ, "BELL Q", -21, 24, -6, 1.0f, 40.0f, Unit::kNone, Page::kEq, 7, kSound | kSmooth),
-        Lin(ParamId::kHighGain, "HIGH GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 8, kSound | kSmooth),
+        // MID (K4): the bell, named for its knob since M7
+        Lin(ParamId::kBellGain, "MID GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 5,
+            kSound | kSmooth | kKnob | kCv | kDetail, 240),
+        Log(ParamId::kBellFreq, "MID FREQ", 80, 232, 160, 10.0f, 80.0f, Unit::kHz, Page::kEq, 6, kSound | kSmooth),
+        Log(ParamId::kBellQ, "MID Q", -21, 24, -6, 1.0f, 40.0f, Unit::kNone, Page::kEq, 7, kSound | kSmooth),
+        Lin(ParamId::kHighGain, "HIGH GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 8,
+            kSound | kSmooth | kKnob | kCv | kDetail, 240),
         Log(ParamId::kHighFreq, "HIGH FREQ", 184, 256, 232, 10.0f, 80.0f, Unit::kHz, Page::kEq, 9, kSound | kSmooth),
-        Lin(ParamId::kTilt, "TILT", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 10, kSound | kSmooth | kKnob, 240),
+        Lin(ParamId::kTilt, "TILT", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 10, kSound | kSmooth | kDetail),
 
-        Enum(ParamId::kCompOn, "COMP", names::kOffOn, 1, Page::kComp, 0, kSound | kXfade),
-        Log(ParamId::kXoverLo, "XOVER LO", 62, 136, 86, 10.0f, 80.0f, Unit::kHz, Page::kComp, 10, kSound | kSmooth),
-        Log(ParamId::kXoverHi, "XOVER HI", 160, 240, 192, 10.0f, 80.0f, Unit::kHz, Page::kComp, 11, kSound | kSmooth),
+        Enum(ParamId::kCompOn, "BLOCK", names::kOffOn, 1, Page::kComp, 0, kSound | kXfade),
+        Log(ParamId::kXoverLo, "XOVER LO", 62, 136, 86, 10.0f, 80.0f, Unit::kHz, Page::kComp, 10, kSound | kSmooth | kDetail),
+        Log(ParamId::kXoverHi, "XOVER HI", 160, 240, 192, 10.0f, 80.0f, Unit::kHz, Page::kComp, 11, kSound | kSmooth | kDetail),
         Enum(ParamId::kStereo, "STEREO", names::kStereo, 0, Page::kComp, 12, kSound | kXfade),
         Log(ParamId::kScHpf, "SC HPF", 23, 104, 23, 10.0f, 80.0f, Unit::kHz, Page::kComp, 13,
-            kSound | kSmooth | kOffAtMin),
-        Lin(ParamId::kCompDrive, "COMP", 0, 360, 0, 0.1f, Unit::kDb, Page::kKnobs, 5, kSound | kSmooth | kKnob | kCv, 360),
+            kSound | kSmooth | kOffAtMin | kDetail),
+        Lin(ParamId::kCompDrive, "COMP", 0, 360, 0, 0.1f, Unit::kDb, Page::kKnobs, 5, kSound | kSmooth | kKnob | kCv | kDetail, 360),
 
-        Enum(ParamId::kSatOn, "SAT", names::kOffOn, 1, Page::kSat, 0, kSound | kXfade),
+        Enum(ParamId::kSatOn, "BLOCK", names::kOffOn, 1, Page::kSat, 0, kSound | kXfade),
         Enum(ParamId::kSatType, "TYPE", names::kSatType, 0, Page::kSat, 1, kSound | kXfade),
-        Lin(ParamId::kSatDrive, "DRIVE", 0, 480, 0, 0.1f, Unit::kDb, Page::kSat, 2, kSound | kSmooth | kKnob | kCv, 480),
+        Lin(ParamId::kSatDrive, "DRIVE", 0, 480, 0, 0.1f, Unit::kDb, Page::kSat, 2, kSound | kSmooth | kKnob | kCv | kDetail, 480),
         Lin(ParamId::kSatMix, "MIX", 0, 100, 100, 0.01f, Unit::kPct, Page::kSat, 3, kSound | kSmooth),
-        Lin(ParamId::kSatOutput, "OUTPUT", -120, 120, 0, 0.1f, Unit::kDb, Page::kSat, 4, kSound | kSmooth),
+        Lin(ParamId::kSatOutput, "OUTPUT", -120, 120, 0, 0.1f, Unit::kDb, Page::kSat, 4, kSound | kSmooth | kDetail),
 
-        Enum(ParamId::kLimOn, "LIMIT", names::kOffOn, 1, Page::kLimit, 0, kSound | kXfade),
-        Lin(ParamId::kCeiling, "CEILING", -120, 0, -3, 0.1f, Unit::kDb, Page::kLimit, 1, kSound | kSmooth),
-        Lin(ParamId::kLimDrive, "LIMIT", 0, 300, 0, 0.1f, Unit::kDb, Page::kLimit, 2, kSound | kSmooth | kKnob | kCv, 300),
+        Enum(ParamId::kLimOn, "BLOCK", names::kOffOn, 1, Page::kLimit, 0, kSound | kXfade),
+        Lin(ParamId::kCeiling, "CEILING", -120, 0, -3, 0.1f, Unit::kDb, Page::kLimit, 1, kSound | kSmooth | kDetail),
+        Lin(ParamId::kLimDrive, "LIMIT", 0, 300, 0, 0.1f, Unit::kDb, Page::kLimit, 2, kSound | kSmooth | kKnob | kDetail, 300),
         Lin(ParamId::kLookahead, "LOOKAHEAD", 10, 50, 20, 0.1f, Unit::kMs, Page::kLimit, 3, kSound | kXfade),
         Log(ParamId::kLimRelease, "RELEASE", 40, 120, 76, 1.0f, 40.0f, Unit::kMs, Page::kLimit, 4, kSound | kSmooth),
         Enum(ParamId::kLimRelMode, "REL MODE", names::kRelMode, 1, Page::kLimit, 5, kSound | kXfade),
-        Enum(ParamId::kTruePeak, "TRUE PEAK", names::kTruePeak, 2, Page::kLimit, 6, kSound | kXfade),
+        Enum(ParamId::kTruePeak, "TRUE PEAK", names::kTruePeak, 2, Page::kLimit, 6, kSound | kXfade | kDetail),
 
-        // The rig's output level, not the sound: saved, never in a preset. Mini R cuts from
-        // this BASE (fully clockwise) by up to 60 dB; at -60 dB the engine is silent.
-        Lin(ParamId::kOutput, "OUTPUT", -600, 0, 0, 0.1f, Unit::kDb, Page::kKnobs, 7, kSaved | kSmooth | kKnob, 600),
+        // The rig's output level, not the sound: saved, never in a preset. No knob since M7
+        // (the ceiling lands on 0 dBFS, TARGETS.md): SYSTEM with DETAIL on; at -60 dB silent.
+        Lin(ParamId::kOutput, "OUTPUT", -600, 0, 0, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kSmooth | kDetail),
 
         // SCOPE (SCOPE.md, Spectrum scope): the rig's, saved, never in a preset. Order 2 is
         // CAPTURE (a UI action).
         Enum(ParamId::kScopeView, "VIEW", names::kScopeView, 0, Page::kScope, 0, kSaved),
-        Enum(ParamId::kScopeSlot, "SLOT", names::kScopeSlot, 0, Page::kScope, 1, kSaved),
-        Enum(ParamId::kScopeSource, "SOURCE", names::kScopeSrc, 0, Page::kScope, 3, kSaved),
-        Lin(ParamId::kScopeAvg, "AVG TIME", 30, 100, 50, 0.1f, Unit::kSec, Page::kScope, 4, kSaved),
-        Lin(ParamId::kScopeTilt, "TILT", 0, 9, 9, 0.5f, Unit::kDbOct, Page::kScope, 5, kSaved),
-        Lin(ParamId::kScopeRange, "RANGE", 2, 4, 3, 12.0f, Unit::kDb, Page::kScope, 6, kSaved),
-        Enum(ParamId::kScopeChannel, "CHANNEL", names::kScopeChan, 0, Page::kScope, 7, kSaved),
-        Enum(ParamId::kScopeNorm, "NORMALISE", names::kOffOn, 1, Page::kScope, 8, kSaved),
-        Lin(ParamId::kScopeFall, "FALL", 5, 60, 20, 1.0f, Unit::kDbSec, Page::kScope, 9, kSaved),
+        Enum(ParamId::kScopeSlot, "SLOT", names::kScopeSlot, 0, Page::kNone, 1, kSaved),
+        Enum(ParamId::kScopeSource, "SOURCE", names::kScopeSrc, 0, Page::kScope, 3, kSaved | kDetail),
+        Lin(ParamId::kScopeAvg, "AVG TIME", 30, 100, 50, 0.1f, Unit::kSec, Page::kNone, 4, kSaved | kDetail),
+        Lin(ParamId::kScopeTilt, "TILT", 0, 9, 9, 0.5f, Unit::kDbOct, Page::kScope, 5, kSaved | kDetail),
+        Lin(ParamId::kScopeRange, "RANGE", 2, 4, 3, 12.0f, Unit::kDb, Page::kScope, 6, kSaved | kDetail),
+        Enum(ParamId::kScopeChannel, "CHANNEL", names::kScopeChan, 0, Page::kScope, 7, kSaved | kDetail),
+        Enum(ParamId::kScopeNorm, "NORMALISE", names::kOffOn, 1, Page::kNone, 8, kSaved | kDetail),
+        Lin(ParamId::kScopeFall, "FALL", 5, 60, 20, 1.0f, Unit::kDbSec, Page::kScope, 9, kSaved | kDetail),
 
         // The input gate (fix list F3): the rig's, saved, never in a preset. Shares IN TRIM's
         // place, so it follows it on SYSTEM. dBFS at the input; OFF at the bottom.
         Lin(ParamId::kGate, "GATE", -900, -400, -700, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kOffAtMin),
         // ARCHITECTURE.md, Diagnostics: off by default; ON adds the DEBUG page to the ring.
-        Enum(ParamId::kDebugPage, "DEBUG PAGE", names::kOffOn, 0, Page::kSystem, 5, kSaved),
+        Enum(ParamId::kDebugPage, "DEBUG PAGE", names::kOffOn, 0, Page::kSystem, 5, kSaved | kDetail),
         // SCOPE: FROM, then CAPTURE (a UI action, three turns) puts it in SLOT.
-        Enum(ParamId::kScopeFrom, "FROM", names::kScopeFrom, 0, Page::kScope, 2, kSaved),
+        Enum(ParamId::kScopeFrom, "FROM", names::kScopeFrom, 0, Page::kNone, 2, kSaved),
 
         // CLOCK (M5, UX.md): the rig's, saved, never in a preset. PPQN of the clock on SYNC;
         // BAR LEN in beats (the pips, ROLL's bar, CLK OUT BAR); what Clock L carries
         // (core::ClockDiv) and how late; the tempo with no clock (taps set it too).
-        Enum(ParamId::kClockPpqn, "PPQN", names::kPpqn, 2, Page::kClock, 0, kSaved),
-        Lin(ParamId::kBarLen, "BAR LEN", 1, 16, 4, 1.0f, Unit::kNone, Page::kClock, 1, kSaved),
+        Enum(ParamId::kClockPpqn, "PPQN", names::kPpqn, 2, Page::kClock, 0, kSaved | kDetail),
+        Lin(ParamId::kBarLen, "BAR LEN", 1, 16, 4, 1.0f, Unit::kNone, Page::kClock, 1, kSaved | kDetail),
         Enum(ParamId::kClockOut, "CLK OUT", names::kClockOut, 3, Page::kClock, 2, kSaved),
         // OUT DELAY: AUTO (raw -1, the default; plan C5) follows the audio's latency
-        Lin(ParamId::kClockDelay, "OUT DELAY", -1, 500, -1, 0.1f, Unit::kMs, Page::kClock, 3, kSaved | kAutoAtMin),
+        Lin(ParamId::kClockDelay, "OUT DELAY", -1, 500, -1, 0.1f, Unit::kMs, Page::kClock, 3, kSaved | kAutoAtMin | kDetail),
         Lin(ParamId::kIntBpm, "INT BPM", 400, 3000, 1200, 0.1f, Unit::kBpm, Page::kClock, 4, kSaved),
         Lin(ParamId::kClockDownbeat, "DOWNBEAT", -15, 15, 0, 1.0f, Unit::kBeat, Page::kClock, 5, 0),
 
-        // GLITCH (M6, docs/plans/M6.md): the sound, so in presets. Left click switches the
-        // block (GLT). Knobs: K2 CHANCE, K3 TYPE (scans the types, wrapping), K4 VARIATION,
-        // K5 DECAY then PITCH (core::ToEngine). Glitches take their settings at each repeat,
-        // through the splice, so none of these needs smoothing.
-        Enum(ParamId::kGlitchOn, "GLITCH", names::kOffOn, 1, Page::kGlitch, 0, kSound | kXfade),
-        Knobbed(Enum(ParamId::kGlitchType, "TYPE", names::kGlitchType, 0, Page::kGlitch, 1, kSound), 9),
-        Enum(ParamId::kGlitchGrid, "GRID", names::kGrid, 6, Page::kGlitch, 2, kSound),
-        Enum(ParamId::kGlitchLength, "LENGTH", names::kLength, 2, Page::kGlitch, 3, kSound),
-        Enum(ParamId::kGlitchTrigger, "TRIGGER", names::kTrigger, 0, Page::kGlitch, 4, kSound),
-        Enum(ParamId::kGlitchQuantise, "QUANTISE", names::kQuantise, 1, Page::kGlitch, 5, kSound),
-        Enum(ParamId::kGlitchMix, "MIX MODE", names::kMixMode, 0, Page::kGlitch, 6, kSound),
-        Lin(ParamId::kGlitchSmooth, "SMOOTH", 5, 100, 20, 0.1f, Unit::kMs, Page::kGlitch, 7, kSound),
-        Lin(ParamId::kGlitchDecay, "DECAY", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 8, kSound | kKnob | kCv, 100),
-        Enum(ParamId::kGlitchFilter, "FILTER", names::kFilter, 0, Page::kGlitch, 9, kSound),
-        Lin(ParamId::kGlitchFiltAmt, "FILTER AMT", 0, 100, 50, 0.01f, Unit::kPct, Page::kGlitch, 10, kSound),
-        Lin(ParamId::kGlitchCrush, "CRUSH", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 11, kSound),
-        Lin(ParamId::kGlitchRandom, "RANDOM", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 12, kSound),
-        Lin(ParamId::kGlitchChance, "CHANCE", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 13, kSound | kKnob | kCv, 100),
-        Lin(ParamId::kGlitchVariation, "VARIATION", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 14,
+        // GLITCH (M6, docs/plans/M6.md; held since M7, TARGETS.md): the sound, so in presets.
+        // No page of its own: K1 TYPE, K2 VARIATION, SHIFT + K1 GRID, SHIFT + K2 DECAY then
+        // PITCH, SHIFT + K8 the GLITCH FILTER (core::ToGlitch). GRID and QUANTISE's BASEs are on
+        // CLOCK, DECAY's on KNOBS. The rest went with the page (Page::kNone): their ids stay
+        // as storage keys, and ToGlitch ignores them. Glitches take their settings at each
+        // repeat, through the splice, so none of these needs smoothing.
+        Enum(ParamId::kGlitchOn, "GLITCH", names::kOffOn, 1, Page::kNone, 0, kSound | kXfade),
+        Knobbed(Enum(ParamId::kGlitchType, "TYPE", names::kGlitchType, 0, Page::kNone, 0, kSound), 10),
+        Enum(ParamId::kGlitchGrid, "GRID", names::kGrid, 6, Page::kClock, 7, kSound | kDetail),
+        Enum(ParamId::kGlitchLength, "LENGTH", names::kLength, 2, Page::kNone, 0, kSound),
+        Enum(ParamId::kGlitchTrigger, "TRIGGER", names::kTrigger, 0, Page::kNone, 0, kSound),
+        Enum(ParamId::kGlitchQuantise, "GLT QUANT", names::kQuantise, 1, Page::kClock, 6, kSound),
+        Enum(ParamId::kGlitchMix, "MIX MODE", names::kMixMode, 0, Page::kNone, 0, kSound),
+        Lin(ParamId::kGlitchSmooth, "SMOOTH", 5, 100, 20, 0.1f, Unit::kMs, Page::kNone, 0, kSound),
+        // DECAY then PITCH (SHIFT + K2): 0-100% each repeat quieter, then on to 200% with
+        // DECAY full and the repeats dropping to -12 st
+        Lin(ParamId::kGlitchDecay, "DECAY", 0, 200, 0, 0.01f, Unit::kPct, Page::kKnobs, 11, kSound),
+        Enum(ParamId::kGlitchFilter, "FILTER", names::kFilter, 0, Page::kNone, 0, kSound),
+        Lin(ParamId::kGlitchFiltAmt, "FILTER AMT", 0, 100, 50, 0.01f, Unit::kPct, Page::kNone, 0, kSound),
+        Lin(ParamId::kGlitchCrush, "CRUSH", 0, 100, 0, 0.01f, Unit::kPct, Page::kNone, 0, kSound),
+        Lin(ParamId::kGlitchRandom, "RANDOM", 0, 100, 0, 0.01f, Unit::kPct, Page::kNone, 0, kSound),
+        Lin(ParamId::kGlitchChance, "CHANCE", 0, 100, 0, 0.01f, Unit::kPct, Page::kNone, 0, kSound),
+        Lin(ParamId::kGlitchVariation, "VARIATION", 0, 100, 0, 0.01f, Unit::kPct, Page::kNone, 0,
             kSound | kKnob | kCv, 100),
+
+        // M7 part 1 (docs/plans/TARGETS.md). WIDTH on K8, centred on its BASE (+-100%);
+        // BALANCE on SHIFT + K6: + drives the high band harder and the low band less.
+        Lin(ParamId::kWidth, "WIDTH", 0, 200, 100, 0.01f, Unit::kPct, Page::kKnobs, 9, kSound | kSmooth | kKnob | kCv | kDetail, 200),
+        Lin(ParamId::kCompBalance, "BALANCE", -120, 120, 0, 0.1f, Unit::kDb, Page::kComp, 14, kSound | kSmooth | kDetail),
+        // The GLITCH FILTER (SHIFT + K8): one control for FILTER and FILTER AMT on the repeats
+        Lin(ParamId::kGlitchTone, "GLT FILTER", -100, 100, 0, 0.01f, Unit::kPct, Page::kKnobs, 12, kSound),
+        // DETAIL (TARGETS.md, P3): off, the pages show what you'd choose; on, everything
+        Enum(ParamId::kDetail, "DETAIL", names::kOffOn, 0, Page::kSystem, 0, kSaved),
+        Lin(ParamId::kUiTarget, "TARGET", 0, kTargetTakeOut, 0, 1.0f, Unit::kNone, Page::kNone, 0, kSaved),
     };
 
     struct Table

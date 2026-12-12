@@ -483,3 +483,50 @@ TEST(detector_settings_settle_exactly_after_a_move)
     check(CompOpto{}, CompOpto{}, "OPTO");
     CHECK(worst == 0.0);
 }
+
+TEST(multiband_makeup_auto_follows_each_bands_gain_reduction)
+{
+    // MAKEUP AUTO (TARGETS.md, P6): a 500 Hz tone compressed in the mid band comes back to
+    // its own level over ~3 s, whatever the threshold; a step in drive moves it without a
+    // click; a band left alone gets no makeup.
+    for(float threshold : {-12.0f, -24.0f})
+    {
+        Multiband mb;
+        mb.Init();
+        MultibandSettings s;
+        s.xover_lo_hz = 60;
+        s.xover_hi_hz = 10000;
+        for(auto& b : s.band)
+        {
+            b.comp        = Comp(threshold, 4, 0, 5, 100);
+            b.makeup_auto = true;
+        }
+        mb.SetTarget(s);
+        mb.Snap();
+        const int          n = 48000 * 24;
+        std::vector<float> l = measure::Sine(500, 0.5, n), r = l;
+        run::Multiband(mb, l, r, [&](int block) {
+            if(block == 12 * 48000 / 48) // 12 s in: 6 dB more drive
+            {
+                s.drive_db = 6.0f;
+                mb.SetTarget(s);
+            }
+        });
+        auto level = [&](double t0) {
+            double e = 0;
+            const int a = static_cast<int>(t0 * 48000);
+            for(int i = a; i < a + 4800; ++i)
+                e += double(l[i]) * l[i];
+            return Db(std::sqrt(e / 4800) / (0.5 / std::sqrt(2.0)));
+        };
+        const double early = level(0.2), settled = level(11.5), after = level(23.5);
+        const double click = Db(measure::Peak(run::ClickResidual(l), 4800) / 0.5);
+        METRIC("MAKEUP AUTO (3 s), threshold %.0f dB: tone at %.1f dB 0.2 s in, %.2f dB at 11.5 s (makeup %.1f dB), %.2f "
+               "dB 11.5 s after 6 dB more drive; low band's makeup %.2f dB; residual above 6 kHz %.1f dB",
+               double(threshold), early, settled, double(mb.AutoMakeupDb(1)), after, double(mb.AutoMakeupDb(0)), click);
+        CHECK(early < -2.0);
+        CHECK(std::fabs(settled) < 1.0 && std::fabs(after) < 1.0);
+        CHECK(mb.AutoMakeupDb(0) < 0.1f);
+        CHECK(click < -80.0);
+    }
+}

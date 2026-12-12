@@ -132,7 +132,7 @@ struct StrictHost final : pollen::ui::UiHost
 {
     int  n = 0;
     void InitAll() override { ++n; }
-    bool LoadPreset(int slot) override { return slot > 0; }
+    bool LoadPreset(int slot, int) override { return slot > 0; }
     bool SavePreset(int slot) override { return slot > 8; }
     bool UserSlot(int, int& origin) const override
     {
@@ -211,4 +211,49 @@ void StrictCheckGlitch(float* l, float* r, int n, float* ring)
     g.Set(pollen::dsp::glitch::GlitchSettings{});
     g.Process(l, r, n, pollen::dsp::glitch::GridIn{}, pollen::dsp::glitch::GateIn{});
     (void)g.Playing();
+}
+
+#include "core/match.h"
+
+float StrictCheckMatch(const float* diff, const bool* valid, float peak, float power, bool moving, uint32_t now)
+{
+    namespace m = pollen::core::match;
+    static m::LimiterWindows w;
+    static m::TargetHold     h;
+    w.Push(peak, power);
+    const m::ToneGains  g = m::FitTone(diff, valid, m::ToneBands{}, m::ToneGains{});
+    const m::DriveTarget d = m::SolveLimitDrive(w, 9.0f, 12.0f, 4.0f, -1.0f, 80.0f);
+    h.Tick(now, moving, true, d.drive);
+    return static_cast<float>(g.tilt) + h.Value() + m::WidthTarget(0.2f, 0.3f) + m::InputGainTarget(-20.0f);
+}
+
+#include "core/target.h"
+
+int StrictCheckTarget(const float* raw, float peak, float power)
+{
+    static pollen::core::TargetTaker tk;
+    tk.Window(peak, power, 0.1f * power, power);
+    tk.Frame(raw);
+    const float gr[3] = {1.0f, 2.0f, 3.0f};
+    tk.Gr(gr);
+    const pollen::core::Target t = tk.Finish();
+    uint8_t v[pollen::core::target::kPairs][4];
+    pollen::core::target::Pack(t, v);
+    pollen::core::target::Reader r;
+    for(int k = 0; k < pollen::core::target::kPairs; ++k)
+        r.Take(static_cast<uint16_t>(pollen::core::target::kId0 + k), v[k]);
+    pollen::core::Target back;
+    return r.Done(back) ? back.plr : 0;
+}
+
+#include "core/shift.h"
+
+bool StrictCheckShift(bool down, float k3)
+{
+    static pollen::core::ParamStore st;
+    static pollen::core::ShiftLayer sh;
+    pollen::core::KnobInputs        k;
+    k[pollen::core::kK3] = k3;
+    sh.SetDown(down);
+    return sh.Process(k, st);
 }

@@ -174,7 +174,7 @@ def item_corner(s, index, count, y0=10):
     s.text(W - w, y0, t, F4)
 
 
-RING_NOW = ["HOM", "SCP", "GLT", "CLK", "EQ", "CMP", "SAT", "LIM", "KNB", "PRE", "SYS"]  # the ring's pages today (M6)
+RING_NOW = ["HOM", "MAT", "CLK", "TON", "CMP", "SAT", "LIM", "PRE", "KNB", "SYS"]  # the ring's pages today (M7, TARGETS.md)
 
 
 def tab_strip(s, tags, index, on=True, rule=True):
@@ -305,14 +305,31 @@ def sc_trace(s, tr, octs, y0=SC_Y0, y1=SC_Y1):
         s.vline(c, a, b)
 
 
+def sc_norm(live, ref):
+    """NORMALISE (always on since M7, MATCH.md): the target moved to the live level over 100 Hz-5 kHz
+    (core::NormOffset)."""
+    sm, n = 0.0, 0
+    for c in range(W):
+        if 100.0 <= sc_hz(c) <= 5000.0:
+            sm += f32(live[c] - f32(0.5 * ref[c]))
+            n += 1
+    return f32(sm / n)
+
+
+def sc_ref_db(ref, norm):
+    """The target's level at a column as the scope draws it: its trace plus NORMALISE's offset."""
+    return [f32(f32(0.5 * r) + norm) for r in ref]
+
+
 def sc_band_diffs(live, ref):
-    """Live minus the reference over each compressor band's columns (XOVER LO and HI at their defaults)."""
+    """Live minus the target over each compressor band's columns (XOVER LO and HI at their defaults)."""
     xo = (f32(log_param(86)), f32(log_param(192)))
+    rdb = sc_ref_db(ref, sc_norm(live, ref))
     sums, ns = [0.0, 0.0, 0.0], [0, 0, 0]
     for c in range(W):
         hz = sc_hz(c)
         b = 0 if hz < xo[0] else 1 if hz < xo[1] else 2
-        sums[b] = f32(sums[b] + f32(live[c] - 0.5 * ref[c]))
+        sums[b] = sums[b] + f32(live[c] - rdb[c])
         ns[b] += 1
     out = []
     for tag, sm, n in zip("LMH", sums, ns):
@@ -322,19 +339,21 @@ def sc_band_diffs(live, ref):
 
 
 def scope(mode="OVERLAY", head=True):
-    """SCOPE as built in M4: R2 holds a reference; TILT 4.5 dB/oct, RANGE 36 dB; the crossovers tick the top."""
+    """MATCH (was SCOPE, M4): the target's spectrum normalised to the live level; TILT 4.5 dB/oct, RANGE 36 dB;
+    the crossovers tick the top."""
     s = Screen()
     live, avg, ref, octs = sc_data()
+    rdb = sc_ref_db(ref, sc_norm(live, ref))
     if mode == "DIFF":  # live minus reference about a dotted centre line, +-RANGE/4
         mid, half = (SC_Y0 + SC_Y1) // 2, (SC_Y1 - SC_Y0) // 2
         s.hline(0, W - 1, mid, step=2)
         for c in range(W):
-            d = f32(f32(live[c] - 0.5 * ref[c]) / f32(SC_RANGE * 0.25))
+            d = f32(f32(live[c] - rdb[c]) / f32(SC_RANGE * 0.25))
             n = lround(f32(min(max(d, -1.0), 1.0) * half))
             s.vline(c, mid - n if n > 0 else mid, mid if n > 0 else mid - n)
     else:  # the reference a 50% dither area, the trace over it
         for c in range(W):
-            for y in range(sc_row(sc_tilted(0.5 * ref[c], octs[c])), SC_Y1 + 1):
+            for y in range(sc_row(sc_tilted(rdb[c], octs[c])), SC_Y1 + 1):
                 if (c + y) % 2 == 0:
                     s.set(c, y)
         sc_trace(s, avg if mode == "AVG" else live, octs)
@@ -343,25 +362,7 @@ def scope(mode="OVERLAY", head=True):
         s.vline(c, SC_Y0, SC_Y0 + 1)
     if head:
         view = {"OVERLAY": "OVR", "DIFF": "DIFF", "AVG": "AVG"}[mode]
-        s.text(0, 0, "R2 " + view + "  " + sc_band_diffs(live, ref), F4)
-    return s
-
-
-def home_scope():
-    """HOME, SCOPE MINI as built in M4: HOME's top row, the band differences, the live trace at half height."""
-    s = Screen()
-    live, avg, ref, octs = sc_data()
-    s.text(0, 0, "128.0", F6)
-    s.text(31, 1, "BPM", F4)
-    s.text(48, 0, "1/16", F6, right=75)  # the glitch's GRID (M6)
-    s.text(76, 1, "PUNCH*", F4, right=104)
-    beat_pips(s, 2)
-    s.text(0, 9, sc_band_diffs(live, ref), F4)
-    for c in range(W):
-        for y in range(sc_row(sc_tilted(live[c], octs[c]), 16, SC_Y1) + 1, SC_Y1 + 1):
-            if (c + y) % 2 == 0:
-                s.set(c, y)
-    sc_trace(s, live, octs, 16, SC_Y1)
+        s.text(0, 0, "TGT " + view + "  " + sc_band_diffs(live, ref), F4)
     return s
 
 
@@ -426,11 +427,11 @@ def eq_mag(f):
 
 EQ_BANDS = [("HPF", 30), ("LOW", 120), ("BELL", 1000), ("HIGH", 10000)]
 XOVERS = (150, 2500)
-EQ_ITEMS = ["HPF", "HPF SLOPE", "LOW GAIN", "LOW FREQ", "BELL GAIN", "BELL FREQ", "BELL Q", "HIGH GAIN", "HIGH FREQ",
+EQ_ITEMS = ["BLOCK", "HPF", "HPF SLOPE", "LOW GAIN", "LOW FREQ", "MID GAIN", "MID FREQ", "MID Q", "HIGH GAIN", "HIGH FREQ",
             "TILT"]
 
 
-def eq(sel=2, name="BELL FREQ", value="1.0K", spectrum_on=True, on=True):
+def eq(sel=2, name="MID FREQ", value="1.0K", spectrum_on=True, on=True):
     """EQ: a plot page. The output spectrum against the target, the EQ's response on top, a handle per band
     (the one being edited filled, with its line), the compressor's crossover splits dashed."""
     s = Screen()
@@ -528,11 +529,11 @@ def eq_plot(on=True):
     xovers = (log_param(86), log_param(192))
     s = Screen()
     if on:
-        x = s.inv_text(0, 0, "EQ", F6)
+        x = s.inv_text(0, 0, "TONE", F6)
     else:
-        s.rect(0, 0, 15, 9)
-        s.text(2, 1, "EQ", F6)
-        x = 16
+        s.rect(0, 0, 27, 9)
+        s.text(2, 1, "TONE", F6)
+        x = 28
     s.text(x + 3, 1, "LOW GAIN", F6, right=104)
     for xx in range(116, 121):  # no clock: the dash
         s.set(xx, 2)
@@ -590,7 +591,7 @@ def comp():
     s = Screen()
     header(s, "CMP", "MD THRESH", beat=0)
     focus_value(s, "-18", "dB")
-    footer(s, 2, 14, "RATIO 4:1")
+    footer(s, 3, 16, "RATIO 4:1")
     panel(s)
     comp_panel(s, sel=1)
     return s
@@ -601,7 +602,7 @@ def comp_char():
     s = Screen()
     header(s, "CMP", "LO CHAR", beat=1)
     focus_value(s, "OPTO", "")
-    footer(s, 1, 14, "THRESH -22DB")
+    footer(s, 2, 16, "THRESH -22DB")
     panel(s)
     comp_panel(s, sel=0, chars=("OPT", "FET", "OPT"))
     return s
@@ -670,7 +671,7 @@ def glitch():
     return s
 
 
-CLOCK_ITEMS = 6  # PPQN, BAR LEN, CLK OUT, OUT DELAY, INT BPM, DOWNBEAT
+CLOCK_ITEMS = 8  # PPQN, BAR LEN, CLK OUT, OUT DELAY, INT BPM, DOWNBEAT, GLT QUANT, GRID (M7)
 
 
 def clock_locked_panel(s):
@@ -796,7 +797,7 @@ def preset_load():
     header(s, "PRE", "SLOT", beat=0)
     focus_value(s, "PUNCH", "")
     s.text(66, 13, "F3", F4, right=77)
-    footer(s, 0, 3, "LOAD -")
+    footer(s, 0, 4, "TAKE ALL")
     panel(s)
     preset_list(s, ["F2 GLUE", "F3 PUNCH", "F4 WARM"], 1)
     return s
@@ -808,7 +809,7 @@ def preset_save():
     focus_value(s, ">>", "")
     s.text(28, 13, "ONE MORE", F4)
     s.text(28, 19, "TURN: U3", F4)
-    footer(s, 2, 3, "SLOT U3")
+    footer(s, 3, 4, "SLOT U3")
     panel(s)
     preset_list(s, ["U2 GLUE+", "U3 -", "U4 -"], 1)
     return s
@@ -833,7 +834,7 @@ def scope_edit():
     s = scope("OVERLAY", head=False)
     s.text(0, 0, ">TILT", F4)
     s.text(24, 0, "4.5DB/OCT", F4)
-    s.text(128 - s.width("7/11", F4), 0, "7/11", F4)  # VIEW, SLOT, FROM, CAPTURE, SOURCE, AVG TIME, TILT ...
+    s.text(128 - s.width("6/9", F4), 0, "6/9", F4)  # TARGET, CAPTURE, MATCH, VIEW, SOURCE, TILT ...
     s.hline(0, 127, 6)  # solid rule: "editing", vs the plain header when not
     return s
 
@@ -890,7 +891,7 @@ def sat_panel(t="TAPE"):
     for xx in range(116, 121):  # no clock: the dash
         s.set(xx, 2)
     focus_value(s, "12", "dB")
-    footer(s, 1, 4, "MIX 100%")
+    footer(s, 2, 5, "MIX 100%")
     panel(s)
     x0, x1, y0, y1 = 82, 126, 10, 31
     s.hline(x0, x1, (y0 + y1) // 2, step=3)
@@ -913,7 +914,7 @@ def limit_panel():
     for xx in range(116, 121):
         s.set(xx, 2)
     focus_value(s, "-0.3", "dB")
-    footer(s, 0, 6, "LIMIT 0DB")
+    footer(s, 1, 7, "LIMIT 0DB")
     panel(s)
     for i in range(48):
         gr = 1.2 + 3.0 * math.sin(i * 0.55) ** 8 + (2.5 if i % 12 in (3, 4) else 0)
@@ -928,14 +929,14 @@ def knobs_page():
     s = Screen()
     header(s, "KNB", "K7 SAT DRIVE", beat=1)
     focus_value(s, "12", "dB")
-    footer(s, 6, 11, "LIMIT 0DB")
+    footer(s, 6, 13, "WIDTH 100%")
     panel(s)
-    pos = (0.5, 0.35, 0.66, 0.6, 0.2, 0.3, 0.55, 0.8, 0.65, 1.0)
+    pos = (0.66, 0.6, 0.35, 0.5, 0.7, 0.3, 0.55, 0.8, 0.65, 0.2)  # M7 knob map: panel order
     for k, (num, p) in enumerate(zip("12345678LR", pos)):
         x = 84 + k * 4
         s.vline(x + 1, 11, 22, step=2)
         top = 22 - lround(p * 11)
-        if num == "L":
+        if num in "3458":  # LOW, MID, HIGH, WIDTH: centred on their BASE
             s.rect(x, min(top, 17), x + 2, max(top, 17), fill=True)
         else:
             s.rect(x, top, x + 2, 22, fill=True)
@@ -1129,25 +1130,26 @@ def touch_chance():
 
 
 def touch_type():
-    """K3 scans the ten types: the bar cut into ten, the type's cell filled."""
+    """K1 scans the ten types and RANDOM: the bar cut into eleven, the type's cell filled."""
     s = Screen()
-    touch_head(s, "K3", "TYPE")
-    focus_value(s, "SKIP", "")
-    s.text(82, 13, "7 OF 10", F4)
+    touch_head(s, "K1", "TYPE")
+    focus_value(s, "GRAIN", "")
+    s.text(82, 13, "8 OF 11", F4)
     s.text(82, 20, "KNOB 66%", F4)
     s.rect(0, 28, 127, 31)
-    for k in range(1, 10):
-        s.vline(lround(k * 12.7), 28, 31)
-    s.rect(lround(6 * 12.7) + 1, 29, lround(7 * 12.7) - 1, 30, fill=True)
+    cell = 127 / 11  # the ten types, then RANDOM (M7)
+    for k in range(1, 11):
+        s.vline(lround(k * cell), 28, 31)
+    s.rect(lround(7 * cell) + 1, 29, lround(8 * cell) - 1, 30, fill=True)
     return s
 
 
 def touch_variation():
     s = Screen()
-    touch_head(s, "K4", "VARIATION")
+    touch_head(s, "K2", "VARIATION")
     focus_value(s, "60", "%")
     s.text(82, 13, "KNOB 60%", F4)
-    s.text(82, 20, "REPEAT FAST", F4)
+    s.text(82, 20, "REPEAT LEN", F4)
     touch_fill(s, 0.6)
     return s
 
@@ -1160,6 +1162,16 @@ def touch_decay_pitch():
     s.text(82, 13, "KNOB 71%", F4)
     s.text(82, 20, "DECAY FULL", F4)
     touch_fill(s, 0.71, notch=True)
+    return s
+
+
+def touch_in():
+    """Mini L (M7, TARGETS.md P9): IN in dB on its taper, -48 dB just above the bottom, unity at 80%."""
+    s = Screen()
+    touch_head(s, "ML", "IN")
+    focus_value(s, "-18.5", "dB")
+    s.text(82, 13, "KNOB 50%", F4)
+    touch_fill(s, 0.5)
     return s
 
 
@@ -1202,14 +1214,14 @@ def sat_off():
     s.text(25, 1, "DRIVE", F6, right=104)
     beat_pips(s, 3)
     focus_value(s, "12", "dB")
-    footer(s, 1, 4, "MIX 100%")
+    footer(s, 2, 5, "MIX 100%")
     panel(s)
     s.text(91, 15, "OFF", F7)
     return s
 
 
 def tabs_comp():
-    """Turning the left encoder onto COMP (today's ring, 9 pages): the tab strip over COMP's header."""
+    """Turning the left encoder onto COMP (today's ring, 10 pages): the tab strip over COMP's header."""
     s = comp_all()
     tab_strip(s, RING_NOW, RING_NOW.index("CMP"))
     return s
@@ -1221,7 +1233,6 @@ SCREENS = [
     ("scope-overlay", "SCOPE, OVERLAY: the reference dithered, the live trace over it; band differences", scope),
     ("scope-diff", "SCOPE, DIFF: live minus the reference, +-RANGE/4", lambda: scope("DIFF")),
     ("scope-avg", "SCOPE, AVG: the long-term average over the reference", lambda: scope("AVG")),
-    ("home-scope", "HOME, SCOPE MINI: band differences, the live spectrum at half height", home_scope),
     ("touch", "Knob touched: name, value, knob vs CV", touch),
     ("touch-knob", "Knob touched, M3: name, value, knob position (CV not told apart yet)", touch_knob),
     ("eq", "EQ: output spectrum vs target, EQ curve, band handles, crossover splits", eq),
@@ -1255,26 +1266,9 @@ SCREENS = [
     ("sat-tube", "SAT as built in M3: TUBE's curve at 12 dB", lambda: sat_panel("TUBE")),
     ("limit-hist", "LIMIT as built in M3: 5 s of gain reduction, 0-12 dB", limit_panel),
     ("knobs", "KNOBS with all ten knobs (M6): every knob's BASE; positions in the panel", knobs_page),
-    ("glt-repeat", "GLITCH: REPEAT", lambda: glt_type("REPEAT")),
-    ("glt-roll", "GLITCH: ROLL", lambda: glt_type("ROLL")),
-    ("glt-reverse", "GLITCH: REVERSE", lambda: glt_type("REVERSE")),
-    ("glt-stop", "GLITCH: STOP", lambda: glt_type("STOP")),
-    ("glt-start", "GLITCH: START", lambda: glt_type("START")),
-    ("glt-pitch", "GLITCH: PITCH", lambda: glt_type("PITCH")),
-    ("glt-skip", "GLITCH: SKIP", lambda: glt_type("SKIP")),
-    ("glt-grain", "GLITCH: GRAIN", lambda: glt_type("GRAIN")),
-    ("glt-chop", "GLITCH: CHOP", lambda: glt_type("CHOP")),
-    ("glt-crush", "GLITCH: CRUSH", lambda: glt_type("CRUSH")),
-    ("glt-repeat-decay", "GLITCH: REPEAT, DECAY 30%", lambda: glt_type("REPEAT", 0.3)),
-    ("glt-off", "GLITCH switched off", glt_off),
-    ("glt-playing", "GLITCH while a ROLL plays", glt_playing),
-    ("glt-grid", "GLITCH: GRID 1/16T", glt_grid),
-    ("glt-length", "GLITCH: LENGTH 1 BEAT", glt_length),
-    ("glt-quantise", "GLITCH: QUANTISE BEAT", glt_quantise),
-    ("touch-chance", "Touch view: K2 CHANCE", touch_chance),
-    ("touch-type", "Touch view: K3 TYPE", touch_type),
-    ("touch-variation", "Touch view: K4 VARIATION", touch_variation),
-    ("touch-decay-pitch", "Touch view: K5, second half", touch_decay_pitch),
+    ("touch-type", "Touch view: K1 TYPE", touch_type),
+    ("touch-variation", "Touch view: K2 VARIATION", touch_variation),
+    ("touch-in", "Touch view: mini L, IN", touch_in),
     ("home-glitch", "HOME while a ROLL plays", home_glitch),
     ("home-waiting", "HOME: a press waiting for QUANTISE", home_waiting),
     ("home-big-glitch", "HOME, BIG view, a ROLL playing", home_big_glitch),

@@ -26,7 +26,7 @@ constexpr uint8_t kOn[3] = {236, 244, 255}, kOff[3] = {14, 16, 22}, kGap[3] = {6
 struct NullHost : ui::UiHost
 {
     void InitAll() override {}
-    bool LoadPreset(int) override { return true; }
+    bool LoadPreset(int, int) override { return true; }
     bool SavePreset(int) override { return true; }
     // U2 started from F2 GLUE; the other user slots are empty
     bool UserSlot(int slot, int& origin) const override
@@ -84,6 +84,7 @@ class Rig
     Rig() : ui_(store_, host_)
     {
         store_.Defaults();
+        store_.Set(core::ParamId::kDetail, 1); // every setting on the pages; DETAIL off has its own shots
         meters_.band_gr_db[0] = 4.5f;
         meters_.band_gr_db[1] = 2.0f;
         meters_.band_gr_db[2] = 6.0f;
@@ -97,6 +98,20 @@ class Rig
     }
 
     void Do(Ev type, int steps = 0) { ui_.Input({type, steps}, now_ += 10); }
+    // SHIFT + a left turn: HOME.
+    void Home()
+    {
+        ui_.Shift(true);
+        Do(Ev::kTurnLeft, 1);
+        ui_.Shift(false);
+    }
+    // The page's block on or off (its first item, ON).
+    void Block()
+    {
+        core::ParamId b;
+        if(ui::BlockParam(ui_.CurrentPage(), b))
+            store_.Edit(b, store_.Get(b) ? 0 : 1);
+    }
     // Slow detents, one at a time (no acceleration).
     void Turn(int detents)
     {
@@ -112,7 +127,7 @@ class Rig
     // Goes to page p with the left encoder, from HOME: the tab strip is up.
     void Turning(core::Page p)
     {
-        Do(Ev::kHoldLeft);
+        Home();
         for(int i = 0; i < 20 && ui_.CurrentPage() != p; ++i)
             Do(Ev::kTurnLeft, 1);
     }
@@ -145,6 +160,28 @@ class Rig
         }
     }
     void Knobs() { ui_.Knobs(meters_.knob, now_ += 33); }
+    // Illustrative rolling targets (core::match::Targets), in each control's units.
+    void Targets(bool on)
+    {
+        namespace mt = core::match;
+        mt::Targets t;
+        auto set = [&](int id, float v, bool measuring = false, bool reachable = true) {
+            t.t[id].has       = on;
+            t.t[id].value     = v;
+            t.t[id].measuring = measuring;
+            t.t[id].reachable = reachable;
+        };
+        set(mt::kTargetLow, -1.5f);
+        set(mt::kTargetMid, 0.2f);
+        set(mt::kTargetHigh, 2.0f);
+        set(mt::kTargetTilt, -1.4f);
+        set(mt::kTargetComp, 4.0f);
+        set(mt::kTargetBalance, 1.0f, true);
+        set(mt::kTargetLimit, 4.5f);
+        set(mt::kTargetWidth, 1.25f);
+        set(mt::kTargetIn, -6.0f);
+        ui_.Targets(t);
+    }
     void Wait(uint32_t ms) { now_ += ms; }
     // A spectrum, an average and a reference in R2, drawn at TILT 4.5 dB/oct and RANGE
     // 36 dB as tools/ux_mock.py's scope_live() and scope_ref() (0..1 of the plot height).
@@ -161,9 +198,9 @@ class Rig
             const double ref = 0.60 + 0.20 * std::exp(-std::pow((f - 0.2) / 0.12, 2)) - 0.10 * f;
             d.live[col]      = static_cast<float>((live - 1.0) * 36.0 - 4.5 * oct);
             d.avg[col]       = static_cast<float>((avg - 1.0) * 36.0 - 4.5 * oct);
-            d.ref[1][col]    = static_cast<int8_t>(std::lround(((ref - 1.0) * 36.0 - 4.5 * oct) * 2.0));
+            d.ref[0][col]    = static_cast<int8_t>(std::lround(((ref - 1.0) * 36.0 - 4.5 * oct) * 2.0));
         }
-        d.ref_valid[1] = on;
+        d.ref_valid[0] = on; // the target's spectrum: the scope's slot 0
         d.frames       = on ? 100 : 0;
         ui_.Scope(d);
     }
@@ -222,22 +259,43 @@ int main(int argc, char** argv)
     r.Do(Ev::kTurnRight, 1);
     r.Shot("home-big", "HOME, BIG view");
     r.Do(Ev::kTurnRight, 1);
-    r.store_.Set(P::kScopeSlot, 1); // R2
-    r.store_.Set(P::kScopeNorm, 0); // the mock-ups' traces are absolute levels
-    r.ScopeFrames(true);
-    r.Shot("home-scope", "HOME, SCOPE MINI: the band differences against R2 and the live spectrum");
+    r.Targets(false);
+    r.Shot("home-match-none", "HOME, MATCH view with no target: every row --");
+    r.Targets(true);
+    r.store_.Set(P::kTilt, -15); // TILT -1.5 dB: within 0.5 dB of its target
+    r.Shot("home-match", "HOME, MATCH: how far each knob is from its target (tone left, dynamics and width right)");
+    r.Targets(false);
+    r.store_.Set(P::kTilt, 0);
     r.Do(Ev::kTurnRight, -2);
+    r.ScopeFrames(true);
 
     r.Page(core::Page::kScope);
     r.Wait(ui::Ui::kEditMs);
-    r.Shot("scope-overlay", "SCOPE, OVERLAY: R2 dithered, the live trace over it; band differences in the header");
+    r.Shot("scope-overlay", "MATCH, OVERLAY: the target dithered (at the live level), the live trace over it; band differences in the header");
     r.store_.Set(P::kScopeView, 1);
-    r.Shot("scope-diff", "SCOPE, DIFF: live minus R2, +-9 dB (RANGE / 4)");
+    r.Shot("scope-diff", "MATCH, DIFF: live minus the target, +-9 dB (RANGE / 4)");
     r.store_.Set(P::kScopeView, 2);
-    r.Shot("scope-avg", "SCOPE, AVG: the long-term average over R2");
+    r.Shot("scope-avg", "MATCH, AVG: the long-term average over the target");
     r.store_.Set(P::kScopeView, 0);
     r.Item(ui::Action::kParam, P::kScopeTilt);
-    r.Shot("scope-edit", "SCOPE: the edit line for 2 s after the right encoder moves; the plot runs on");
+    r.Shot("scope-edit", "MATCH: the edit line for 2 s after the right encoder moves; the plot runs on");
+    r.store_.Set(P::kUiTarget, 3);
+    r.Item(ui::Action::kTarget);
+    r.Shot("match-target", "MATCH: TARGET, whose target is in use (F3 PUNCH's, loaded with it)");
+    r.Item(ui::Action::kCapture);
+    r.Do(Ev::kTurnRight, 2);
+    r.Shot("match-capture-confirm", "MATCH: CAPTURE over a target takes three turns (right OUT, left IN)");
+    r.Do(Ev::kTurnRight, -2);
+    r.ui_.Taking(2, 4.0f);
+    r.Shot("match-capture", "MATCH: a 10 s take of OUT, 4 s in; the rule fills; a turn stops it (kept from 5 s)");
+    r.Wait(ui::Ui::kEditMs);
+    r.Shot("match-taking", "MATCH at rest during a take");
+    r.ui_.Taking(0, 0.0f);
+    r.Item(ui::Action::kMatch);
+    r.Do(Ev::kTurnRight, 2);
+    r.Shot("match-match", "MATCH: MATCH, two turns of three (sets every BASE onto its target; one back undoes for 10 s)");
+    r.Do(Ev::kTurnRight, -1);
+    r.store_.Set(P::kUiTarget, 0);
     r.Wait(ui::Ui::kEditMs);
     r.Do(Ev::kHoldRight);
     r.store_.Set(P::kScopeSource, 1);
@@ -273,9 +331,9 @@ int main(int argc, char** argv)
     r.Band(3);
     r.Item(ui::Action::kParam, P::kCompAttack);
     r.Shot("comp-all", "COMP: BAND = ALL moves every band together");
-    r.Do(Ev::kClickLeft);
-    r.Shot("comp-off", "COMP switched off (left click)");
-    r.Do(Ev::kClickLeft);
+    r.Block();
+    r.Shot("comp-off", "COMP switched off (its first item, ON)");
+    r.Block();
 
     r.Page(core::Page::kEq);
     r.store_.Set(P::kHpf, 38);       // 30 Hz
@@ -284,11 +342,14 @@ int main(int argc, char** argv)
     r.Item(ui::Action::kParam, P::kLowGain);
     r.Turn(35); // +3.5 dB at 100 Hz
     r.Shot("eq-plot", "EQ: the response, band handles (LOW edited) and the compressor's splits");
-    r.Do(Ev::kClickLeft);
+    r.Block();
     r.Shot("eq-plot-off", "EQ switched off: tag outlined, the response dotted");
-    r.Do(Ev::kClickLeft);
+    r.Block();
     r.ScopeFrames(true);
     r.Shot("eq-scope", "EQ over SCOPE's live spectrum (25% dither)");
+    r.Targets(true);
+    r.Shot("eq-targets", "TONE with targets: the target's spectrum dashed, the curve LOW/MID/HIGH/TILT ask for dotted");
+    r.Targets(false);
     r.ScopeFrames(false);
 
     r.Page(core::Page::kSat);
@@ -301,9 +362,9 @@ int main(int argc, char** argv)
     r.store_.Set(P::kSatType, 2);
     r.Shot("sat-tube", "SAT: TUBE at 12 dB");
     r.store_.Set(P::kSatType, 0);
-    r.Do(Ev::kClickLeft);
+    r.Block();
     r.Shot("sat-off", "SAT switched off: tag outlined, OFF in the panel");
-    r.Do(Ev::kClickLeft);
+    r.Block();
 
     r.Page(core::Page::kLimit);
     r.Item(ui::Action::kParam, P::kCeiling);
@@ -313,8 +374,8 @@ int main(int argc, char** argv)
     r.Page(core::Page::kKnobs);
     r.Item(ui::Action::kParam, P::kSatDrive);
     {
-        // core::kKnobSlots order: K1 K6 K7 K8 L R, then K2-K5
-        const float pos[] = {0.5f, 0.3f, 0.55f, 0.8f, 0.65f, 1.0f, 0.35f, 0.66f, 0.6f, 0.2f};
+        // panel order (core::kKnobSlots): K1-K8, L, R
+        const float pos[] = {0.66f, 0.6f, 0.35f, 0.5f, 0.7f, 0.3f, 0.55f, 0.8f, 0.65f, 0.2f};
         static_assert(sizeof(pos) / sizeof(pos[0]) == core::Meters::kKnobs, "a position a knob");
         for(int k = 0; k < core::Meters::kKnobs; ++k)
             r.meters_.knob[k] = pos[k];
@@ -329,6 +390,11 @@ int main(int argc, char** argv)
     r.Page(core::Page::kPresets);
     r.Item(ui::Action::kSlot);
     r.Shot("preset-load", "PRESETS: slot F3, the current preset");
+    r.Item(ui::Action::kTakeWhat);
+    r.Do(Ev::kTurnRight, 2);
+    r.Shot("preset-take", "PRESETS: TAKE TARGET, LOAD brings only the preset's target");
+    r.Do(Ev::kTurnRight, 1);
+    r.Item(ui::Action::kSlot);
     r.Turn(8); // F3 -> U3
     r.Item(ui::Action::kSave);
     r.Do(Ev::kTurnRight, 2);
@@ -336,6 +402,7 @@ int main(int argc, char** argv)
     r.Do(Ev::kTurnRight, -2);
 
     r.Page(core::Page::kClock);
+    r.Item(ui::Action::kParam, P::kClockPpqn);
     r.store_.Set(P::kClockPpqn, 4); // 24
     r.meters_.clock.beat = 0;
     r.Shot("clock", "CLOCK: PPQN; the tempo, the jitter and the last pulses");
@@ -381,45 +448,7 @@ int main(int argc, char** argv)
     r.meters_.clock.state = static_cast<uint8_t>(core::ClockState::kLocked);
     r.store_.Set(P::kClockPpqn, 2);
 
-    // GLITCH (M6): each type's repeat shape, GRID, LENGTH, QUANTISE, off, playing
     r.meters_.clock.beat = 1;
-    r.Page(core::Page::kGlitch);
-    r.Item(ui::Action::kParam, P::kGlitchType);
-    {
-        static const char* const kShot[] = {"glt-repeat", "glt-roll", "glt-reverse", "glt-stop", "glt-start",
-                                            "glt-pitch",  "glt-skip", "glt-grain",   "glt-chop", "glt-crush"};
-        for(int t = 0; t < 10; ++t)
-        {
-            r.store_.Set(P::kGlitchType, t);
-            std::string cap = std::string("GLITCH: TYPE ") + core::names::kGlitchType[t] + ", its repeat shape";
-            r.Shot(kShot[t], cap.c_str());
-        }
-    }
-    r.store_.Set(P::kGlitchType, 0);
-    r.store_.Set(P::kGlitchDecay, 30);
-    r.Shot("glt-repeat-decay", "GLITCH: REPEAT with DECAY 30% (each repeat 3.6 dB under the last)");
-    r.store_.Set(P::kGlitchDecay, 0);
-    r.store_.Set(P::kGlitchType, 1);
-    r.Do(Ev::kClickLeft);
-    r.Shot("glt-off", "GLITCH switched off: tag outlined, OFF in the panel");
-    r.Do(Ev::kClickLeft);
-    r.meters_.glitch.playing = true;
-    r.meters_.glitch.type    = 1;
-    r.meters_.glitch.repeat  = 3;
-    r.meters_.clock.beat     = 3;
-    r.Shot("glt-playing", "GLITCH while a ROLL plays: its repeat count in the panel, the marker in the header");
-    r.meters_.glitch = core::GlitchView{};
-    r.meters_.clock.beat = 1;
-    r.Item(ui::Action::kParam, P::kGlitchGrid);
-    r.store_.Set(P::kGlitchGrid, 4); // 1/16T
-    r.Shot("glt-grid", "GLITCH: GRID 1/16T, six to a beat in the panel");
-    r.store_.Set(P::kGlitchGrid, 6);
-    r.Item(ui::Action::kParam, P::kGlitchLength);
-    r.Shot("glt-length", "GLITCH: LENGTH 1 BEAT, four 1/16 repeats (CHANCE is rolled on it too)");
-    r.Item(ui::Action::kParam, P::kGlitchQuantise);
-    r.store_.Set(P::kGlitchQuantise, 2);
-    r.Shot("glt-quantise", "GLITCH: QUANTISE BEAT, a press waits for the next beat");
-    r.store_.Set(P::kGlitchQuantise, 1);
 
     // HOME's glitch box: playing, waiting; and the BIG view
     r.Page(core::Page::kHome);
@@ -448,7 +477,7 @@ int main(int argc, char** argv)
         r.store_.Set(P::kUiHomeView, hv);
     }
 
-    // the glitch knobs' touch views (K2-K5)
+    // the glitch knobs' touch views (K1, K2) and IN's (mini L)
     r.store_.Set(P::kUiHomeView, 0);
     r.meters_.clock.beat = 1;
     {
@@ -459,11 +488,9 @@ int main(int argc, char** argv)
             const char *name, *caption;
         };
         const Touch touches[] = {
-            {6, 0.35f, "touch-chance", "Touch view: K2 CHANCE at 35%, rolled once each LENGTH (G5)"},
-            {7, 0.66f, "touch-type", "Touch view: K3 scans the ten types; the bar cut into ten"},
-            {8, 0.6f, "touch-variation", "Touch view: K4 VARIATION, what it does to the type (G6)"},
-            {9, 0.71f, "touch-decay-pitch", "Touch view: K5 past half way: DECAY full, PITCH dropping (G7)"},
-            {9, 0.25f, "touch-decay", "Touch view: K5 in its first half: DECAY from its BASE to 100%"},
+            {core::kK1, 0.66f, "touch-type", "Touch view: K1 scans the ten types; the bar cut into ten"},
+            {core::kK2, 0.6f, "touch-variation", "Touch view: K2 VARIATION, what it does to the type (G6)"},
+            {core::kMiniL, 0.5f, "touch-in", "Touch view: mini L, IN at -18.5 dB (unity at 80%, OFF at the bottom)"},
         };
         for(const Touch& t : touches)
         {
@@ -472,7 +499,7 @@ int main(int argc, char** argv)
             r.Knobs();
             r.Shot(t.name, t.caption);
             r.Do(Ev::kClickRight); // an encoder ends it
-            r.meters_.knob[t.slot] = 0.0f;
+            r.meters_.knob[t.slot] = core::kNeutral[t.slot];
             r.Knobs();
             r.Do(Ev::kClickRight);
         }
@@ -492,10 +519,73 @@ int main(int argc, char** argv)
     r.Page(core::Page::kHome);
     r.store_.Set(P::kSatDrive, 0); // BASE 0 dB (the SAT shot left it at 12)
     r.Knobs();
-    r.meters_.knob[2] = 0.55f; // K7 by hand
+    r.meters_.knob[core::kK7] = 0.55f; // K7 by hand
     r.Knobs();
     r.Shot("touch-knob", "Touch view: K7 turned to 55% (SAT DRIVE's BASE 0 dB)");
     r.Do(Ev::kClickRight); // an encoder ends it
+    r.meters_.knob[core::kK7] = core::kNeutral[core::kK7];
+    r.Knobs();
+    r.Wait(ui::Ui::kTouchMs);
+
+    // SHIFT (the left encoder held, TARGETS.md): the header, then SHIFT + K3's touch view
+    r.ui_.Shift(true);
+    r.Shot("shift-home", "SHIFT held on HOME: outlined in the header, in the preset's place");
+    r.Knobs();
+    r.store_.Set(P::kHpf, 38); // where the shift layer takes HPF as K3 turns
+    r.meters_.knob[core::kK3] = 0.62f;
+    r.Knobs();
+    r.Shot("shift-touch", "SHIFT + K3: the touch view shows HPF, the shift parameter (30 Hz)");
+    r.ui_.Shift(false);
+    r.Do(Ev::kClickRight);
+    r.meters_.knob[core::kK3] = core::kNeutral[core::kK3];
+    r.Knobs();
+    r.Do(Ev::kClickRight);
+    r.store_.Set(P::kHpf, core::Def(P::kHpf).def);
+
+    // the touch views with a target (MATCH.md, Touch view with a target)
+    {
+        struct Touch
+        {
+            int         slot;
+            float       pos;
+            bool        shift;
+            const char *name, *caption;
+        };
+        const Touch touches[] = {
+            {core::kMiniR, 0.05f, false, "touch-limit", "Mini R LIMIT with a target: the tick, the way to go dithered"},
+            {core::kK3, 0.6f, false, "touch-low", "K3 LOW at +5.9 dB: its target -1.5 dB, left of the knob"},
+            {core::kK6, 0.2f, false, "touch-comp", "K6 COMP: 3.2 dB less drive gives the preset's gain reduction"},
+            {core::kK8, 0.55f, false, "touch-width", "K8 WIDTH: the target's side-to-mid as a width"},
+            {core::kK5, 0.6f, true, "touch-tilt-match", "SHIFT + K5 TILT: on its target, MATCH"},
+            {core::kK6, 0.3f, true, "touch-measuring", "SHIFT + K6 BALANCE: still measuring, the tick hollow"},
+        };
+        r.Targets(true);
+        for(const Touch& t : touches)
+        {
+            r.ui_.Shift(t.shift);
+            r.Knobs();
+            r.meters_.knob[t.slot] = t.pos;
+            r.Knobs();
+            r.Shot(t.name, t.caption);
+            r.Do(Ev::kClickRight); // an encoder ends it
+            r.meters_.knob[t.slot] = core::kNeutral[t.slot];
+            r.Knobs();
+            r.Do(Ev::kClickRight);
+            r.ui_.Shift(false);
+        }
+        // a target past the knob's travel: LIMIT's BASE already above it
+        r.store_.Set(P::kLimDrive, 110);
+        r.Knobs();
+        r.meters_.knob[core::kMiniR] = 0.1f;
+        r.Knobs();
+        r.Shot("touch-under-base", "Mini R: the target under the knob's reach (BASE 11 dB): the BASE it needs");
+        r.Do(Ev::kClickRight);
+        r.meters_.knob[core::kMiniR] = core::kNeutral[core::kMiniR];
+        r.Knobs();
+        r.Do(Ev::kClickRight);
+        r.store_.Set(P::kLimDrive, core::Def(P::kLimDrive).def);
+        r.Targets(false);
+    }
 
     r.ui_.Notice("U3 SAVED", r.now_);
     r.Shot("notice", "A notice over HOME");
@@ -503,11 +593,11 @@ int main(int argc, char** argv)
 
     // the page tab strip, for 1.5 s after the left encoder turns
     r.Turning(core::Page::kComp);
-    r.Shot("tabs-comp", "Turning the left encoder: the ring in the header, a dot per page on row 9 (COMP, 6 of 11)");
+    r.Shot("tabs-comp", "Turning the left encoder: the ring in the header, a dot per page on row 9 (COMP, 5 of 10)");
     r.Do(Ev::kTurnLeft, 1);
-    r.Do(Ev::kClickLeft);
+    r.Block();
     r.Shot("tabs-sat-off", "One turn on, SAT switched off: its tag outlined in the strip too");
-    r.Do(Ev::kClickLeft);
+    r.Block();
     r.Turning(core::Page::kEq);
     r.Shot("tabs-eq", "The strip over EQ; the item position (3/10) in the plot's corner");
     r.ScopeFrames(true);
@@ -534,6 +624,14 @@ int main(int argc, char** argv)
     r.ui_.SetDebug(4800, 0);
     r.Wait(2000); // past the notice
     r.Shot("debug", "DEBUG (SYSTEM -> DEBUG PAGE ON): each stage's CPU now / peak, frame time, overload level");
+
+    // DETAIL off (the default, TARGETS.md): COMP lists what you'd choose, 7 items. Last, as
+    // DETAIL moves each page's item
+    r.store_.Set(P::kDetail, 0);
+    r.Page(core::Page::kComp);
+    r.Band(1);
+    r.Item(ui::Action::kParam, P::kCompRatio);
+    r.Shot("comp-creative", "COMP with DETAIL off: ON, BAND, CHAR, RATIO, ATTACK, RELEASE, STEREO (RATIO 4 of 7)");
 
     const int   cell_w = (ui::kWidth + 2) * kScale + 20, cell_h = (ui::kHeight + 2) * kScale + 40;
     const int   rows   = int(r.shots_.size() + 1) / 2;

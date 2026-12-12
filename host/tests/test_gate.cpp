@@ -54,8 +54,8 @@ double EngineFloorDb(bool gate_on)
     if(!gate_on)
         ps.Set(core::ParamId::kGate, core::Def(core::ParamId::kGate).min);
     core::KnobInputs k;
-    k.trim = k.comp = k.sat = k.limit = 1.0f;
-    k.tilt                            = 0.5f;
+    k[core::kMiniL] = k[core::kK6] = k[core::kK7] = k[core::kMiniR] = 1.0f;
+    k[core::kK5] = 1.0f; // HIGH +12 dB
     static Engine e;
     e.Init();
     e.Set(core::ToEngine(ps, k));

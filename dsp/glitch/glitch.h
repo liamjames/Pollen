@@ -12,13 +12,13 @@
 // is over before the next one is due.
 //
 // Each type (types.h) is a recipe on these parts: where a repeat reads, its rate, its
-// length, its gate. On every type's repeats (not the slice passing):
-//   PITCH     the repeats retuned down, 0 to -12 semitones (K5's second half, G7)
+// length, its gate, and how it mixes (GRAIN under the live audio, the rest in place of
+// it). On every type's repeats (not the slice passing):
+//   PITCH     the repeats retuned down, 0 to -12 semitones (SHIFT + K2's second half)
 //   FILTER    LP or HP, moving FILTER AMT x 2 octaves a repeat (LP from 18 kHz down, HP
 //             from 40 Hz up); the filtered sound fades in over SMOOTH at the first repeat
-//   CRUSH     bits (16 down to 4) and rate (held 1 to 16 samples), faded in the same way
-//   MIX MODE  INSERT (the glitch replaces the input), MIX (the repeats on top of the
-//             input), GATE (INSERT, each hit gated to its first half)
+//             (the GLITCH FILTER on SHIFT + K8: left LP, right HP, the distance its amount)
+//   CRUSH     the CRUSH type's bits and held samples, faded in the same way
 //
 // CV 5 takes Envelope() (the repeat's level and gate), CV 6 RandomValue() (new each
 // glitch), Clock R Playing().
@@ -104,9 +104,9 @@ class Glitch
             float gl, gr, w;
             player_.Process(rec_, gl, gr, w);
             Fx(gl, gr);
-            if(set_.mix == MixMode::kMix)
+            if(Mode() == MixMode::kMix)
             {
-                wet_ = Ramp(wet_, playing_ && repeat_ >= 1 ? 1.0f : 0.0f);
+                wet_ = Ramp(wet_, playing_ && repeat_ >= 1 ? type::kGrainMix : 0.0f);
                 l[i] += wet_ * gl;
                 r[i] += wet_ * gr;
             }
@@ -131,6 +131,9 @@ class Glitch
     uint32_t         Expired() const { return expired_; }  // glitches ended by the recorder's length
 
   private:
+    // The mix is the type's (TARGETS.md): GRAIN under the live audio, the rest in place of it.
+    MixMode Mode() const { return type_ == Type::kGrain ? MixMode::kMix : MixMode::kInsert; }
+
     // ---- a glitch starts or stops
 
     void Apply(const Event& ev)
@@ -207,19 +210,21 @@ class Glitch
         ++pos_;
         if(type_ == Type::kStop || type_ == Type::kStart)
         {
-            // a tape stop (or start): the rate along a curve, the level with it (a tape
-            // head's output follows its speed)
-            const float base = type_ == Type::kStop ? 1.0f - x : x;
-            const float p    = type::CurvePower(var_);
-            const float rate = base > 1e-6f ? FastExp2(p * FastLog2(base)) : 0.0f;
+            // a tape stop (or start) over the first repeat, the rate along a curve and the
+            // level with it (a tape head's output follows its speed); then stopped (STOP)
+            // or running (START) for as long as it is held
+            float rate = type_ == Type::kStop ? 0.0f : 1.0f;
+            if(repeat_ == 0)
+            {
+                const float base = type_ == Type::kStop ? 1.0f - x : x;
+                rate             = base > 1e-6f ? FastExp2(type::kTapePower * FastLog2(base)) : 0.0f;
+            }
             player_.SetRate(rate * pitch_);
             player_.SetGain(gain_ * std::sqrt(rate));
         }
         float open = 1.0f;
         if(type_ == Type::kChop)
             open = type::ChopOpen(static_cast<int>(x * 8.0f) & 7, type::ChopPulses(var_)) ? 1.0f : 0.0f;
-        if(set_.mix == MixMode::kGate && x >= 0.5f)
-            open = 0.0f;
         gate_target_ = open;
         env_         = gain_ * gate_;
         ++since_;
@@ -237,22 +242,25 @@ class Glitch
         // DECAY per repeat (GRAIN: per GRID played, its grains being short)
         const float steps = type_ == Type::kGrain ? static_cast<float>(static_cast<double>(since_) / rep_)
                                                   : static_cast<float>(repeat_);
-        // (12 dB a repeat at most, so K5's second half, DECAY held full, still has
-        // repeats to drop the pitch of: G7)
-        gain_ = set_.decay > 0.0f ? std::exp2(-2.0f * set_.decay * steps) : 1.0f;
+        // (12 dB a repeat at most, so SHIFT + K2's second half, DECAY held full, still has
+        // repeats to drop the pitch of); STOP and START are one move, not repeats
+        const bool tape = type_ == Type::kStop || type_ == Type::kStart;
+        gain_ = set_.decay > 0.0f && !tape ? std::exp2(-2.0f * set_.decay * steps) : 1.0f;
         float st = set_.pitch_st < 0.0f ? set_.pitch_st : 0.0f;
         if(type_ == Type::kPitch)
-            st -= type::PitchStep(var_) * static_cast<float>(repeat_);
-        st     = st < -36.0f ? -36.0f : st;
-        pitch_ = st < 0.0f ? FastExp2(st / 12.0f) : 1.0f;
+            st += type::PitchAt(type::PitchStep(var_), repeat_);
+        st     = st < -36.0f ? -36.0f : st > 12.0f ? 12.0f : st;
+        pitch_ = st != 0.0f ? FastExp2(st / 12.0f) : 1.0f;
 
         // FILTER and CRUSH on the repeats
         flt_target_ = set_.filter == Filter::kOff ? 0.0f : 1.0f;
         const float oct = 2.0f * set_.filter_amt * static_cast<float>(repeat_);
         cutoff_target_  = set_.filter == Filter::kLp ? 18000.0f * FastExp2(-oct) : 40.0f * FastExp2(oct);
         cutoff_target_  = Clamp(cutoff_target_, 40.0f, 18000.0f);
-        crush_amt_      = type_ == Type::kCrush && var_ > set_.crush ? var_ : set_.crush;
-        crush_target_   = crush_amt_ > 0.0f ? 1.0f : 0.0f;
+        crush_amt_      = type_ == Type::kCrush ? var_ : 0.0f;
+        crush_target_   = type_ == Type::kCrush ? 1.0f : 0.0f;
+        if(tape)
+            return; // one voice runs on: Tick sets its rate
 
         Voice v;
         v.index     = slice_;
@@ -262,7 +270,7 @@ class Glitch
         switch(type_)
         {
             case Type::kReverse:
-                if(var_ >= 0.5f && (repeat_ & 1u))
+                if(type::ReverseAlternates(var_) && (repeat_ & 1u))
                     v.index = slice_ - static_cast<uint32_t>(Round(len_)); // forwards, the same slice
                 else
                 {
@@ -270,11 +278,11 @@ class Glitch
                     v.rate  = -pitch_;
                 }
                 break;
-            case Type::kStart: v.rate = 0.0f; break;
             case Type::kSkip:
             {
                 const int last = skip_;
-                skip_          = repeat_ % 3u == 0u ? skip_ - type::SkipBack(var_) : skip_ + 1;
+                const uint32_t every = static_cast<uint32_t>(type::SkipEvery(var_));
+                skip_          = repeat_ % every == 0u ? skip_ - type::SkipBack(var_) : skip_ + 1;
                 if(skip_ == last + 1)
                 {
                     // on to the next GRID, where it already reads: it runs on (a new level
@@ -305,9 +313,17 @@ class Glitch
     {
         switch(type_)
         {
-            case Type::kRepeat:
+            case Type::kRepeat: return rep_ / type::RepeatDivisor(var_);
             case Type::kChop:
-            case Type::kCrush: return rep_ / type::RepeatDivisor(var_);
+            case Type::kCrush: return rep_;
+            case Type::kReverse:
+            {
+                const double grids = type::ReverseGrids(var_);
+                return grids > 0.0 ? rep_ * grids : 1e15; // 0: the whole hold, one tape reverse
+            }
+            case Type::kStop:
+            case Type::kStart:
+                return k == 0 ? type::TapeBeats(var_, bar_) * spb_ : rep_;
             case Type::kRoll:
             {
                 if(k == 0)
@@ -330,6 +346,7 @@ class Glitch
     bool Stale() const
     {
         const double back = rep_ + (skip_ < 0 ? -static_cast<double>(skip_) * rep_ : 0.0) + 1.5 * GrainSamples()
+                            + (type_ == Type::kReverse ? static_cast<double>(pos_) : 0.0) // backwards, as far as it got
                             + 0.1 * static_cast<double>(fs_);
         return static_cast<double>(rec_.Head() - slice_) + back >= static_cast<double>(rec_.Frames());
     }
@@ -384,11 +401,11 @@ class Glitch
         if(crush_mix_ > 0.0f)
         {
             const float c    = crush_amt_;
-            const int   hold = 1 + static_cast<int>(15.0f * c * c);
+            const int   hold = type::CrushHold(c);
             if(++hold_i_ >= hold)
             {
                 hold_i_ = 0;
-                const float q = FastExp2(-(15.0f - 12.0f * c)); // 16 bits down to 4
+                const float q = FastExp2(-(type::CrushBits(c) - 1.0f)); // 12 bits down to 2
                 held_l_       = std::floor(l / q + 0.5f) * q;
                 held_r_       = std::floor(r / q + 0.5f) * q;
             }

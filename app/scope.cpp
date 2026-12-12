@@ -34,19 +34,6 @@ namespace
     bool                    refs_changed = false;
 } // namespace
 
-bool ScopeCapture(int from, core::RefTrace& out)
-{
-    if(from == static_cast<int>(core::RefFrom::kAverage))
-    {
-        if(frame.frames == 0)
-            return false;
-        out = core::MakeReference(frame.avg);
-        return true;
-    }
-    out = core::CurveReference(static_cast<core::RefFrom>(from));
-    return true;
-}
-
 void SetScopeReference(int slot, bool valid, const core::RefTrace& t)
 {
     std::memcpy(frame.ref[slot], t.shape, sizeof(frame.ref[slot]));
@@ -64,7 +51,8 @@ void InitScope(float sample_rate)
 
 bool RunScope(ui::Ui& ui)
 {
-    const float fall = store.Physical(ParamId::kScopeFall), avg = store.Physical(ParamId::kScopeAvg);
+    // AVG TIME retired (M7): the average is the rolling targets' 8 s
+    const float fall = store.Physical(ParamId::kScopeFall), avg = 8.0f;
     if(fall != fall_set || avg != avg_set)
     {
         fall_set = fall;
@@ -93,6 +81,7 @@ bool RunScope(ui::Ui& ui)
                 frame.avg[c]  = spectrum.Average(c);
             }
             frame.frames = spectrum.Frames();
+            MatchFrame(spectrum.Raw()); // a take's spectrum
         }
         window_cycles += (kali::Cycles::Now() - t0) - (callback_cycles - cb0);
         if(done)
@@ -112,5 +101,14 @@ bool RunScope(ui::Ui& ui)
 }
 
 float ScopeCpu() { return frame.cpu; }
+
+const float* ScopeAverageOut()
+{
+    // the tone targets compare the output's average: not while the scope shows IN or a
+    // single channel, or a take of IN has it
+    const bool out = take_source == 2
+                     || (take_source == 0 && store.Get(ParamId::kScopeSource) == 0 && store.Get(ParamId::kScopeChannel) == 0);
+    return out && frame.frames > 0 ? frame.avg : nullptr;
+}
 
 } // namespace pollen::app

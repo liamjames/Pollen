@@ -115,37 +115,45 @@ TEST(params_knobs_add_to_their_base)
     p.SetPhysical(ParamId::kCompDrive, 6.0f);
     KnobInputs k;
     CHECK(ToEngine(p, k).comp.drive_db == 6.0f); // knob fully left: the BASE
-    k.comp = 0.5f;
+    k[kK6] = 0.5f;
     CHECK(Near(ToEngine(p, k).comp.drive_db, 24.0f, 1e-6f)); // + half of 36 dB
-    k.comp = 1.0f;
+    k[kK6] = 1.0f;
     CHECK(ToEngine(p, k).comp.drive_db == 36.0f); // clamped at the top
-    k.tilt = -0.5f;
-    CHECK(ToEngine(p, k).eq.tilt_db == -12.0f);
+    k[kK3] = 0.0f;
+    CHECK(ToEngine(p, k).eq.low_db == -12.0f); // K3 LOW, centred on its BASE
 
     // The knob controls reach their extremes (knob ranges are wide by design)
     KnobInputs full;
-    full.trim = full.comp = full.sat = full.limit = 1.0f;
-    full.tilt = 0.5f;
+    for(int i = 0; i < kNumKnobs; ++i)
+        full[i] = 1.0f;
     ParamSet d;
     d.Defaults();
     const pollen::EngineParams e = ToEngine(d, full);
-    CHECK(e.trim_db == 24.0f && e.comp.drive_db == 36.0f && e.sat.drive_db == 48.0f);
-    CHECK(e.limiter.drive_db == 30.0f && e.eq.tilt_db == 12.0f);
+    CHECK(e.trim_db == 12.0f && e.comp.drive_db == 36.0f && e.sat.drive_db == 48.0f);
+    CHECK(e.limiter.drive_db == 30.0f && e.eq.low_db == 12.0f && e.eq.bell_db == 12.0f && e.eq.high_db == 12.0f);
+    CHECK(Near(e.width, 2.0f, 1e-6f));
+
+    // IN on mini L (P9): silent under 2%, -48 dB just above, unity at 80%, +12 fully
+    // clockwise, on IN TRIM's BASE
     d.SetPhysical(ParamId::kInTrim, -6.0f);
     k = {};
-    k.trim = 0.5f;
-    CHECK(Near(ToEngine(d, k).trim_db, 6.0f, 1e-6f)); // K1 adds to IN TRIM's BASE
+    CHECK(Near(ToEngine(d, k).trim_db, -6.0f, 1e-5f));
+    k[kMiniL] = 0.01f;
+    CHECK(ToEngine(d, k).trim_db <= -100.0f);
+    k[kMiniL] = 0.02f;
+    CHECK(std::fabs(ToEngine(d, k).trim_db + 54.0f) < 1e-4f);
+    k[kMiniL] = 0.9f;
+    CHECK(std::fabs(ToEngine(d, k).trim_db) < 1e-4f);
+    for(float db : {-48.0f, -20.0f, 0.0f, 5.0f, 12.0f})
+        CHECK(std::fabs(InTaperDb(InTaperPos(db)) - db) < 1e-4f);
 
-    // Mini R cuts from OUTPUT's BASE: fully clockwise (0) is the BASE, fully anticlockwise
-    // (-1) is 60 dB below it, which the engine takes as silence
+    // Mini R is LIMIT (TARGETS.md, P10); OUTPUT is a setting now (no knob), 0 dB by default
     k = {};
-    CHECK(ToEngine(d, k).out_db == 0.0f);
-    k.output = -0.5f;
-    CHECK(Near(ToEngine(d, k).out_db, -30.0f, 1e-6f));
+    CHECK(ToEngine(d, k).out_db == 0.0f && ToEngine(d, k).limiter.drive_db == 0.0f);
+    k[kMiniR] = 0.5f;
+    CHECK(Near(ToEngine(d, k).limiter.drive_db, 15.0f, 1e-5f));
     d.SetPhysical(ParamId::kOutput, -12.0f);
-    CHECK(Near(ToEngine(d, k).out_db, -42.0f, 1e-6f));
-    k.output = -1.0f;
-    CHECK(ToEngine(d, k).out_db == -60.0f);
+    CHECK(Near(ToEngine(d, k).out_db, -12.0f, 1e-6f));
     CHECK(!(Def(ParamId::kOutput).flags & flag::kPreset) && (Def(ParamId::kOutput).flags & flag::kSaved));
 }
 

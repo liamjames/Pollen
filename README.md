@@ -1,8 +1,8 @@
 # Pollen
 
-Firmware for the dsp.coffee **Kali** (Daisy Patch SM) Eurorack module: clock-synced glitches and beat repeat, then a mastering chain: EQ, 3-band compressor with FET / opto / VCA character per band, saturation, lookahead limiter. A small spectrum scope shows the output against a stored reference trace.
+Firmware for the dsp.coffee **Kali** (Daisy Patch SM) Eurorack module: clock-synced glitches and beat repeat, played by holding FREEZE, then a mastering chain: EQ, 3-band compressor with FET / opto / VCA character per band, saturation, width and a lookahead limiter. Each preset carries a target taken from a reference mix; Pollen listens and shows each mastering knob where it would have to go to match it.
 
-**Status:** in development, working towards v0.1 (M3 in [docs/ROADMAP.md](docs/ROADMAP.md)). The mastering chain runs on the module: EQ, the 3-band compressor, saturation and the limiter, with K1 IN TRIM, K6 COMP, K7 SAT, K8 LIMIT and the TILT mini knob ([docs/notes/M3.md](docs/notes/M3.md)). The glitch engine, the spectrum scope and the clock come in later milestones. Builds of every branch are on the repository's Actions page (artifact `Pollen-BOOT_SRAM`).
+**Status:** in development. v0.1 (the mastering chain on the module) is released; the clock tracker, the glitch engine and the scope are built (M4-M6), and M7 part 1, the target-first controls, is on its way to the module ([docs/ROADMAP.md](docs/ROADMAP.md)). The user manual is in [docs/manual](docs/manual/README.md). Builds of every branch are on the repository's Actions page (artifact `Pollen-BOOT_SRAM`).
 
 ## Documents
 

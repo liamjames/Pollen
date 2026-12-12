@@ -56,6 +56,10 @@ struct CompBandSettings
     CompCharacter character = CompCharacter::kVca;
     bool          solo      = false;
     bool          mute      = false;
+    // MAKEUP AUTO (TARGETS.md, P6): the band's makeup follows its own average gain
+    // reduction over about 3 s, so compressing harder keeps the band's level; comp.makeup_db
+    // is ignored while it's on.
+    bool makeup_auto = false;
 };
 
 struct MultibandSettings
@@ -66,6 +70,7 @@ struct MultibandSettings
     StereoMode       stereo      = StereoMode::kLink;
     float            sc_hpf_hz   = 0.0f; // 0 = off, else 20-200
     float            drive_db    = 0.0f; // 0..36 (the COMP knob)
+    float            balance_db  = 0.0f; // +-12 (SHIFT + COMP): + drives the high band harder, the low less
 };
 
 class Multiband
@@ -89,6 +94,7 @@ class Multiband
                 opto_[b][p].Init(sample_rate);
             }
         k5_        = comp::TimeCoef(5.0f, sample_rate);
+        k_auto_    = 1.0f / (kAutoMakeupS * sample_rate);
         k20_       = comp::TimeCoef(20.0f, sample_rate);
         k_dc_      = comp::TimeCoef(1000.0f / (2.0f * kPi * 5.0f), sample_rate);
         fade_step_ = 1.0f / (kCharFadeMs * 0.001f * sample_rate);
@@ -103,20 +109,25 @@ class Multiband
         bool any_solo = false;
         for(const CompBandSettings& b : s.band)
             any_solo = any_solo || b.solo;
-        const float drive = Clamp(s.drive_db, 0.0f, 36.0f);
+        const float drive = Clamp(s.drive_db, 0.0f, 36.0f), bal = 0.5f * Clamp(s.balance_db, -12.0f, 12.0f);
         for(int b = 0; b < kBands; ++b)
         {
+            const float band_drive = b == 0 ? Clamp(drive - bal, 0.0f, 42.0f) : b == 2 ? Clamp(drive + bal, 0.0f, 42.0f) : drive;
             for(int p = 0; p < 3; ++p)
             {
                 vca_[b][p].Set(s.band[b].comp);
                 fet_[b][p].Set(s.band[b].comp);
                 opto_[b][p].Set(s.band[b].comp);
-                vca_[b][p].SetOffset(drive);
-                fet_[b][p].SetOffset(drive);
-                opto_[b][p].SetOffset(drive);
+                vca_[b][p].SetOffset(band_drive);
+                fet_[b][p].SetOffset(band_drive);
+                opto_[b][p].SetOffset(band_drive);
             }
             char_t_[b]   = s.band[b].character;
-            makeup_t_[b] = Clamp(s.band[b].comp.makeup_db, -12.0f, 24.0f);
+            auto_[b] = s.band[b].makeup_auto;
+            if(!auto_[b])
+                makeup_t_[b] = Clamp(s.band[b].comp.makeup_db, -12.0f, 24.0f);
+            else
+                makeup_t_[b] = Clamp(auto_gr_[b], 0.0f, 24.0f);
             weight_t_[b] = (s.band[b].mute || (any_solo && !s.band[b].solo)) ? 0.0f : 1.0f;
         }
         ms_t_          = s.stereo == StereoMode::kMidSide ? 1.0f : 0.0f;
@@ -157,6 +168,7 @@ class Multiband
                 opto_[b][p].Reset();
             }
             dc_[b][0] = dc_[b][1] = 0.0f;
+            auto_gr_[b] = 0.0f;
         }
         for(Svf2State& s : sc_state_)
             s.Reset();
@@ -181,6 +193,8 @@ class Multiband
 
     // Largest gain reduction applied in each band during the last Process call, dB.
     float GainReductionDb(int band) const { return gr_peak_[band]; }
+    // MAKEUP AUTO's value for the band, dB (its 3 s average gain reduction).
+    float AutoMakeupDb(int band) const { return auto_gr_[band]; }
     // The character a band is running (the incoming one during a crossfade).
     CompCharacter Character(int band) const { return char_[band]; }
     const Crossover& Xover() const { return xo_; }
@@ -412,6 +426,14 @@ class Multiband
             makeup_[b].Settle(makeup_t_[b], 1e-5f);
             weight_[b].Settle(weight_t_[b], 1e-5f);
             gr_peak_[b] = std::fmax(gr_peak_[b], peak);
+            if(auto_[b])
+            {
+                // MAKEUP AUTO: a one-pole over ~3 s of the chunk's mean reduction; the makeup
+                // glides to it through its own smoother
+                const float mean = gr_sum_ / static_cast<float>(n);
+                auto_gr_[b] += (mean - auto_gr_[b]) * static_cast<float>(n) * k_auto_;
+                makeup_t_[b] = Clamp(auto_gr_[b], 0.0f, 24.0f);
+            }
         }
         ms_ = ms_end;
         sc_ = sc_next;
@@ -429,7 +451,7 @@ class Multiband
     template <int kMode, bool kStill>
     float Gain(int b, const float* a, const float* c, float* l, float* r, int n)
     {
-        float peak = 0.0f;
+        float peak = 0.0f, sum = 0.0f;
         for(int i = 0; i < n; ++i)
         {
             const float makeup = kStill ? makeup_[b].value : makeup_[b].Next(makeup_t_[b], k5_);
@@ -456,7 +478,9 @@ class Multiband
             l[i] += g_m * m + g_s * s;
             r[i] += g_m * m - g_s * s;
             peak = std::fmax(peak, std::fmax(grm, grs));
+            sum += grm;
         }
+        gr_sum_ = sum;
         return peak;
     }
 
@@ -481,6 +505,9 @@ class Multiband
     Svf2Coefs     sc_;
     Svf2State     sc_state_[2];
     float         gr_peak_[kBands] = {};
+    static constexpr float kAutoMakeupS = 3.0f;
+    bool          auto_[kBands]    = {};
+    float         auto_gr_[kBands] = {}, gr_sum_ = 0.0f, k_auto_ = 0.0f;
 
     float band_[kBands][2][kMaxBlock];
     float sc_buf_[2][kMaxBlock];

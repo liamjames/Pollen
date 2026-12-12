@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <cstring>
 #include "core/engine_map.h"
+#include "core/match.h"
 #include "core/meters.h"
 #include "core/params.h"
 #include "core/presets.h"
@@ -53,18 +54,23 @@ class UiHost
     virtual void InitAll() = 0; // every parameter to its default (a Command)
 
     // PRESETS. Slots as kUiPreset numbers them: 1-8 F1-F8, 9-24 U1-U16.
-    // Posts the preset's sound as one Command; false if a user slot is empty or the
-    // queue is full.
-    virtual bool LoadPreset(int slot) = 0;
+    // Loads what TAKE says (kTakeAll: the sound and its target; kTakeSound: the sound, the
+    // target kept; kTakeTarget: the target, the sound kept); the sound as one Command.
+    // False if a user slot is empty or the queue is full.
+    static constexpr int kTakeAll = 0, kTakeSound = 1, kTakeTarget = 2;
+    virtual bool LoadPreset(int slot, int take) = 0;
+    // The preset in `slot` carries a target (TAKE TARGET needs one).
+    virtual bool PresetHasTarget(int slot) const { return slot < 0; }
     // Saves the current sound into user slot `slot` (9-24); false if the write failed.
     virtual bool SavePreset(int slot) = 0;
     // User slot `slot` (9-24): in use, and the factory preset it started from (1-8, 0 INIT).
     virtual bool UserSlot(int slot, int& origin) const = 0;
     // DEBUG: clears the CPU peaks (the callback's and each stage's) at the next block.
     virtual void ResetCpuPeaks() {}
-    // SCOPE: puts FROM (core::RefFrom) into reference slot 0-3 and stores it; false if
-    // there is nothing to capture yet or the flash refused.
-    virtual bool CaptureReference(int slot, int from) { return slot < 0 && from < 0; }
+    // MATCH -> CAPTURE: starts a take (1 IN, 2 OUT; false if it can't), or with 0 stops the
+    // one running: kept as the target if it ran 5 s or more (true), else dropped. A take
+    // that runs its 10 s becomes the target by itself (the host says so with a notice).
+    virtual bool Take(int source) { return source < 0; }
 
   protected:
     ~UiHost() = default;
@@ -75,11 +81,14 @@ enum class Action : uint8_t
     kParam,
     kBand,
     kInitAll,
-    kCapture, // SCOPE: three turns, FROM into SLOT
+    kCapture, // MATCH: a 10 s take of OUT (turn right) or IN (left); three turns over a target
     kVersion,
     kSlot, // PRESETS: browse F1-F8, U1-U16
     kLoad, // PRESETS: three turns
     kSave, // PRESETS: three turns, user slots only
+    kTarget,   // MATCH: whose target is in use (shown, not edited)
+    kMatch,    // MATCH: three turns set the BASEs onto the targets; one back within 10 s undoes
+    kTakeWhat, // PRESETS: what LOAD takes, ALL / SOUND / TARGET
 };
 
 struct Item
@@ -88,18 +97,22 @@ struct Item
     ParamId id     = ParamId::kCount;
 };
 
-inline constexpr Page kRing[] = {Page::kHome, Page::kScope, Page::kGlitch, Page::kClock,   Page::kEq,
-                                 Page::kComp, Page::kSat,   Page::kLimit,  Page::kCv,      Page::kKnobs,
-                                 Page::kPresets, Page::kSystem, Page::kDebug};
+// The ring (TARGETS.md, The ring): MATCH (Page::kScope) and TONE (Page::kEq) renamed,
+// PRESETS after the sound pages, the rig's pages last. GLITCH is gone: the glitch is all
+// on the knobs.
+inline constexpr Page kRing[] = {Page::kHome,  Page::kScope,   Page::kClock, Page::kEq,     Page::kComp,
+                                 Page::kSat,   Page::kLimit,   Page::kPresets, Page::kCv,   Page::kKnobs,
+                                 Page::kSystem, Page::kDebug};
 constexpr int kRingSize = static_cast<int>(sizeof(kRing) / sizeof(kRing[0]));
 
+// The header's tag.
 inline const char* PageTag(Page p)
 {
     switch(p)
     {
-        case Page::kGlitch: return "GLT";
+        case Page::kScope: return "MATCH";
         case Page::kClock: return "CLK";
-        case Page::kEq: return "EQ";
+        case Page::kEq: return "TONE";
         case Page::kComp: return "CMP";
         case Page::kSat: return "SAT";
         case Page::kLimit: return "LIM";
@@ -112,13 +125,24 @@ inline const char* PageTag(Page p)
     }
     return "";
 }
+// The tab strip's three letters.
+inline const char* TabTag(Page p)
+{
+    switch(p)
+    {
+        case Page::kHome: return "HOM";
+        case Page::kScope: return "MAT";
+        case Page::kEq: return "TON";
+        default: break;
+    }
+    return PageTag(p);
+}
 
-// The parameter a left click switches on and off, if the page has a block.
+// The block a page switches: its first item, ON (TARGETS.md: the left click is SHIFT now).
 inline bool BlockParam(Page p, ParamId& id)
 {
     switch(p)
     {
-        case Page::kGlitch: id = ParamId::kGlitchOn; return true;
         case Page::kEq: id = ParamId::kEqOn; return true;
         case Page::kComp: id = ParamId::kCompOn; return true;
         case Page::kSat: id = ParamId::kSatOn; return true;
@@ -219,6 +243,7 @@ class Ui
     // hand does what KNOB POP says.
     void Knobs(const float (&pos)[core::Meters::kKnobs], uint32_t now)
     {
+        std::memcpy(knob_pos_, pos, sizeof(knob_pos_)); // for MATCH
         const int k = watch_.Update(now, pos);
         if(k < 0)
             return;
@@ -226,37 +251,50 @@ class Ui
         {
             case 0: // TOUCH
                 touch_knob_  = k;
+                touch_shift_ = shift_ && core::kKnobSlots[k].shift != ParamId::kCount;
                 touch_until_ = now + kTouchMs;
                 nav_until_   = now;
                 break;
-            case 1: Reveal(core::kKnobSlots[k].id); break; // PAGE
+            case 1: Reveal(shift_ && core::kKnobSlots[k].shift != ParamId::kCount ? core::kKnobSlots[k].shift
+                                                                                 : core::kKnobSlots[k].id);
+                break; // PAGE
             default: break;                                // OFF
         }
     }
     bool Touching(uint32_t now) const { return static_cast<int32_t>(touch_until_ - now) > 0; }
+    // SHIFT (the left encoder held, core::ShiftLayer::Active), as often as the main loop runs:
+    // the header shows it, a knob's touch view shows its shift parameter, a left turn goes HOME.
+    void Shift(bool on) { shift_ = on; }
+    bool Shifted() const { return shift_; }
+    // The rolling targets (core::match::Rolling), from the main loop a few times a second:
+    // the touch views' ticks, HOME's MATCH view, TONE's targets' curve.
+    void Targets(const core::match::Targets& t) { targets_ = t; }
+    const core::match::Targets& TargetsShown() const { return targets_; }
+    // A take running (MATCH -> CAPTURE): its source (0 none, 1 IN, 2 OUT) and how far in.
+    static constexpr float kTakeSeconds = 10.0f, kTakeMinSeconds = 5.0f;
+    void Taking(int source, float seconds)
+    {
+        take_src_ = source;
+        take_s_   = seconds;
+    }
+    // MATCH's undo: for this long after a MATCH, one turn back puts the BASEs back.
+    static constexpr uint32_t kUndoMs = 10000;
     // The page tab strip shows (UX.md, Navigation).
     bool Navigating(uint32_t now) const { return static_cast<int32_t>(nav_until_ - now) > 0; }
 
     void Input(const Event& e, uint32_t now)
     {
+        Refresh();
         touch_until_ = now; // the encoders work on the page: show it
         last_input_  = now;
-        if(e.type != Ev::kClickLeft) // a left click (the block switch) leaves the strip up
+        if(e.type != Ev::kClickLeft && e.type != Ev::kHoldLeft) // the left press is SHIFT: no change
             nav_until_ = e.type == Ev::kTurnLeft ? now + kNavMs : now;
         const Page p = CurrentPage();
         switch(e.type)
         {
-            case Ev::kTurnLeft: GoTo(Step(p, e.steps)); break;
-            case Ev::kHoldLeft: GoTo(Page::kHome); break;
-            case Ev::kClickLeft:
-            {
-                ParamId block;
-                if(BlockParam(p, block))
-                    store_.Edit(block, store_.Get(block) ? 0 : 1);
-                else
-                    SetItem(p, 0);
-                break;
-            }
+            case Ev::kTurnLeft: GoTo(shift_ ? Page::kHome : Step(p, e.steps)); break; // SHIFT + turn: HOME
+            case Ev::kHoldLeft:
+            case Ev::kClickLeft: break; // SHIFT (core::ShiftLayer), nothing else
             case Ev::kTurnRight:
                 if(p == Page::kDebug)
                     break; // nothing to edit
@@ -303,7 +341,6 @@ class Ui
     {
         const Page p    = CurrentPage();
         const bool live = p == Page::kScope || p == Page::kEq || p == Page::kClock
-                          || (p == Page::kHome && store_.Get(ParamId::kUiHomeView) == 2)
                           || glitch_.playing || glitch_.waiting; // the box, the marker, WAIT's bar
         const bool busy = static_cast<int32_t>(now - last_input_) < static_cast<int32_t>(kBusyMs);
         return live || busy || Touching(now) || Navigating(now) ? kFastFrameMs : kIdleFrameMs;
@@ -335,6 +372,7 @@ class Ui
 
     void Draw(Canvas& c, const core::Meters& m, uint32_t now)
     {
+        Refresh();
         c.Clear();
         Track(m, now);
         const Page p = CurrentPage();
@@ -346,7 +384,7 @@ class Ui
             if(view == 1)
                 DrawHomeBig(c);
             else if(view == 2)
-                DrawHomeScope(c);
+                DrawHomeMatch(c, m);
             else
                 DrawHome(c, m, now);
         }
@@ -360,6 +398,8 @@ class Ui
             DrawEdit(c, p, m);
         if(Navigating(now) && !Touching(now))
             DrawTabs(c, p);
+        if(shift_ && !(Touching(now) && touch_shift_))
+            ShiftMark(c, p == Page::kHome && !Touching(now));
         if(static_cast<int32_t>(notice_until_ - now) > 0)
             ::pollen::ui::Notice(c, notice_);
     }
@@ -371,6 +411,15 @@ class Ui
   private:
     static int Index(Page p) { return static_cast<int>(p); }
 
+    // SHIFT in the header, outlined, over the page's name (on HOME over the preset's).
+    static void ShiftMark(Canvas& c, bool home)
+    {
+        const int x0 = home ? 74 : 40;
+        c.Rect(x0, 0, layout::kNameRight, 8, true, false);
+        c.Rect(x0 + 1, 0, x0 + 1 + Canvas::Width("SHIFT", kFont4x6) + 3, 8);
+        c.Text(x0 + 3, 2, "SHIFT", kFont4x6);
+    }
+
     // The page tab strip over the page just drawn: the enabled pages in ring order.
     void DrawTabs(Canvas& c, Page p) const
     {
@@ -381,45 +430,73 @@ class Ui
             {
                 if(q == p)
                     at = n;
-                tags[n++] = q == Page::kHome ? "HOM" : q == Page::kScope ? "SCP" : PageTag(q);
+                tags[n++] = TabTag(q);
             }
         ParamId block;
         const bool on = !BlockParam(p, block) || store_.Get(block) != 0;
         TabStrip(c, tags, n, at, on, p != Page::kHome);
     }
 
+    // DETAIL changed (from the SYSTEM page, a preset of the rig, INIT ALL): the pages' lists
+    // again, each page staying on the item it showed if that's still listed.
+    void Refresh()
+    {
+        if((store_.Get(ParamId::kDetail) != 0) == detail_)
+            return;
+        Item was[core::kNumPages];
+        for(int pi = 0; pi < core::kNumPages; ++pi)
+            was[pi] = count_[pi] > 0 ? items_[pi][item_[pi]] : Item{};
+        BuildItems();
+        for(int pi = 0; pi < core::kNumPages; ++pi)
+            for(int i = 0; i < count_[pi]; ++i)
+                if(items_[pi][i].action == was[pi].action && items_[pi][i].id == was[pi].id)
+                    item_[pi] = i;
+    }
+
     void BuildItems()
     {
+        detail_ = store_.Get(ParamId::kDetail) != 0;
         for(int pi = 0; pi < core::kNumPages; ++pi)
         {
             const Page p = static_cast<Page>(pi);
             int        n = 0;
+            ParamId    block      = ParamId::kCount;
+            const bool has_block  = BlockParam(p, block);
+            if(has_block)
+                items_[pi][n++] = {Action::kParam, block}; // ON first
             if(p == Page::kComp)
                 items_[pi][n++] = {Action::kBand, ParamId::kCount};
+            if(p == Page::kScope) // MATCH: where the target comes from, a take, MATCH; then VIEW
+            {
+                items_[pi][n++] = {Action::kTarget, ParamId::kCount};
+                items_[pi][n++] = {Action::kCapture, ParamId::kCount};
+                items_[pi][n++] = {Action::kMatch, ParamId::kCount};
+            }
             if(p == Page::kKnobs) // CV BASE: every knob's BASE, wherever its own page is
                 for(const int k : core::kKnobPanel)
-                    items_[pi][n++] = {Action::kParam, core::kKnobSlots[k].id};
+                    if(detail_ || !(core::Def(core::kKnobSlots[k].id).flags & core::flag::kDetail))
+                        items_[pi][n++] = {Action::kParam, core::kKnobSlots[k].id}; // the mastering BASEs: DETAIL
             for(int order = 0; order < 32; ++order)
                 for(int i = 0; i < core::kNumParams && n < kMaxItems; ++i)
                 {
                     const core::ParamDef& d = core::Def(i);
-                    ParamId               block;
                     if(d.page != p || d.order != order || p == Page::kHome || p == Page::kNone)
                         continue;
-                    if(BlockParam(p, block) && block == d.id)
-                        continue;
+                    if(has_block && block == d.id)
+                        continue; // already first
+                    if((d.flags & core::flag::kDetail) && !detail_)
+                        continue; // a trim: only with DETAIL on (TARGETS.md)
                     if(p == Page::kKnobs && KnobSlotOf(d.id) >= 0)
                         continue; // already there, in knob order
                     if((d.flags & core::flag::kBand) && (core::Def(i - 1).flags & core::flag::kBand)
                        && core::Def(i - 1).order == d.order)
                         continue; // bands 1 and 2: shown through BAND
                     items_[pi][n++] = {Action::kParam, d.id};
-                    if(p == Page::kScope && d.id == ParamId::kScopeFrom)
-                        items_[pi][n++] = {Action::kCapture, ParamId::kCount}; // right after FROM
                 }
             if(p == Page::kPresets)
             {
                 items_[pi][n++] = {Action::kSlot, ParamId::kCount};
+                items_[pi][n++] = {Action::kTakeWhat, ParamId::kCount};
                 items_[pi][n++] = {Action::kLoad, ParamId::kCount};
                 items_[pi][n++] = {Action::kSave, ParamId::kCount};
             }
@@ -491,9 +568,7 @@ class Ui
     void DrawEqPlot(Canvas& c, const core::Meters& m)
     {
         store_.Snapshot(plot_set_);
-        core::KnobInputs knobs;
-        knobs.tilt                  = m.knob[4] - 0.5f;
-        const auto               e  = core::ToEngine(plot_set_, knobs);
+        const auto               e  = core::ToEngine(plot_set_, core::FromPositions(m.knob));
         const bool               on = !e.eq_bypass;
 
         const Item    it  = CurrentItem();
@@ -501,7 +576,7 @@ class Ui
         char          v[kValueChars] = "";
         if(id != ParamId::kCount)
             FormatValue(id, store_.Get(id), v);
-        Header(c, "EQ", id != ParamId::kCount ? core::Def(id).name : "", on, PipState(), PipBeat(), false, PipBeats());
+        Header(c, "TONE", id != ParamId::kCount ? core::Def(id).name : "", on, PipState(), PipBeat(), false, PipBeats());
         if(*v)
             c.InvText(104 - Canvas::Width(v, kFont6x8) - 2, 0, v, kFont6x8);
 
@@ -519,7 +594,7 @@ class Ui
 
         if(HasRef()) // the target: SCOPE's current slot, dashed 2 on 2 off, inverting what it crosses
         {
-            const int32_t slot  = store_.Get(ParamId::kScopeSlot);
+            const int32_t slot  = kTargetSlot;
             const float   range = store_.Physical(ParamId::kScopeRange);
             for(int col = 0; col < kWidth; ++col)
                 if((col / 2) % 2 == 0)
@@ -549,6 +624,31 @@ class Ui
                 b           = t;
             }
         };
+        { // the targets' curve, dotted: the gap to the solid curve is what LOW, MID, HIGH and TILT ask for
+          // (drawn first: the solid curve and its halo win where they meet)
+            namespace mt = core::match;
+            const mt::KnobTarget* t = targets_.t;
+            if(t[mt::kTargetLow].has || t[mt::kTargetMid].has || t[mt::kTargetHigh].has || t[mt::kTargetTilt].has)
+            {
+                dsp::EqSettings q = e.eq;
+                q.low_db  = t[mt::kTargetLow].has ? t[mt::kTargetLow].value : q.low_db;
+                q.bell_db = t[mt::kTargetMid].has ? t[mt::kTargetMid].value : q.bell_db;
+                q.high_db = t[mt::kTargetHigh].has ? t[mt::kTargetHigh].value : q.high_db;
+                q.tilt_db = t[mt::kTargetTilt].has ? t[mt::kTargetTilt].value : q.tilt_db;
+                for(int col = 1; col < kWidth; col += 2) // a dot every other column, cleared round
+                {
+                    const int y = DbRow(EqDb(q, ColumnHz(col)));
+                    if(y < kPlotY0 || y > kPlotY1)
+                        continue;
+                    for(int yy = y - 1; yy <= y + 1; ++yy)
+                        for(int xx = col - 1; xx <= col + 1; ++xx)
+                            if(yy >= kPlotY0 && yy <= kPlotY1)
+                                c.Set(xx, yy, false);
+                    c.Set(col, y);
+                }
+            }
+        }
+
         for(int col = 0; col < kWidth; ++col) // the halo
         {
             int a, b;
@@ -636,8 +736,251 @@ class Ui
     // G5); K3 the type's place in the ten, on a bar cut into ten; K4 what VARIATION does to
     // the type (`ROLL: FAST`, G6); K5 DECAY over its first half, then PITCH with DECAY
     // full, a notch at the middle (G7).
+    // ---- targets (TARGETS.md, Targets and the knobs; MATCH.md, Touch view with a target)
+
+    // The target a knob's touch view shows: its primary's, or with SHIFT its shift
+    // parameter's; -1 for a knob with none (the glitch, SAT, the sweeps).
+    static int TargetOf(int knob, bool shifted)
+    {
+        namespace mt = core::match;
+        switch(knob)
+        {
+            case core::kK3: return shifted ? -1 : mt::kTargetLow;
+            case core::kK4: return shifted ? -1 : mt::kTargetMid;
+            case core::kK5: return shifted ? mt::kTargetTilt : mt::kTargetHigh;
+            case core::kK6: return shifted ? mt::kTargetBalance : mt::kTargetComp;
+            case core::kK8: return shifted ? -1 : mt::kTargetWidth;
+            case core::kMiniL: return shifted ? -1 : mt::kTargetIn;
+            case core::kMiniR: return shifted ? -1 : mt::kTargetLimit;
+            default: return -1;
+        }
+    }
+    // Within this of its target a control reads MATCH, in its own units.
+    static float Tolerance(int target)
+    {
+        namespace mt = core::match;
+        switch(target)
+        {
+            case mt::kTargetComp:
+            case mt::kTargetBalance:
+            case mt::kTargetIn: return 1.0f;
+            case mt::kTargetWidth: return 0.05f;
+            default: return 0.5f; // the tone, LIMIT
+        }
+    }
+
+    // A target against a knob: where on the knob's travel it is (outside 0..1 past an end),
+    // the value now and the target's, in the control's units.
+    struct TargetSpot
+    {
+        bool  show = false, measuring = false, match = false;
+        float pos = 0.0f, now = 0.0f, value = 0.0f, past = 0.0f; // past: the BASE move an end needs
+        int   id = -1;
+    };
+    TargetSpot Spot(int knob, bool shifted, float knob_pos) const
+    {
+        TargetSpot t;
+        t.id = TargetOf(knob, shifted);
+        if(t.id < 0 || !targets_.t[t.id].has)
+            return t;
+        const core::match::KnobTarget& k = targets_.t[t.id];
+        const core::KnobSlot&          s = core::kKnobSlots[knob];
+        t.show      = true;
+        t.measuring = k.measuring;
+        t.value     = k.value;
+        if(shifted)
+        {
+            // a shift parameter's BASE is its value: the spot is its place in its range
+            const core::ParamDef& d    = core::Def(s.shift);
+            const float           span = static_cast<float>(d.max - d.min);
+            t.now = core::ToPhysical(s.shift, store_.Get(s.shift));
+            t.pos = span > 0.0f ? (k.value / d.a - static_cast<float>(d.min)) / span : 0.0f;
+        }
+        else if(s.id == ParamId::kInTrim)
+        {
+            // IN: mini L's taper on IN TRIM's BASE (TARGETS.md)
+            const float base = core::ToPhysical(ParamId::kInTrim, store_.Get(ParamId::kInTrim));
+            const float want = k.value - base;
+            t.now            = core::InDb(store_.Get(ParamId::kInTrim), knob_pos);
+            t.pos            = want > 12.0f ? 1.0f + (want - 12.0f) / 60.0f
+                             : want < -48.0f ? -(-48.0f - want) / 60.0f
+                                             : core::InTaperPos(want);
+            t.past = want > 12.0f ? want - 12.0f : want < -48.0f ? want + 48.0f : 0.0f;
+        }
+        else
+        {
+            const core::ParamDef& d    = core::Def(s.id);
+            const int32_t         base = store_.Get(s.id);
+            t.now = core::ToPhysical(s.id, core::SlotRaw(s, base, knob_pos));
+            t.pos = (k.value / d.a - static_cast<float>(base)) / static_cast<float>(d.knob_range) - s.offset;
+            if(t.pos < 0.0f || t.pos > 1.0f) // the BASE move that puts it at that end
+            {
+                const float end = core::ToPhysical(s.id, core::KnobRaw(s.id, base, (t.pos < 0.0f ? 0.0f : 1.0f) + s.offset));
+                t.past          = k.value - end;
+            }
+        }
+        t.match = !t.measuring && std::fabs(t.value - t.now) <= Tolerance(t.id);
+        return t;
+    }
+
+    // "4.5DB" / "25%": a target's distance (or value) in 4x6, with or without a sign.
+    static void TargetAmount(char* out, int target, float v, bool sign)
+    {
+        if(target == core::match::kTargetWidth)
+        {
+            char* p = fmt::Fixed(out, fmt::Round(v * 100.0f), 0, sign);
+            *p++    = '%';
+            *p      = '\0';
+            return;
+        }
+        char* p = fmt::Fixed(out, fmt::Round(v * 10.0f), 1, sign);
+        *p++    = 'D';
+        *p++    = 'B';
+        *p      = '\0';
+    }
+
+    // The two lines beside the big value: the target, then which way and how far (or MATCH,
+    // MEASURING, or the BASE an end of the knob needs).
+    void TargetLines(Canvas& c, const TargetSpot& t, int x, bool one_line) const
+    {
+        char v[16], line[24];
+        if(!one_line)
+        {
+            TargetAmount(v, t.id, t.value, t.id <= core::match::kTargetTilt || t.id == core::match::kTargetBalance
+                                               || t.id == core::match::kTargetIn);
+            Join(line, sizeof(line), "TGT", v, "");
+            c.Text(x, t.match ? 11 : 12, line, kFont4x6);
+        }
+        const int y = one_line ? 22 : 19;
+        if(t.match)
+        {
+            if(one_line)
+                c.Text(x, y, "MATCH", kFont4x6);
+            else
+                c.InvText(x, 18, "MATCH", kFont6x8);
+            return;
+        }
+        if(t.measuring)
+        {
+            c.Text(x, y, "MEASURING", kFont4x6);
+            return;
+        }
+        if(t.past != 0.0f)
+        {
+            TargetAmount(v, t.id, t.past, true);
+            Join(line, sizeof(line), "BASE", v, "");
+        }
+        else
+        {
+            const float d = t.value - t.now;
+            TargetAmount(v, t.id, std::fabs(d), false);
+            Join(line, sizeof(line), d > 0.0f ? "UP" : "DOWN", v, "");
+        }
+        c.Text(x, y, line, kFont4x6);
+    }
+
+    static int BarX(float pos) { return 1 + static_cast<int>(std::lround((pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos) * 125.0f)); }
+
+    // The target on the bar: a tick with a 3 px cap on row 26 and a 1 px cleared halo, the
+    // stretch from the knob dithered (the distance to go); hollow while measuring; past an
+    // end of the travel, an arrowhead at that end.
+    static void TargetTick(Canvas& c, const TargetSpot& t, int knob_x)
+    {
+        if(t.pos < 0.0f || t.pos > 1.0f)
+        {
+            const int x = t.pos < 0.0f ? 3 : 124, d = t.pos < 0.0f ? -1 : 1;
+            for(int i = 0; i < 3; ++i)
+            {
+                c.VLine(x + d * i, 25 + i, 31 - i);
+                if(i)
+                    c.Set(x + d * i - d, 25 + i, false);
+            }
+            return;
+        }
+        const int x = BarX(t.pos);
+        if(!t.measuring)
+        {
+            const int a = knob_x < x ? knob_x : x, b = knob_x < x ? x : knob_x;
+            for(int xx = a + 1; xx < b; ++xx)
+                for(int y = 29; y <= 30; ++y)
+                    c.Set(xx, y, (xx + y) % 2 == 0);
+        }
+        for(int y = 26; y <= 31; ++y)
+        {
+            c.Set(x - 1, y, false);
+            c.Set(x + 1, y, false);
+        }
+        if(t.measuring)
+            for(int y = 26; y <= 31; ++y)
+                c.Set(x, y, y % 2 == 0);
+        else
+        {
+            c.VLine(x, 26, 31);
+            c.Set(x - 1, 26);
+            c.Set(x + 1, 26);
+        }
+        c.VLine(0, 28, 31); // the frame's ends
+        c.VLine(127, 28, 31);
+    }
+
+    // SHIFT's touch view: the shift parameter as it is (SHIFT moves it relatively, from its
+    // value), its place in its range on the bar.
+    void DrawShiftTouch(Canvas& c) const
+    {
+        const core::KnobSlot&  s   = core::kKnobSlots[touch_knob_];
+        const ParamId          id  = s.shift;
+        const core::ParamDef&  d   = core::Def(id);
+        const int32_t          raw = store_.Get(id);
+        char                   v[kValueChars];
+        const char*            label = s.shift_label;
+        const char*            unit  = UnitText(id, raw, true);
+        if(id == ParamId::kGlitchDecay && raw > 100)
+        {
+            // DECAY full, then PITCH down (core::ToGlitch)
+            label = "PITCH";
+            fmt::Fixed(v, fmt::Round(-1.2f * static_cast<float>(raw - 100)), 1, true); // tenths of a semitone
+            unit = "ST";
+        }
+        else if(id == ParamId::kGlitchTone)
+        {
+            // the GLITCH FILTER: LP left, HP right, off centred
+            *fmt::Digits(v, static_cast<uint32_t>(raw < 0 ? -raw : raw)) = '\0';
+            unit = raw < 0 ? "% LP" : raw > 0 ? "% HP" : "";
+            if(raw == 0)
+                Join(v, sizeof(v), "OFF", "", "");
+        }
+        else
+            FormatValue(id, raw, v);
+        Header(c, s.tag, label, true, PipState(), PipBeat(), glitch_.playing, PipBeats());
+        FocusValue(c, v, unit);
+        c.Rect(82, 12, 82 + Canvas::Width("SHIFT", kFont4x6) + 3, 20);
+        c.Text(84, 14, "SHIFT", kFont4x6);
+        if(id == ParamId::kGlitchDecay)
+            c.Text(82, 22, raw > 100 ? "DECAY FULL" : "THEN PITCH", kFont4x6);
+        const TargetSpot t = Spot(touch_knob_, true, 0.0f);
+        if(t.show)
+            TargetLines(c, t, 82, true);
+        c.Rect(0, 28, 127, 31);
+        const float span = static_cast<float>(d.max - d.min);
+        const float f    = span > 0.0f ? static_cast<float>(raw - d.min) / span : 0.0f;
+        const int   x    = 1 + static_cast<int>(std::lround(f * 125.0f));
+        const bool  centre = d.min == -d.max;
+        const int   from   = centre ? 63 : 1;
+        if(x != from)
+            c.Rect(x < from ? x : from, 29, x < from ? from : x, 30, true);
+        if(centre || id == ParamId::kGlitchDecay)
+            c.VLine(63, 26, 27);
+        if(t.show)
+            TargetTick(c, t, x);
+    }
+
     void DrawTouch(Canvas& c, const core::Meters& m) const
     {
+        if(touch_shift_)
+        {
+            DrawShiftTouch(c);
+            return;
+        }
         const core::KnobSlot& s   = core::kKnobSlots[touch_knob_];
         float                 pos = m.knob[touch_knob_];
         pos                       = pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos;
@@ -646,56 +989,55 @@ class Ui
         char          v[kValueChars], pct[8], line[24];
         *fmt::Digits(pct, static_cast<uint32_t>(std::lround(pos * 100.0f))) = '\0';
         Join(line, sizeof(line), "KNOB", pct, "%");
-        const bool pitch = s.id == ParamId::kGlitchDecay && pos > 0.5f;
-        Header(c, s.tag, pitch ? "PITCH" : s.label, true, PipState(), PipBeat(), glitch_.playing, PipBeats());
-        if(s.id == ParamId::kGlitchDecay)
+        Header(c, s.tag, s.label, true, PipState(), PipBeat(), glitch_.playing, PipBeats());
+        if(s.id == ParamId::kInTrim)
         {
-            // the value core::ToGlitch gives: DECAY to 100%, then PITCH to -12 st
-            const float b = core::ToPhysical(s.id, base);
-            if(pitch)
-                fmt::Fixed(v, fmt::Round(-120.0f * (2.0f * pos - 1.0f)), 1, true);
+            // IN (mini L): its taper on IN TRIM's BASE, silent at the bottom
+            const float db = core::InDb(base, pos);
+            if(db <= core::kInSilentDb)
+                FocusValue(c, "OFF", "");
             else
-                fmt::Fixed(v, fmt::Round(100.0f * (b + (1.0f - b) * 2.0f * pos)), 0, false);
-            FocusValue(c, v, pitch ? "ST" : "%");
+            {
+                fmt::Fixed(v, fmt::Round(10.0f * db), 1, true);
+                FocusValue(c, v, "dB");
+            }
         }
         else
         {
             FormatValue(s.id, raw, v);
             FocusValue(c, v, UnitText(s.id, raw, true));
         }
-        int y = 13;
-        if(s.id == ParamId::kGlitchType)
+        const TargetSpot t = Spot(touch_knob_, false, pos);
+        int              y = 13;
+        if(t.show)
+            TargetLines(c, t, 82, false);
+        else if(s.id == ParamId::kGlitchType)
         {
             char n[4];
             *fmt::Digits(n, static_cast<uint32_t>(raw + 1)) = '\0';
-            char t[16];
-            Join(t, sizeof(t), n, "OF 10", "");
-            c.Text(82, y, t, kFont4x6);
+            char of[16];
+            Join(of, sizeof(of), n, "OF 11", "");
+            c.Text(82, y, of, kFont4x6);
             y += 7;
         }
-        c.Text(82, y, line, kFont4x6);
+        if(!t.show)
+            c.Text(82, y, line, kFont4x6);
         y += 7;
-        if(s.id == ParamId::kGlitchChance)
+        if(s.id == ParamId::kGlitchVariation)
         {
-            Join(line, sizeof(line), "EACH", core::names::kLength[store_.Get(ParamId::kGlitchLength)], "");
-            c.Text(82, y, line, kFont4x6, true, kWidth);
+            const int32_t ty = core::SlotRaw(core::kKnobSlots[core::kK1], store_.Get(ParamId::kGlitchType), m.knob[core::kK1]);
+            c.Text(82, y, kVariationDoes[ty], kFont4x6, true, kWidth);
         }
-        else if(s.id == ParamId::kGlitchVariation)
-        {
-            const int32_t t = core::SlotRaw(core::kKnobSlots[7], store_.Get(ParamId::kGlitchType), m.knob[7]);
-            c.Text(82, y, kVariationDoes[t], kFont4x6, true, kWidth);
-        }
-        else if(s.id == ParamId::kGlitchDecay)
-            c.Text(82, y, pitch ? "DECAY FULL" : "THEN PITCH", kFont4x6);
 
         c.Rect(0, 28, 127, 31);
         if(s.id == ParamId::kGlitchType)
         {
-            // ten cells, the type's filled
-            for(int k = 1; k < 10; ++k)
-                c.VLine(static_cast<int>(std::lround(static_cast<float>(k) * 12.7f)), 28, 31);
-            const int a = static_cast<int>(std::lround(static_cast<float>(raw) * 12.7f)) + 1;
-            const int b = static_cast<int>(std::lround(static_cast<float>(raw + 1) * 12.7f)) - 1;
+            // eleven cells (the ten types, then RANDOM), the type's filled
+            constexpr float kCell = 127.0f / static_cast<float>(core::kTypePositions);
+            for(int k = 1; k < core::kTypePositions; ++k)
+                c.VLine(static_cast<int>(std::lround(static_cast<float>(k) * kCell)), 28, 31);
+            const int a = static_cast<int>(std::lround(static_cast<float>(raw) * kCell)) + 1;
+            const int b = static_cast<int>(std::lround(static_cast<float>(raw + 1) * kCell)) - 1;
             c.Rect(a, 29, b < 126 ? b : 126, 30, true);
             return;
         }
@@ -704,15 +1046,17 @@ class Ui
         const int  from   = centre ? 63 : 1;
         if(x != from)
             c.Rect(x < from ? x : from, 29, x < from ? from : x, 30, true);
-        if(centre || s.id == ParamId::kGlitchDecay)
+        if(centre)
             c.VLine(63, 26, 27);
+        if(t.show)
+            TargetTick(c, t, x);
     }
 
-    // What VARIATION does to each type (the K4 touch view), in the types' order; 11
-    // characters at most (the panel's width in 4x6).
-    static constexpr const char* kVariationDoes[] = {"REPEAT FAST", "ROLL: FAST", "ALTERNATES", "STOP CURVE",
-                                                     "START CURVE", "DROPS MORE", "JUMPS BACK", "GRAIN SIZE",
-                                                     "MORE CHOPS",  "CRUSH MORE"};
+    // What VARIATION is for each type (the K2 touch view, TARGETS.md: one amount a type),
+    // in TYPE's order, RANDOM last; 11 characters at most (the panel's width in 4x6).
+    static constexpr const char* kVariationDoes[] = {"REPEAT LEN",  "ROLL SPEED", "REV LENGTH", "STOP TIME",
+                                                     "RUN-UP TIME", "PITCH STEP", "SKIP JUMPS", "GRAIN SIZE",
+                                                     "CHOP STEPS",  "CRUSH",      "PER TYPE"};
 
     // The ids an edit of `first` touches: the selected band, or all three.
     template <typename F>
@@ -776,10 +1120,17 @@ class Ui
                 {
                     int        origin = 0;
                     const bool empty  = slot_ > core::kFactoryPresets && !host_.UserSlot(slot_, origin);
+                    const char* slot_tag = core::names::kPresetSlot[slot_];
                     if(empty)
-                        Join(msg, sizeof(msg), core::names::kPresetSlot[slot_], "IS EMPTY", "");
-                    else if(host_.LoadPreset(slot_))
-                        Join(msg, sizeof(msg), tag, "LOADED", "");
+                        Join(msg, sizeof(msg), slot_tag, "IS EMPTY", "");
+                    else if(take_what_ == UiHost::kTakeTarget && !host_.PresetHasTarget(slot_))
+                        Join(msg, sizeof(msg), "NO TARGET IN", slot_tag, "");
+                    else if(host_.LoadPreset(slot_, take_what_))
+                        Join(msg, sizeof(msg), take_what_ == UiHost::kTakeAll ? tag : slot_tag,
+                             take_what_ == UiHost::kTakeSound    ? "SOUND"
+                             : take_what_ == UiHost::kTakeTarget ? "TARGET"
+                                                                 : "LOADED",
+                             "");
                     else
                         Join(msg, sizeof(msg), "BUSY: TRY AGAIN", "", "");
                 }
@@ -796,23 +1147,59 @@ class Ui
             }
             case Action::kCapture:
             {
+                if(take_src_ != 0) // a take running: any turn stops it (kept from 5 s)
+                {
+                    const bool kept = host_.Take(0);
+                    take_src_       = 0;
+                    confirm_        = 0;
+                    Notice(kept ? "TARGET TAKEN" : "TAKE TOO SHORT", now);
+                    break;
+                }
+                if(confirm_ * steps < 0)
+                    confirm_ = 0; // the other way starts again
                 confirm_ += steps;
-                confirm_ = confirm_ < 0 ? 0 : confirm_ > 3 ? 3 : confirm_;
+                confirm_ = confirm_ < -3 ? -3 : confirm_ > 3 ? 3 : confirm_;
+                const int need = store_.Get(ParamId::kUiTarget) != 0 ? 3 : 1; // over a target: three turns
+                if((confirm_ < 0 ? -confirm_ : confirm_) < need)
+                    break;
+                const int src = confirm_ > 0 ? 2 : 1;
+                confirm_      = 0;
+                if(host_.Take(src))
+                {
+                    take_src_ = src;
+                    take_s_   = 0.0f;
+                }
+                else
+                    Notice("BUSY: TRY AGAIN", now);
+                break;
+            }
+            case Action::kMatch:
+            {
+                if(steps < 0)
+                {
+                    if(undo_n_ > 0 && static_cast<int32_t>(undo_until_ - now) > 0)
+                    {
+                        for(int i = undo_n_ - 1; i >= 0; --i)
+                            store_.Edit(undo_[i].id, undo_[i].raw);
+                        undo_n_ = 0;
+                        Notice("UNDONE", now);
+                    }
+                    confirm_ = 0;
+                    break;
+                }
+                confirm_ += steps;
+                confirm_ = confirm_ > 3 ? 3 : confirm_;
                 if(confirm_ < 3)
                     break;
                 confirm_ = 0;
-                const int32_t slot = store_.Get(ParamId::kScopeSlot), from = store_.Get(ParamId::kScopeFrom);
-                const char*   tag  = core::names::kScopeSlot[slot];
-                char          msg[24];
-                if(host_.CaptureReference(slot, from))
-                    Join(msg, sizeof(msg), tag, from == static_cast<int32_t>(core::RefFrom::kClear) ? "CLEARED" : "CAPTURED", "");
-                else if(from == static_cast<int32_t>(core::RefFrom::kAverage) && scope_.frames == 0)
-                    Join(msg, sizeof(msg), "NO SIGNAL YET", "", "");
+                if(store_.Get(ParamId::kUiTarget) == 0)
+                    Notice("NO TARGET", now);
                 else
-                    Join(msg, sizeof(msg), "SAVE FAILED", "", "");
-                Notice(msg, now);
+                    Notice(ApplyMatch(now) > 0 ? "MATCHED" : "STILL MEASURING", now);
                 break;
             }
+            case Action::kTakeWhat: take_what_ = ((take_what_ + steps) % 3 + 3) % 3; break;
+            case Action::kTarget: break;
             case Action::kInitAll:
                 confirm_ += steps;
                 confirm_ = confirm_ < 0 ? 0 : confirm_ > 3 ? 3 : confirm_;
@@ -825,6 +1212,83 @@ class Ui
                 break;
             case Action::kVersion: break;
         }
+    }
+
+    // MATCH (TARGETS.md, Rolling targets; MATCH.md, Automation): each targeted control's
+    // BASE set so that the knob, where it sits, lands on its target; TILT and BALANCE (their
+    // BASE is the value) onto theirs. Not IN, whose ends are fixed. Targets still measuring
+    // are left. Keeps what it changed for the undo; returns how many it set.
+    int ApplyMatch(uint32_t now)
+    {
+        namespace mt = core::match;
+        struct M
+        {
+            int  target, knob;
+            bool shift;
+        };
+        static constexpr M kM[] = {{mt::kTargetLow, core::kK3, false},     {mt::kTargetMid, core::kK4, false},
+                                   {mt::kTargetHigh, core::kK5, false},    {mt::kTargetTilt, core::kK5, true},
+                                   {mt::kTargetComp, core::kK6, false},    {mt::kTargetBalance, core::kK6, true},
+                                   {mt::kTargetWidth, core::kK8, false},   {mt::kTargetLimit, core::kMiniR, false}};
+        undo_n_ = 0;
+        for(const M& x : kM)
+        {
+            const mt::KnobTarget& k = targets_.t[x.target];
+            if(!k.has || k.measuring)
+                continue;
+            const core::KnobSlot& s  = core::kKnobSlots[x.knob];
+            const ParamId         id = x.shift ? s.shift : s.id;
+            const core::ParamDef& d  = core::Def(id);
+            int32_t               b  = static_cast<int32_t>(std::lround(k.value / d.a));
+            if(!x.shift)
+                b -= static_cast<int32_t>(std::lround(static_cast<float>(d.knob_range) * (knob_pos_[x.knob] + s.offset)));
+            undo_[undo_n_++] = {id, store_.Get(id)};
+            store_.Edit(id, core::Clamp(id, b));
+        }
+        undo_until_ = now + kUndoMs;
+        return undo_n_;
+    }
+
+    // Whose target is in use: `F3 PUNCH`, `TAKE OUT`, `NONE`.
+    void TargetName(char* out, int cap) const
+    {
+        const int32_t t = store_.Get(ParamId::kUiTarget);
+        if(t >= 1 && t <= kSlots)
+            SlotLine(t, out, cap, true);
+        else
+            Join(out, cap, t == core::kTargetTakeIn ? "TAKE IN" : t == core::kTargetTakeOut ? "TAKE OUT" : "NONE", "", "");
+    }
+    // CAPTURE's line: `CAPTURE OUT 4S` while a take runs, `CAPTURE IN >>` on the way to
+    // three turns, else which way is which.
+    void CaptureLine(char* out, int cap) const
+    {
+        static const char* const kSrc[] = {"", "IN", "OUT"};
+        if(take_src_ != 0)
+        {
+            char sec[8];
+            char* p = fmt::Fixed(sec, static_cast<int32_t>(take_s_), 0, false);
+            *p++    = 'S';
+            *p      = '\0';
+            Join(out, cap, "CAPTURE", kSrc[take_src_], " ");
+            std::strncat(out, sec, static_cast<size_t>(cap) - std::strlen(out) - 1);
+            return;
+        }
+        if(confirm_ == 0)
+        {
+            Join(out, cap, "CAPTURE", "<IN OUT>", "");
+            return;
+        }
+        const int n = confirm_ < 0 ? -confirm_ : confirm_;
+        Join(out, cap, "CAPTURE", confirm_ > 0 ? "OUT" : "IN", "  ");
+        std::strncat(out, n == 2 ? "ONE MORE" : ConfirmText(n), static_cast<size_t>(cap) - std::strlen(out) - 1);
+    }
+    // A take's rule under the header: solid for what's done, dotted for what's to go.
+    void TakeRule(Canvas& c) const
+    {
+        const float f    = take_s_ / kTakeSeconds;
+        const int   done = static_cast<int>(std::lround((f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f) * 127.0f));
+        c.HLine(0, done, 6);
+        c.HLine(done + 2, kWidth - 1, 6, 2);
     }
 
     void ResetItem()
@@ -863,7 +1327,21 @@ class Ui
         {
             case Action::kBand: Join(out, cap, "BAND", BandName(band_), ""); return;
             case Action::kInitAll: Join(out, cap, "INIT ALL", "", ""); return;
-            case Action::kCapture: Join(out, cap, "CAPTURE", ConfirmText(confirm_), ""); return;
+            case Action::kCapture: CaptureLine(out, cap); return;
+            case Action::kTarget:
+            {
+                char nm[20];
+                TargetName(nm, sizeof(nm));
+                Join(out, cap, "TARGET", nm, "");
+                return;
+            }
+            case Action::kMatch: Join(out, cap, "MATCH", ConfirmText(confirm_), ""); return;
+            case Action::kTakeWhat:
+            {
+                static const char* const kWhat[] = {"ALL", "SOUND", "TARGET"};
+                Join(out, cap, "TAKE", kWhat[take_what_], "");
+                return;
+            }
             case Action::kVersion: Join(out, cap, "VERSION", "", ""); return;
             case Action::kSlot: Join(out, cap, "SLOT", core::names::kPresetSlot[slot_], ""); return;
             case Action::kLoad: Join(out, cap, "LOAD", ConfirmText(0), ""); return;
@@ -917,6 +1395,9 @@ class Ui
             case Action::kSlot: Join(name, sizeof(name), "SLOT", "", ""); break;
             case Action::kLoad: Join(name, sizeof(name), "LOAD", "", ""); break;
             case Action::kSave: Join(name, sizeof(name), "SAVE", "", ""); break;
+            case Action::kTarget: Join(name, sizeof(name), "TARGET", "", ""); break;
+            case Action::kMatch: Join(name, sizeof(name), "MATCH", "", ""); break;
+            case Action::kTakeWhat: Join(name, sizeof(name), "TAKE", "", ""); break;
         }
         Header(c, PageTag(p), name, on, PipState(), PipBeat(), glitch_.playing, PipBeats());
 
@@ -974,7 +1455,16 @@ class Ui
                 c.Text(28, 19, "INIT ALL", kFont4x6, true, layout::kFocusRight);
                 break;
             }
-            case Action::kCapture: FocusValue(c, ConfirmText(confirm_), ""); break; // drawn on SCOPE's edit line
+            case Action::kCapture: // drawn on MATCH's edit line
+            case Action::kTarget:
+            case Action::kMatch: FocusValue(c, ConfirmText(confirm_), ""); break;
+            case Action::kTakeWhat:
+            {
+                // PRESETS -> TAKE: what LOAD brings
+                static const char* const kWhat[] = {"ALL", "SOUND", "TARGET"};
+                FocusValue(c, kWhat[take_what_], ""); // LOAD's notice says what it took
+                break;
+            }
         }
 
         char next[40];
@@ -994,12 +1484,16 @@ class Ui
         }
         else if(it.action == Action::kParam && it.id == ParamId::kClockDownbeat)
             c.Text(0, layout::kFooterY, "TURN MOVES BEAT 1", kFont4x6, true, layout::kFocusRight);
-        else if(it.action == Action::kParam && core::IsAuto(it.id, store_.Get(it.id)))
+        else if(it.action == Action::kParam && core::IsAuto(it.id, store_.Get(Shown(it.id))))
         {
-            // AUTO: the footer shows the value in use, `= 4.2MS` (plan C5)
+            // AUTO: the footer shows the value in use, `= 4.2MS` (plan C5); MAKEUP AUTO what
+            // it follows (each band's own average gain reduction)
             char d[16];
             fmt::Fixed(d, fmt::Round(clock_.delay_ms * 10.0f), 1, false);
-            Join(next, sizeof(next), "=", d, "MS");
+            if(it.id == ParamId::kClockDelay)
+                Join(next, sizeof(next), "=", d, "MS");
+            else
+                Join(next, sizeof(next), "= AVG GR", "", "");
             Footer(c, ItemIndex(), n, next);
         }
         else
@@ -1027,8 +1521,6 @@ class Ui
             DrawDownbeatPanel(c);
         else if(p == Page::kClock)
             DrawClockPanel(c);
-        else if(p == Page::kGlitch)
-            DrawGlitchPanel(c, m);
     }
 
     // The beat pips (UX.md, Screen anatomy): outlined while locking, else the beat filled,
@@ -1188,7 +1680,7 @@ class Ui
     void DrawSatPanel(Canvas& c, const core::Meters& m) const
     {
         constexpr int x0 = 82, x1 = 126, y0 = 10, y1 = 31;
-        const int32_t drive = core::KnobRaw(ParamId::kSatDrive, store_.Get(ParamId::kSatDrive), m.knob[2]);
+        const int32_t drive = core::KnobRaw(ParamId::kSatDrive, store_.Get(ParamId::kSatDrive), m.knob[core::kK7]);
         const float   db    = core::ToPhysical(ParamId::kSatDrive, drive);
         const auto    type  = static_cast<dsp::SatType>(store_.Get(ParamId::kSatType));
         c.HLine(x0, x1, (y0 + y1) / 2, 3);
@@ -1378,7 +1870,9 @@ class Ui
 
     // ---- SCOPE (UX.md, SCOPE) ----
 
-    static constexpr int kScopeY0 = 7, kScopeY1 = 31, kMiniY0 = 16;
+    static constexpr int kScopeY0 = 7, kScopeY1 = 31;
+    // The target's spectrum is the scope's reference slot 0 (the firmware puts it there).
+    static constexpr int kTargetSlot = 0;
 
     // The trace's level at column col with SCOPE's TILT about 1 kHz.
     float Tilted(float db, int col) const { return db + store_.Physical(ParamId::kScopeTilt) * oct_[col]; }
@@ -1386,7 +1880,7 @@ class Ui
     // With NORMALISE on, level-matched to the live trace over 100 Hz-5 kHz (SCOPE.md).
     float RefDb(int slot, int col) const
     {
-        return core::RefDb(scope_, slot, col) + (store_.Get(ParamId::kScopeNorm) ? norm_[slot] : 0.0f);
+        return core::RefDb(scope_, slot, col) + norm_[slot]; // NORMALISE, always (MATCH.md)
     }
     // dB to a row: 0 dB at y0, -range at y1.
     static int LevelRow(float db, float range, int y0, int y1)
@@ -1394,7 +1888,7 @@ class Ui
         const int y = y0 + static_cast<int>(std::lround(-db / range * static_cast<float>(y1 - y0)));
         return y < y0 ? y0 : y > y1 ? y1 : y;
     }
-    bool HasRef() const { return scope_.ref_valid[store_.Get(ParamId::kScopeSlot)]; }
+    bool HasRef() const { return scope_.ref_valid[kTargetSlot]; }
 
     // The live trace minus the reference, averaged over each compressor band's columns:
     // `L+1.5 M-0.5 H-2.0`. Empty without a reference or a frame.
@@ -1403,9 +1897,9 @@ class Ui
         out[0] = '\0';
         if(!HasRef() || scope_.frames == 0)
             return;
-        const int slot = store_.Get(ParamId::kScopeSlot);
+        const int slot = kTargetSlot;
         float     diff[3];
-        core::BandDiffs(scope_, slot, scope_.live, store_.Get(ParamId::kScopeNorm) ? norm_[slot] : 0.0f,
+        core::BandDiffs(scope_, slot, scope_.live, norm_[slot],
                         store_.Physical(ParamId::kXoverLo), store_.Physical(ParamId::kXoverHi), diff);
         static const char kTag[3] = {'L', 'M', 'H'};
         char*             p       = out;
@@ -1463,45 +1957,34 @@ class Ui
     void DrawScopeHeader(Canvas& c, uint32_t now) const
     {
         char line[40];
-        if(Editing(now) && CurrentItem().action == Action::kCapture)
+        if(Editing(now))
         {
-            // `>CAPTURE AVG>R2  >>` (three turns), `ONE MORE` at the second
-            const int32_t slot = store_.Get(ParamId::kScopeSlot), from = store_.Get(ParamId::kScopeFrom);
-            char          what[16], idx[8];
-            Join(what, sizeof(what), core::names::kScopeFrom[from], "", ">");
-            std::strncat(what, core::names::kScopeSlot[slot], sizeof(what) - std::strlen(what) - 1);
-            Join(line, sizeof(line), ">CAPTURE", what, "  ");
-            std::strncat(line, confirm_ == 2 ? "ONE MORE" : ConfirmText(confirm_), sizeof(line) - std::strlen(line) - 1);
+            // `>NAME VALUE`, or the action's line (`>CAPTURE OUT  >>`), and n/N
+            char idx[8];
+            line[0] = '>';
+            ItemSummary(CurrentItem(), line + 1, static_cast<int>(sizeof(line)) - 1);
             c.Text(0, 0, line, kFont4x6);
             char* p = fmt::Fixed(idx, ItemIndex() + 1, 0, false);
             *p++    = '/';
             fmt::Fixed(p, count_[Index(Page::kScope)], 0, false);
             c.Text(kWidth - Canvas::Width(idx, kFont4x6), 0, idx, kFont4x6);
-            c.HLine(0, kWidth - 1, 6);
+            if(take_src_ != 0)
+                TakeRule(c);
+            else
+                c.HLine(0, kWidth - 1, 6);
             return;
         }
-        if(Editing(now))
+        if(take_src_ != 0) // a take: what and how long, the rule filling
         {
-            const Item    it = CurrentItem();
-            const int32_t raw = store_.Get(it.id);
-            char          v[kValueChars], idx[8];
-            Join(line, sizeof(line), ">", "", core::Def(it.id).name);
-            const int x = c.Text(0, 0, line, kFont4x6) + 4; // the value one space after the name
-            FormatValue(it.id, raw, v);
-            Join(line, sizeof(line), v, "", UnitText(it.id, raw, false));
-            c.Text(x, 0, line, kFont4x6);
-            char* p = fmt::Fixed(idx, ItemIndex() + 1, 0, false);
-            *p++    = '/';
-            fmt::Fixed(p, count_[Index(Page::kScope)], 0, false);
-            c.Text(kWidth - Canvas::Width(idx, kFont4x6), 0, idx, kFont4x6);
-            c.HLine(0, kWidth - 1, 6);
+            CaptureLine(line, sizeof(line));
+            c.Text(0, 0, line, kFont4x6);
+            TakeRule(c);
             return;
         }
         static const char* const kView[] = {"OVR", "DIFF", "AVG"};
         char                     diffs[24];
         BandDiffs(diffs, sizeof(diffs));
-        Join(line, sizeof(line), core::names::kScopeSlot[store_.Get(ParamId::kScopeSlot)],
-             kView[store_.Get(ParamId::kScopeView)], *diffs ? "  " : "");
+        Join(line, sizeof(line), "TGT", kView[store_.Get(ParamId::kScopeView)], *diffs ? "  " : "");
         std::strncat(line, diffs, sizeof(line) - std::strlen(line) - 1);
         c.Text(0, 0, line, kFont4x6);
         if(frozen_)
@@ -1520,7 +2003,7 @@ class Ui
     void DrawScope(Canvas& c, uint32_t now) const
     {
         const int32_t view  = store_.Get(ParamId::kScopeView);
-        const int32_t slot  = store_.Get(ParamId::kScopeSlot);
+        const int32_t slot  = kTargetSlot;
         const float   range = store_.Physical(ParamId::kScopeRange);
         const bool    ref = HasRef(), trace = scope_.frames > 0;
         if(view == 1)
@@ -1550,7 +2033,7 @@ class Ui
         if(!ref && view == 1)
         {
             char line[16];
-            Join(line, sizeof(line), core::names::kScopeSlot[slot], "EMPTY", "");
+            Join(line, sizeof(line), "NO TARGET", "", "");
             const int w = Canvas::Width(line, kFont4x6);
             c.Rect(62 - w / 2, 14, 66 + w / 2, 22, true, false);
             c.Text(64 - w / 2, 16, line, kFont4x6);
@@ -1560,30 +2043,74 @@ class Ui
         DrawScopeHeader(c, now);
     }
 
-    // HOME, SCOPE MINI: HOME's top row, the band differences (or the source), and the live
-    // trace at half height, filled 50% under the line.
-    void DrawHomeScope(Canvas& c) const
+    // HOME, MATCH (TARGETS.md, Rolling targets): the eight targets in two columns, the tone
+    // on the left (LOW, MID, HIGH, TILT), the dynamics and width on the right (COMP, BALANCE,
+    // LIMIT, WIDTH); IN's is on its touch view. Each a centre-zero bar of how far its target
+    // is in the knob's travel, filled the way to turn (dotted while measuring), and the
+    // distance in the control's units; OK with a box at the centre when matched, -- with none.
+    void DrawHomeMatch(Canvas& c, const core::Meters& m) const
     {
         DrawTopRow(c);
-
-        char line[40], tag[16];
-        BandDiffs(line, sizeof(line));
-        c.Text(0, 9, line, kFont4x6);
-        if(frozen_)
-            c.InvText(kWidth - Canvas::Width("FROZEN", kFont4x6) - 2, 8, "FROZEN", kFont4x6);
-        else
+        struct Row
         {
-            SourceTag(tag, sizeof(tag));
-            c.Text(kWidth - Canvas::Width(tag, kFont4x6), 9, tag, kFont4x6);
+            const char* label;
+            int         knob;
+            bool        shift;
+        };
+        static constexpr Row kRows[8] = {{"LOW", core::kK3, false}, {"MID", core::kK4, false},
+                                         {"HI", core::kK5, false},  {"TLT", core::kK5, true},
+                                         {"CMP", core::kK6, false}, {"BAL", core::kK6, true},
+                                         {"LIM", core::kMiniR, false}, {"WID", core::kK8, false}};
+        for(int i = 0; i < 8; ++i)
+        {
+            const Row& r  = kRows[i];
+            const int  x0 = i < 4 ? 0 : 66, y = 8 + 6 * (i % 4);
+            const int  b0 = x0 + 14, xc = x0 + 28, b1 = x0 + 42;
+            c.Text(x0, y, r.label, kFont4x6);
+            for(int x = b0; x <= b1; x += 4)
+                c.Set(x, y + 2);
+            c.VLine(xc, y, y + 4);
+            float           pos = m.knob[r.knob];
+            pos                 = pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos;
+            const TargetSpot t  = Spot(r.knob, r.shift, pos);
+            char             v[12];
+            if(!t.show)
+            {
+                c.Text(x0 + 62 - Canvas::Width("--", kFont4x6), y, "--", kFont4x6);
+                continue;
+            }
+            if(t.match)
+            {
+                c.Rect(xc - 2, y, xc + 2, y + 4);
+                c.Text(x0 + 62 - Canvas::Width("OK", kFont4x6), y, "OK", kFont4x6);
+                continue;
+            }
+            float now = pos;
+            if(r.shift)
+            {
+                const core::ParamDef& d    = core::Def(core::kKnobSlots[r.knob].shift);
+                const float           span = static_cast<float>(d.max - d.min);
+                now = span > 0.0f ? static_cast<float>(store_.Get(d.id) - d.min) / span : 0.0f;
+            }
+            float off = t.pos - now;
+            off       = off < -1.0f ? -1.0f : off > 1.0f ? 1.0f : off;
+            const int n = static_cast<int>(std::lround(off * static_cast<float>(xc - b0)));
+            const int a = n < 0 ? xc + n : xc, b = n < 0 ? xc : xc + n;
+            for(int x = a; x <= b; ++x)
+                for(int yy = y + 1; yy <= y + 3; ++yy)
+                    if(!t.measuring || (x + yy) % 2 == 0)
+                        c.Set(x, yy);
+            if(n != 0)
+                c.Set(n > 0 ? b + 1 : a - 1, y + 2);
+            const float d = t.value - t.now;
+            if(t.id == core::match::kTargetWidth)
+                *fmt::Fixed(v, fmt::Round(d * 100.0f), 0, true) = '\0';
+            else if(std::fabs(d) < 9.95f)
+                fmt::Fixed(v, fmt::Round(d * 10.0f), 1, true);
+            else
+                fmt::Fixed(v, fmt::Round(d), 0, true);
+            c.Text(x0 + 62 - Canvas::Width(v, kFont4x6), y, v, kFont4x6);
         }
-        if(scope_.frames == 0)
-            return;
-        const float range = store_.Physical(ParamId::kScopeRange);
-        for(int col = 0; col < kWidth; ++col)
-            for(int y = LevelRow(Tilted(scope_.live[col], col), range, kMiniY0, kScopeY1) + 1; y <= kScopeY1; ++y)
-                if((col + y) % 2 == 0)
-                    c.Set(col, y);
-        TraceLine(c, scope_.live, range, kMiniY0, kScopeY1);
     }
 
     void DrawHomeBig(Canvas& c) const
@@ -1656,216 +2183,20 @@ class Ui
         c.Text((x0 + 127) / 2 - 5, y0 + 8, "--", kFont6x8);
     }
 
-    // GLITCH (M6): the panel shows what the item does. GRID: a bar with the grid's lines;
-    // LENGTH: how many repeats a glitch holds; QUANTISE: where a press waits until (live
-    // while one waits); otherwise the repeat shape of the type (the BASE plus K3, or the
-    // one playing, with its repeat count).
-    void DrawGlitchPanel(Canvas& c, const core::Meters& m) const
-    {
-        const Item    it   = CurrentItem();
-        const ParamId id   = it.action == Action::kParam ? it.id : ParamId::kCount;
-        const int     bar  = store_.Get(ParamId::kBarLen);
-        const double  grid = core::GridBeats(store_.Get(ParamId::kGlitchGrid), bar);
-        const char*   gname = core::names::kGrid[store_.Get(ParamId::kGlitchGrid)];
-        if(id == ParamId::kGlitchGrid)
-        {
-            // four beats, 12 px each: a beat's line tall, the grid's lines short
-            const int per = grid < 1.0 ? static_cast<int>(std::lround(1.0 / grid)) : 1;
-            const int every = grid > 1.0 ? static_cast<int>(std::lround(grid)) : 1;
-            for(int b = 0; b < 4; ++b)
-            {
-                const int x0 = 81 + b * 12;
-                c.VLine(x0, b % every == 0 ? 12 : 27, 31);
-                for(int k = 1; k < per; ++k)
-                    c.VLine(x0 + static_cast<int>(std::lround(12.0 * k / per)), 27, 31);
-            }
-            c.VLine(127, 12, 31);
-            return;
-        }
-        if(id == ParamId::kGlitchLength)
-        {
-            const double L = core::LengthBeats(store_.Get(ParamId::kGlitchLength), bar);
-            const long   n = std::lround(L / grid);
-            char         t[24], num[8];
-            *fmt::Digits(num, static_cast<uint32_t>(n < 1 ? 1 : n > 999 ? 999 : n)) = '\0';
-            Join(t, sizeof(t), num, "X", "");
-            std::strncat(t, " ", sizeof(t) - std::strlen(t) - 1);
-            std::strncat(t, gname, sizeof(t) - std::strlen(t) - 1);
-            c.Text(82, 12, t, kFont4x6, true, kWidth);
-            c.HLine(81, 126, 19, 2);
-            if(n >= 1 && n <= 8)
-            {
-                const int cell = 44 / static_cast<int>(n);
-                for(int k = 0; k < n; ++k)
-                    c.Rect(82 + k * cell, 21, 82 + k * cell + cell - 2, 31, true);
-            }
-            else if(n > 8)
-                for(int k = 0; k < n && k < 44; ++k) // one line a repeat, as many as fit
-                    c.VLine(82 + static_cast<int>(static_cast<long>(k) * 44 / (n < 44 ? n : 44)), 21, 31);
-            return;
-        }
-        if(id == ParamId::kGlitchQuantise)
-        {
-            const int32_t q = store_.Get(ParamId::kGlitchQuantise);
-            if(q == 0)
-            {
-                c.Text(82, 12, "STARTS ON", kFont4x6);
-                c.Text(82, 19, "THE PRESS", kFont4x6);
-                return;
-            }
-            char t[16];
-            Join(t, sizeof(t), "NEXT", q == 1 ? gname : q == 2 ? "BEAT" : "BAR", "");
-            c.Text(82, 12, "WAIT FOR", kFont4x6);
-            c.Text(82, 19, t, kFont4x6);
-            c.VLine(82, 26, 31);
-            c.HLine(82, 126, 31);
-            c.VLine(126, 26, 31);
-            const int to = glitch_.waiting ? 82 + static_cast<int>(std::lround(glitch_.wait * 44.0f)) : 100;
-            for(int x = 82; x <= to; ++x)
-                c.VLine(x, 28, 30);
-            return;
-        }
-        const int32_t type = glitch_.playing ? glitch_.type % dsp::glitch::kNumTypes
-                                             : core::SlotRaw(core::kKnobSlots[7], store_.Get(ParamId::kGlitchType), m.knob[7]);
-        GlitchShape(c, type, store_.Physical(ParamId::kGlitchDecay), gname);
-        if(glitch_.playing)
-        {
-            char n[8] = "x";
-            *fmt::Digits(n + 1, glitch_.repeat) = '\0';
-            const int w = Canvas::Width(n, kFont4x6);
-            c.Rect(126 - w, 11, 127, 17, true, false);
-            c.Text(127 - w, 12, n, kFont4x6);
-        }
-    }
-
-    // Each type's repeat shape (docs/plans/M6.md, The ten types; tools/ux_mock.py draws the same).
-    static void GlitchShape(Canvas& c, int type, float decay, const char* grid)
-    {
-        constexpr double kPi = 3.14159265358979323846;
-        auto rnd = [](double v) { return static_cast<int>(std::lround(v)); };
-        // a wave from x0 to x1 about y_mid, joined by lines (STOP and START)
-        auto wave = [&](bool stop) {
-            int px = -1, py = 0;
-            for(int x = 81; x <= 126; ++x)
-            {
-                const double u   = stop ? (x - 81) / 46.0 : (126 - x) / 46.0;
-                const double amp = 9.0 * (1.0 - u * u * u);
-                const double ph  = 2.2 * std::sqrt(stop ? static_cast<double>(x - 81) : static_cast<double>(126 - x)) * 1.6;
-                const int    y   = rnd(21.0 - amp * std::sin(ph));
-                if(px >= 0)
-                    c.Line(px, py, x, y);
-                px = x;
-                py = y;
-            }
-        };
-        switch(static_cast<dsp::glitch::Type>(type))
-        {
-            case dsp::glitch::Type::kRepeat:
-            {
-                // three repeats, each DECAY's 12 dB a repeat under the last
-                const double g = std::exp2(-2.0 * static_cast<double>(decay));
-                double       h = 19.0;
-                for(int i = 0, x = 81; i < 3; ++i, x += 16)
-                {
-                    const int hi = rnd(h);
-                    if(hi > 0)
-                        c.Rect(x, 31 - hi, x + 13, 31, true);
-                    h = static_cast<double>(hi) * g;
-                }
-                break;
-            }
-            case dsp::glitch::Type::kRoll:
-                for(int x = 81, w = 16, h = 20; x < 127 && w >= 1;)
-                {
-                    c.Rect(x, 31 - h, x + w - 2 < 126 ? x + w - 2 : 126, 31, true);
-                    x += w;
-                    w = w / 2 > 1 ? w / 2 : 1;
-                    h = static_cast<int>(h * 0.8) > 3 ? static_cast<int>(h * 0.8) : 3;
-                }
-                break;
-            case dsp::glitch::Type::kReverse:
-                for(int i = 0; i < 3; ++i)
-                {
-                    const int x0 = 81 + i * 16;
-                    for(int k = 0; k < 14; ++k)
-                    {
-                        const int top = 12 + rnd(k / 13.0 * 19.0);
-                        if(k % 2 == 0)
-                            c.VLine(x0 + k, top, 31);
-                        else
-                            c.Set(x0 + k, top);
-                    }
-                    c.VLine(x0, 12, 31);
-                }
-                break;
-            case dsp::glitch::Type::kStop:
-            case dsp::glitch::Type::kStart:
-                c.HLine(81, 126, 21, 3);
-                wave(static_cast<dsp::glitch::Type>(type) == dsp::glitch::Type::kStop);
-                break;
-            case dsp::glitch::Type::kPitch:
-                for(int i = 0; i < 3; ++i)
-                {
-                    const int x0 = 81 + i * 16, h = 19 - i * 3, step = 2 + i;
-                    for(int x = x0; x < x0 + 14; x += step)
-                        c.VLine(x, 31 - h, 31);
-                    c.HLine(x0, x0 + 13, 31 - h);
-                }
-                break;
-            case dsp::glitch::Type::kSkip:
-            {
-                const char* seq = "123234";
-                for(int i = 0; i < 6; ++i)
-                {
-                    const char ch[2] = {seq[i], '\0'};
-                    c.Text(82 + i * 8, 13, ch, kFont4x6);
-                }
-                c.HLine(91, 102, 22);
-                c.VLine(102, 20, 22);
-                c.Line(91, 22, 93, 20);
-                c.Line(91, 22, 93, 24);
-                char t[16];
-                Join(t, sizeof(t), "BACK", grid, "");
-                c.Text(82, 26, t, kFont4x6, true, kWidth);
-                break;
-            }
-            case dsp::glitch::Type::kGrain:
-            {
-                static constexpr int kH[] = {7, 11, 9, 13, 10, 12, 8, 11, 9};
-                for(int i = 0; i < 9; ++i)
-                    for(int k = 0; k < 9; ++k)
-                        c.Set(81 + i * 5 + k, 31 - rnd(kH[i] * std::sin(kPi * k / 8.0)));
-                c.HLine(81, 126, 31);
-                break;
-            }
-            case dsp::glitch::Type::kChop:
-            {
-                static constexpr int kW[] = {4, 2, 4, 6, 2, 2, 8, 4, 4, 2, 6};
-                for(int i = 0, x = 81; i < 11; x += kW[i], ++i)
-                    if(i % 2 == 0)
-                        c.Rect(x, 13, x + kW[i] - 1 < 126 ? x + kW[i] - 1 : 126, 31, true);
-                c.HLine(81, 126, 31);
-                break;
-            }
-            case dsp::glitch::Type::kCrush:
-            {
-                int py = -1;
-                for(int x = 81; x <= 126; ++x)
-                {
-                    const double v = std::sin((x - 81) / 46.0 * 2.0 * kPi * 1.5);
-                    const double q = static_cast<double>(rnd(v * 3.0)) / 3.0;
-                    const int    y = rnd(21.0 - 9.0 * q);
-                    if(py >= 0 && py != y)
-                        c.VLine(x, py < y ? py : y, py < y ? y : py);
-                    c.Set(x, y);
-                    py = y;
-                }
-                break;
-            }
-        }
-    }
-
     core::ClockView  clock_;        // the clock, as the meters last brought it
+    core::match::Targets targets_;  // the rolling targets, as the main loop last solved them
+    float            knob_pos_[core::Meters::kKnobs] = {}; // as Knobs() last brought them
+    int              take_src_ = 0;     // a take running: 1 IN, 2 OUT
+    float            take_s_   = 0.0f;  // its seconds so far
+    int              take_what_ = 0;    // PRESETS -> TAKE: UiHost::kTakeAll / kTakeSound / kTakeTarget
+    struct Undo
+    {
+        ParamId id;
+        int32_t raw;
+    };
+    Undo             undo_[8] = {};
+    int              undo_n_  = 0;
+    uint32_t         undo_until_ = 0;
     core::GlitchView glitch_;       // the glitch, likewise
     uint8_t         pip_beat_ = 0; // the beat the pips show (held in HOLD)
     core::ParamStore& store_;
@@ -1900,6 +2231,9 @@ class Ui
     core::ScopeData   scope_;
     float             oct_[kWidth] = {}; // octaves from 1 kHz, per column
     bool              frozen_      = false;
+    bool              shift_       = false; // SHIFT held
+    bool              detail_      = false; // the lists were built with DETAIL on
+    bool              touch_shift_ = false; // the touch view shows the knob's shift parameter
     uint32_t          edit_until_  = 0;
 };
 

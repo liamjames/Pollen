@@ -139,6 +139,7 @@ h3{font-size:19px;margin-top:1.2em}
 .pc td.s{font-family:Silkscreen,monospace;font-size:.9em;white-space:nowrap;letter-spacing:.01em;padding-top:.18em}
 .pc td.d{font-weight:700;text-align:right;white-space:nowrap;padding-right:0}
 .pc tr.m7{color:#8a8980}
+.pc tr.dt td.s{font-style:italic}.pc tr.dt td.s::after{content:" ·D";color:#8a8980;font-style:normal}
 .pc .kn{font-family:"Atkinson Hyperlegible",sans-serif;font-size:.95em;font-weight:700}
 @media(max-width:600px){.pt{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}.pt th{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

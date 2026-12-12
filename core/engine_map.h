@@ -12,18 +12,60 @@
 
 namespace pollen::core
 {
+// The panel's knobs in panel order: Meters::knob, KnobInputs, the touch view and the
+// KNOBS page all use it (docs/plans/TARGETS.md, the knob map, the user 2026-12-12).
+enum Knob : int
+{
+    kK1,
+    kK2,
+    kK3,
+    kK4,
+    kK5,
+    kK6,
+    kK7,
+    kK8,
+    kMiniL,
+    kMiniR,
+    kNumKnobs
+};
+
+// IN on mini L (TARGETS.md, P9): silent under 2% of the travel, then -48 dB to unity at
+// 80% (about two o'clock) and on to +12 dB fully clockwise, even dB steps along it. IN
+// TRIM's BASE (SYSTEM, DETAIL) adds to it.
+constexpr float kInSilentBelow = 0.02f, kInUnityAt = 0.8f;
+constexpr float kInSilentDb    = -200.0f; // what InTaperDb gives for silence
+inline float InTaperDb(float pos)
+{
+    if(pos < kInSilentBelow)
+        return kInSilentDb;
+    if(pos < kInUnityAt)
+        return -48.0f * (kInUnityAt - pos) / (kInUnityAt - kInSilentBelow);
+    return 12.0f * (pos > 1.0f ? 1.0f : pos - kInUnityAt) / (1.0f - kInUnityAt);
+}
+// Where mini L gives `db` (the target tick): 0 for anything under -48 dB.
+inline float InTaperPos(float db)
+{
+    if(db <= -48.0f)
+        return db <= -100.0f ? 0.0f : kInSilentBelow;
+    if(db <= 0.0f)
+        return kInUnityAt + db / 48.0f * (kInUnityAt - kInSilentBelow);
+    return db >= 12.0f ? 1.0f : kInUnityAt + db / 12.0f * (1.0f - kInUnityAt);
+}
+
+// Knob positions 0..1 in panel order. Default: where each knob gives its BASE (the
+// centred EQ and WIDTH at 0.5, mini L at unity), which is what a host render of a preset
+// hears.
+inline constexpr float kNeutral[kNumKnobs] = {0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.0f, 0.0f, 0.5f, kInUnityAt, 0.0f};
 struct KnobInputs
 {
-    float trim  = 0.0f; // K1
-    float comp  = 0.0f; // K6
-    float sat   = 0.0f; // K7
-    float limit = 0.0f; // K8
-    float tilt  = 0.0f; // mini L, -0.5..0.5 around the BASE
-    float output = 0.0f; // mini R, -1..0 below the BASE (fully clockwise is the BASE)
-    float chance    = 0.0f; // K2
-    float type      = 0.0f; // K3: scans the types from the BASE, wrapping
-    float variation = 0.0f; // K4
-    float decay     = 0.0f; // K5: DECAY from the BASE to 100% over the first half, then PITCH to -12 st
+    float pos[kNumKnobs];
+    KnobInputs()
+    {
+        for(int k = 0; k < kNumKnobs; ++k)
+            pos[k] = kNeutral[k];
+    }
+    float operator[](int k) const { return pos[k]; }
+    float& operator[](int k) { return pos[k]; }
 };
 
 // BASE plus a knob's contribution, in raw steps.
@@ -34,51 +76,79 @@ inline int32_t KnobRaw(ParamId id, int32_t base, float knob)
 }
 inline int32_t WithKnob(const ParamSet& p, ParamId id, float knob) { return KnobRaw(id, p.Get(id), knob); }
 
-// The knobs that move a parameter, in Meters::knob order (the touch view, KNOB POP, the
-// KNOBS page). The knob adds (position + offset) x knob_range to the BASE: TILT's mini
-// is centred (-0.5), OUTPUT's cuts from the BASE (-1).
+// What each knob moves, and what it moves with SHIFT held (the left encoder down). The
+// primary is BASE + (position + offset) x knob_range: the EQ gains and WIDTH are centred
+// on their BASE (-0.5). A shift parameter moves its BASE by the knob's travel, relative,
+// so nothing jumps (core/shift.h). IN is mini L's taper (InTaperDb) on IN TRIM's BASE.
 struct KnobSlot
 {
     const char* tag;   // the touch view's header tag
     const char* label; // and its name
     ParamId     id;
     float       offset;
+    ParamId     shift;       // ParamId::kCount: none
+    const char* shift_label; // the touch view's name with SHIFT held
 };
-// K2-K5 (M6) come last, so the M3 slots keep their places; kKnobPanel gives the panel's
-// order (the KNOBS page).
 inline constexpr KnobSlot kKnobSlots[] = {
-    {"K1", "IN TRIM", ParamId::kInTrim, 0.0f},         {"K6", "COMP", ParamId::kCompDrive, 0.0f},
-    {"K7", "SAT DRIVE", ParamId::kSatDrive, 0.0f},     {"K8", "LIMIT", ParamId::kLimDrive, 0.0f},
-    {"ML", "TILT", ParamId::kTilt, -0.5f},             {"MR", "OUTPUT", ParamId::kOutput, -1.0f},
-    {"K2", "CHANCE", ParamId::kGlitchChance, 0.0f},    {"K3", "TYPE", ParamId::kGlitchType, 0.0f},
-    {"K4", "VARIATION", ParamId::kGlitchVariation, 0.0f}, {"K5", "DECAY", ParamId::kGlitchDecay, 0.0f},
+    {"K1", "TYPE", ParamId::kGlitchType, 0.0f, ParamId::kGlitchGrid, "GRID"},
+    {"K2", "VARIATION", ParamId::kGlitchVariation, 0.0f, ParamId::kGlitchDecay, "DECAY"},
+    {"K3", "LOW", ParamId::kLowGain, -0.5f, ParamId::kHpf, "HPF"},
+    {"K4", "MID", ParamId::kBellGain, -0.5f, ParamId::kBellFreq, "MID FREQ"},
+    {"K5", "HIGH", ParamId::kHighGain, -0.5f, ParamId::kTilt, "TILT"},
+    {"K6", "COMP", ParamId::kCompDrive, 0.0f, ParamId::kCompBalance, "BALANCE"},
+    {"K7", "SAT DRIVE", ParamId::kSatDrive, 0.0f, ParamId::kSatMix, "SAT MIX"},
+    {"K8", "WIDTH", ParamId::kWidth, -0.5f, ParamId::kGlitchTone, "GLT FILTER"},
+    {"ML", "IN", ParamId::kInTrim, 0.0f, ParamId::kCount, ""},
+    {"MR", "LIMIT", ParamId::kLimDrive, 0.0f, ParamId::kCount, ""},
 };
 constexpr int kNumKnobSlots = static_cast<int>(sizeof(kKnobSlots) / sizeof(kKnobSlots[0]));
-static_assert(kNumKnobSlots == Meters::kKnobs, "one Meters::knob per slot");
-inline constexpr int kKnobPanel[kNumKnobSlots] = {0, 6, 7, 8, 9, 1, 2, 3, 4, 5}; // K1-K8, mini L, mini R
+static_assert(kNumKnobSlots == kNumKnobs && kNumKnobSlots == Meters::kKnobs, "one Meters::knob per knob");
+inline constexpr int kKnobPanel[kNumKnobSlots] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}; // the panel's order (the KNOBS page)
 
-// What a knob gives: BASE plus the knob, in raw steps. K3 wraps through the ten types
-// (core::ToGlitch); the rest clamp.
+// A shift parameter's raw steps per full turn of its knob: the knob's travel covers the
+// parameter's whole range.
+inline int32_t ShiftRange(ParamId id) { return Def(id).max - Def(id).min; }
+
+// TYPE's positions: the ten types, then RANDOM.
+constexpr int32_t kTypePositions = dsp::glitch::kNumTypes + 1;
+constexpr int32_t kTypeRandom    = dsp::glitch::kNumTypes;
+inline int32_t    TypeSteps(float pos)
+{
+    return static_cast<int32_t>(std::lround(static_cast<float>(kTypePositions - 1) * dsp::Clamp(pos, 0.0f, 1.0f)));
+}
+
+// What a knob gives: BASE plus the knob, in raw steps. K1 wraps through the ten types and
+// RANDOM (core::ToGlitch); IN is in dB (InDb); the rest clamp.
 inline int32_t SlotRaw(const KnobSlot& s, int32_t base, float pos)
 {
     if(s.id == ParamId::kGlitchType)
-        return (base + static_cast<int32_t>(std::lround(9.0f * dsp::Clamp(pos, 0.0f, 1.0f)))) % dsp::glitch::kNumTypes;
+        return (base + TypeSteps(pos)) % kTypePositions;
+    if(s.id == ParamId::kInTrim)
+    {
+        const float db = InTaperDb(pos);
+        return db <= kInSilentDb ? Def(s.id).min : Clamp(s.id, base + static_cast<int32_t>(std::lround(db * 10.0f)));
+    }
     return KnobRaw(s.id, base, pos + s.offset);
+}
+// IN's gain in dB (BASE plus mini L), kInSilentDb when silent.
+inline float InDb(int32_t base, float pos)
+{
+    const float db = InTaperDb(pos);
+    return db <= kInSilentDb ? kInSilentDb : ToPhysical(ParamId::kInTrim, base) + db;
 }
 
 // Knob positions (0..1, as Meters::knob holds them) from the knob readings.
 inline void KnobPositions(const KnobInputs& k, float (&pos)[Meters::kKnobs])
 {
-    pos[0] = k.trim;
-    pos[1] = k.comp;
-    pos[2] = k.sat;
-    pos[3] = k.limit;
-    pos[4] = k.tilt + 0.5f;
-    pos[5] = k.output + 1.0f;
-    pos[6] = k.chance;
-    pos[7] = k.type;
-    pos[8] = k.variation;
-    pos[9] = k.decay;
+    for(int i = 0; i < kNumKnobs; ++i)
+        pos[i] = k.pos[i];
+}
+inline KnobInputs FromPositions(const float (&pos)[Meters::kKnobs])
+{
+    KnobInputs k;
+    for(int i = 0; i < kNumKnobs; ++i)
+        k.pos[i] = pos[i];
+    return k;
 }
 
 // GRID and LENGTH in beats; BAR is BAR LEN's beats.
@@ -107,37 +177,40 @@ inline double LengthBeats(int32_t raw, int bar)
     return 4.0 * bar;
 }
 
-// The glitch's settings: the GLITCH page with K2-K5.
+// The glitch's settings (TARGETS.md, The glitch, held): FREEZE held plays it, so always
+// MOMENT, no CHANCE; K1 TYPE (RANDOM its last position), K2 VARIATION; SHIFT + K2 DECAY
+// then PITCH, SHIFT + K8 the GLITCH FILTER; GRID and QUANTISE from their BASEs. The
+// type's recipe fixes the rest (MIX MODE, CRUSH). M6's page settings that went (TRIGGER,
+// LENGTH, CHANCE, RANDOM, MIX MODE, SMOOTH, FILTER, FILTER AMT, CRUSH) keep their
+// ParamIds as storage keys and are ignored.
 inline dsp::glitch::GlitchSettings ToGlitch(const ParamSet& p, const KnobInputs& knobs = {})
 {
-    auto pct = [&](ParamId id, float k) { return ToPhysical(id, WithKnob(p, id, k)); };
     const int bar = static_cast<int>(p.Get(ParamId::kBarLen));
 
     dsp::glitch::GlitchSettings g;
     g.schedule.grid_beats   = GridBeats(p.Get(ParamId::kGlitchGrid), bar);
-    g.schedule.length_beats = LengthBeats(p.Get(ParamId::kGlitchLength), bar);
-    g.schedule.trigger  = p.Get(ParamId::kGlitchTrigger) == 1 ? dsp::glitch::Trigger::kOneShot : dsp::glitch::Trigger::kMoment;
+    g.schedule.length_beats = GridBeats(p.Get(ParamId::kGlitchGrid), bar); // a tap: one repeat
+    g.schedule.trigger      = dsp::glitch::Trigger::kMoment;
     g.schedule.quantise = static_cast<dsp::glitch::Quantise>(Clamp(ParamId::kGlitchQuantise, p.Get(ParamId::kGlitchQuantise)));
-    g.schedule.chance   = pct(ParamId::kGlitchChance, knobs.chance);
+    g.schedule.chance   = 0.0f;
 
-    // K3 scans the ten types from the BASE, wrapping (enum values wrap: UX.md)
-    const int32_t t = p.Get(ParamId::kGlitchType) + static_cast<int32_t>(std::lround(9.0f * dsp::Clamp(knobs.type, 0.0f, 1.0f)));
-    g.type          = static_cast<dsp::glitch::Type>(t % dsp::glitch::kNumTypes);
-    g.variation     = pct(ParamId::kGlitchVariation, knobs.variation);
-    g.random        = p.Physical(ParamId::kGlitchRandom);
-    g.smooth_ms     = p.Physical(ParamId::kGlitchSmooth);
+    const int32_t t = SlotRaw(kKnobSlots[kK1], p.Get(ParamId::kGlitchType), knobs[kK1]);
+    g.type          = static_cast<dsp::glitch::Type>(t == kTypeRandom ? 0 : t);
+    g.random        = t == kTypeRandom ? 1.0f : 0.0f;
+    g.variation     = ToPhysical(ParamId::kGlitchVariation, WithKnob(p, ParamId::kGlitchVariation, knobs[kK2]));
+    g.smooth_ms     = 2.0f;
 
-    // K5 (G7): DECAY from its BASE to 100% over the first half; then DECAY held full and
-    // PITCH from 0 down to -12 st
-    const float k5   = dsp::Clamp(knobs.decay, 0.0f, 1.0f);
-    const float base = p.Physical(ParamId::kGlitchDecay);
-    g.decay          = k5 < 0.5f ? base + (1.0f - base) * 2.0f * k5 : 1.0f;
-    g.pitch_st       = k5 > 0.5f ? -12.0f * (2.0f * k5 - 1.0f) : 0.0f;
+    // DECAY to 100%, then DECAY full and PITCH down to -12 st at 200%
+    const float d = p.Physical(ParamId::kGlitchDecay);
+    g.decay       = d < 1.0f ? d : 1.0f;
+    g.pitch_st    = d > 1.0f ? -12.0f * (d - 1.0f) : 0.0f;
 
-    g.filter     = static_cast<dsp::glitch::Filter>(Clamp(ParamId::kGlitchFilter, p.Get(ParamId::kGlitchFilter)));
-    g.filter_amt = p.Physical(ParamId::kGlitchFiltAmt);
-    g.crush      = p.Physical(ParamId::kGlitchCrush);
-    g.mix        = static_cast<dsp::glitch::MixMode>(Clamp(ParamId::kGlitchMix, p.Get(ParamId::kGlitchMix)));
+    // the GLITCH FILTER: centred off, left a low-pass closing each repeat, right a high-pass opening
+    const float tone = p.Physical(ParamId::kGlitchTone);
+    g.filter         = tone < 0.0f ? dsp::glitch::Filter::kLp : tone > 0.0f ? dsp::glitch::Filter::kHp : dsp::glitch::Filter::kOff;
+    g.filter_amt     = std::fabs(tone);
+    g.crush          = 0.0f;
+    g.mix            = dsp::glitch::MixMode::kInsert;
     return g;
 }
 
@@ -159,27 +232,27 @@ inline EngineParams ToEngine(const ParamSet& p, const KnobInputs& knobs = {})
     auto knb = [&](ParamId id, float k) { return ToPhysical(id, WithKnob(p, id, k)); };
 
     EngineParams e;
-    e.trim_db = knb(ParamId::kInTrim, knobs.trim);
-    e.out_db  = knb(ParamId::kOutput, knobs.output);
+    e.trim_db = InDb(p.Get(ParamId::kInTrim), knobs[kMiniL]);
+    e.out_db  = ph(ParamId::kOutput);
     e.gate.on           = !IsOff(ParamId::kGate, p.Get(ParamId::kGate));
     e.gate.threshold_db = e.gate.on ? ph(ParamId::kGate) : -70.0f;
     e.bypass  = on(ParamId::kBypass);
 
-    e.glitch_bypass = !on(ParamId::kGlitchOn);
+    e.glitch_bypass = false; // FREEZE held is the glitch: nothing to switch (TARGETS.md)
     e.glitch        = ToGlitch(p, knobs);
 
     e.eq_bypass  = !on(ParamId::kEqOn);
     e.eq.hpf_on  = !IsOff(ParamId::kHpf, p.Get(ParamId::kHpf));
     e.eq.hpf_hz  = e.eq.hpf_on ? ph(ParamId::kHpf) : ToPhysical(ParamId::kHpf, Def(ParamId::kHpf).min + 1);
     e.eq.hpf_24db = p.Get(ParamId::kHpfSlope) == 1;
-    e.eq.low_db   = ph(ParamId::kLowGain);
+    e.eq.low_db   = knb(ParamId::kLowGain, knobs[kK3] - 0.5f);
     e.eq.low_hz   = ph(ParamId::kLowFreq);
-    e.eq.bell_db  = ph(ParamId::kBellGain);
+    e.eq.bell_db  = knb(ParamId::kBellGain, knobs[kK4] - 0.5f);
     e.eq.bell_hz  = ph(ParamId::kBellFreq);
     e.eq.bell_q   = ph(ParamId::kBellQ);
-    e.eq.high_db  = ph(ParamId::kHighGain);
+    e.eq.high_db  = knb(ParamId::kHighGain, knobs[kK5] - 0.5f);
     e.eq.high_hz  = ph(ParamId::kHighFreq);
-    e.eq.tilt_db  = knb(ParamId::kTilt, knobs.tilt);
+    e.eq.tilt_db  = ph(ParamId::kTilt);
 
     e.comp_bypass = !on(ParamId::kCompOn);
     for(int b = 0; b < kNumBands; ++b)
@@ -192,7 +265,8 @@ inline EngineParams ToEngine(const ParamSet& p, const KnobInputs& knobs = {})
         band.comp.knee_db      = ph(id(ParamId::kCompKnee));
         band.comp.attack_ms    = ph(id(ParamId::kCompAttack));
         band.comp.release_ms   = ph(id(ParamId::kCompRelease));
-        band.comp.makeup_db    = ph(id(ParamId::kCompMakeup));
+        band.makeup_auto       = IsAuto(id(ParamId::kCompMakeup), p.Get(id(ParamId::kCompMakeup)));
+        band.comp.makeup_db    = band.makeup_auto ? 0.0f : ph(id(ParamId::kCompMakeup));
         band.solo              = on(id(ParamId::kCompSolo));
         band.mute              = on(id(ParamId::kCompMute));
     }
@@ -200,18 +274,20 @@ inline EngineParams ToEngine(const ParamSet& p, const KnobInputs& knobs = {})
     e.comp.xover_hi_hz = ph(ParamId::kXoverHi);
     e.comp.stereo      = p.Get(ParamId::kStereo) == 1 ? dsp::StereoMode::kMidSide : dsp::StereoMode::kLink;
     e.comp.sc_hpf_hz   = ph(ParamId::kScHpf); // 0 = off
-    e.comp.drive_db    = knb(ParamId::kCompDrive, knobs.comp);
+    e.comp.drive_db    = knb(ParamId::kCompDrive, knobs[kK6]);
+    e.comp.balance_db  = ph(ParamId::kCompBalance);
 
     e.sat_bypass   = !on(ParamId::kSatOn);
     e.sat.type     = static_cast<dsp::SatType>(p.Get(ParamId::kSatType));
-    e.sat.drive_db = knb(ParamId::kSatDrive, knobs.sat);
+    e.sat.drive_db = knb(ParamId::kSatDrive, knobs[kK7]);
     e.sat.mix      = ph(ParamId::kSatMix);
     e.sat.output_db = ph(ParamId::kSatOutput);
 
     e.limiter_bypass       = !on(ParamId::kLimOn);
     e.limiter.ceiling_db   = ph(ParamId::kCeiling);
-    e.limiter.makeup       = true; // the ceiling lands on 0 dBFS: mini R's OUTPUT sets the level
-    e.limiter.drive_db     = knb(ParamId::kLimDrive, knobs.limit);
+    e.limiter.makeup       = true; // the ceiling lands on 0 dBFS: nothing after it needs to cut (TARGETS.md)
+    e.limiter.drive_db     = knb(ParamId::kLimDrive, knobs[kMiniR]);
+    e.width                = knb(ParamId::kWidth, knobs[kK8] - 0.5f);
     e.limiter.lookahead_ms = ph(ParamId::kLookahead);
     e.limiter.release_ms   = ph(ParamId::kLimRelease);
     e.limiter.auto_release = p.Get(ParamId::kLimRelMode) == 1;
