@@ -347,24 +347,6 @@ def scope(mode="OVERLAY", head=True):
     return s
 
 
-def home_scope():
-    """HOME, SCOPE MINI as built in M4: HOME's top row, the band differences, the live trace at half height."""
-    s = Screen()
-    live, avg, ref, octs = sc_data()
-    s.text(0, 0, "128.0", F6)
-    s.text(31, 1, "BPM", F4)
-    s.text(48, 0, "1/16", F6, right=75)  # the glitch's GRID (M6)
-    s.text(76, 1, "PUNCH*", F4, right=104)
-    beat_pips(s, 2)
-    s.text(0, 9, sc_band_diffs(live, ref), F4)
-    for c in range(W):
-        for y in range(sc_row(sc_tilted(live[c], octs[c]), 16, SC_Y1) + 1, SC_Y1 + 1):
-            if (c + y) % 2 == 0:
-                s.set(c, y)
-    sc_trace(s, live, octs, 16, SC_Y1)
-    return s
-
-
 def touch():
     """A knob was turned: its name and value take over the screen for 1.2 s."""
     s = Screen()
@@ -1232,7 +1214,6 @@ SCREENS = [
     ("scope-overlay", "SCOPE, OVERLAY: the reference dithered, the live trace over it; band differences", scope),
     ("scope-diff", "SCOPE, DIFF: live minus the reference, +-RANGE/4", lambda: scope("DIFF")),
     ("scope-avg", "SCOPE, AVG: the long-term average over the reference", lambda: scope("AVG")),
-    ("home-scope", "HOME, SCOPE MINI: band differences, the live spectrum at half height", home_scope),
     ("touch", "Knob touched: name, value, knob vs CV", touch),
     ("touch-knob", "Knob touched, M3: name, value, knob position (CV not told apart yet)", touch_knob),
     ("eq", "EQ: output spectrum vs target, EQ curve, band handles, crossover splits", eq),

@@ -24,8 +24,8 @@ The other two views:
 ![HOME, BIG view](img/home-big.png)
 *BIG: the tempo and the glitch in the large font, readable from across a stage.*
 
-![HOME, SCOPE view](img/home-scope.png)
-*SCOPE: the band differences from the reference and the live spectrum at half height.*
+![HOME, MATCH view](img/home-match.png)
+*MATCH: how far each knob is from its target, the tone on the left (LOW, MID, HIGH, TILT), the dynamics and width on the right (COMP, BALANCE, LIMIT, WIDTH). `OK` when it's there, `--` with no target.*
 
 ## SCOPE
 

@@ -212,7 +212,7 @@ namespace names
     inline constexpr const char* kKnobPop[]   = {"TOUCH", "PAGE", "OFF"};
     inline constexpr const char* kPages[]     = {"-",    "HOME", "MATCH", "GLITCH", "CLOCK",   "TONE",  "COMP",
                                                  "SAT",  "LIMIT", "CV",   "KNOBS",  "PRESETS", "SYSTEM", "DEBUG"};
-    inline constexpr const char* kHomeView[]  = {"METERS", "BIG", "SCOPE"};
+    inline constexpr const char* kHomeView[]  = {"METERS", "BIG", "MATCH"};
     inline constexpr const char* kSlope[]     = {"12DB", "24DB"};
     inline constexpr const char* kChar[]      = {"VCA", "FET", "OPTO"};
     inline constexpr const char* kStereo[]    = {"LINK", "M/S"};

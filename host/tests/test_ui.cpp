@@ -840,15 +840,15 @@ TEST(ui_frame_pacing_idles_unless_something_moves)
     ui.Input({Ev::kTurnRight, 1}, t0);
     const uint32_t after_turn = ui.FrameMs(t0 + 500), later = ui.FrameMs(t0 + 1500);
     store.Set(ParamId::kUiHomeView, 2);
-    const uint32_t home_scope = ui.FrameMs(t0 + 5000);
+    const uint32_t home_match = ui.FrameMs(t0 + 5000);
     store.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kScope));
     const uint32_t scope = ui.FrameMs(t0 + 5000);
     store.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kEq));
     const uint32_t eq = ui.FrameMs(t0 + 5000);
-    METRIC("frame pacing: HOME meters idle %u ms, 0.5 s after a turn %u, 1.5 s after %u; HOME SCOPE %u, SCOPE %u, EQ %u",
-           home_idle, after_turn, later, home_scope, scope, eq);
+    METRIC("frame pacing: HOME meters idle %u ms, 0.5 s after a turn %u, 1.5 s after %u; HOME MATCH %u, SCOPE %u, EQ %u",
+           home_idle, after_turn, later, home_match, scope, eq);
     CHECK(home_idle == 100 && after_turn == 33 && later == 100);
-    CHECK(home_scope == 33 && scope == 33 && eq == 33);
+    CHECK(home_match == 100 && scope == 33 && eq == 33); // MATCH's targets move 4 times a second
 }
 
 TEST(ui_debug_page_shows_each_stage_and_resets_peaks)
@@ -1381,4 +1381,87 @@ TEST(ui_detail_off_shows_the_creative_settings)
     s.Set(ParamId::kDetail, 0);
     u.Input({Ev::kTurnRight, 0}, t += 10);
     CHECK(u.ItemCount(core::Page::kComp) == 7 && u.ItemIndex() == 0);
+}
+
+namespace
+{
+// True if `text` is drawn at (x, y) in `c`: every pixel of its cell as the font draws it.
+bool HasText(const ui::Canvas& c, int x, int y, const char* text, const ui::Font& f, bool inverse = false)
+{
+    ui::Canvas t;
+    if(inverse)
+        t.InvText(x, y, text, f);
+    else
+        t.Text(x, y, text, f);
+    const int w = ui::Canvas::Width(text, f);
+    for(int yy = y; yy < y + f.height; ++yy)
+        for(int xx = x; xx < x + w && xx < ui::kWidth; ++xx)
+            if(t.Get(xx, yy) != c.Get(xx, yy))
+                return false;
+    return true;
+}
+} // namespace
+
+TEST(ui_touch_views_and_home_show_the_targets)
+{
+    // MATCH.md, Touch view with a target; TARGETS.md, HOME's MATCH view.
+    namespace mt = core::match;
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    uint32_t     t = 1000;
+    core::Meters m;
+    ui::Canvas   c;
+    for(int k = 0; k < core::kNumKnobs; ++k)
+        m.knob[k] = core::kNeutral[k];
+    auto touch = [&](int knob, float pos) {
+        u.Input({Ev::kClickRight, 0}, t += 10); // end any touch view
+        u.Knobs(m.knob, t += 1500);
+        m.knob[knob] = pos;
+        u.Knobs(m.knob, t += 33);
+        CHECK(u.Touching(t));
+        c.Clear();
+        u.Draw(c, m, t);
+    };
+    mt::Targets tg;
+    tg.t[mt::kTargetLimit] = {4.5f, true, false, true};
+    tg.t[mt::kTargetTilt]  = {-1.4f, true, false, true};
+    tg.t[mt::kTargetWidth] = {1.25f, true, true, true};
+    tg.t[mt::kTargetComp]  = {4.0f, true, false, true};
+    u.Targets(tg);
+    u.Knobs(m.knob, t);
+
+    touch(core::kMiniR, 0.05f); // LIMIT 1.5 dB, its target 4.5
+    CHECK(HasText(c, 82, 12, "TGT 4.5DB", ui::kFont4x6) && HasText(c, 82, 19, "UP 3.0DB", ui::kFont4x6));
+    CHECK(c.Get(1 + int(std::lround(0.15f * 125.0f)), 26)); // the tick's cap at 15% of the travel
+    touch(core::kMiniR, 0.16f); // 4.8 dB: within 0.5 of it
+    CHECK(HasText(c, 82, 11, "TGT 4.5DB", ui::kFont4x6) && HasText(c, 82, 18, "MATCH", ui::kFont6x8, true));
+    touch(core::kK8, 0.6f); // WIDTH, still measuring
+    CHECK(HasText(c, 82, 12, "TGT 125%", ui::kFont4x6) && HasText(c, 82, 19, "MEASURING", ui::kFont4x6));
+    s.Set(ParamId::kLimDrive, 110); // LIMIT's BASE 11 dB: its target is out of the knob's reach
+    touch(core::kMiniR, 0.1f);
+    CHECK(HasText(c, 82, 19, "BASE -6.5DB", ui::kFont4x6));
+    CHECK(c.Get(3, 25) && c.Get(3, 31)); // the arrowhead at the left end
+    s.Set(ParamId::kLimDrive, 0);
+    touch(core::kK7, 0.4f); // SAT DRIVE: no target, today's touch view
+    CHECK(HasText(c, 82, 13, "KNOB 40%", ui::kFont4x6));
+    u.Shift(true); // SHIFT + K5: TILT, its target on the line under SHIFT
+    s.Set(ParamId::kTilt, -20);
+    touch(core::kK5, 0.6f);
+    CHECK(HasText(c, 82, 22, "UP 0.6DB", ui::kFont4x6));
+    u.Shift(false);
+
+    // HOME, MATCH: COMP 4 dB to go, LIMIT 4.5, no target on LOW
+    u.Input({Ev::kClickRight, 0}, t += 10);
+    m.knob[core::kMiniR] = 0.0f;
+    m.knob[core::kK5]    = 0.5f;
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kHome));
+    s.Set(ParamId::kUiHomeView, 2);
+    c.Clear();
+    u.Draw(c, m, t += 3000);
+    CHECK(HasText(c, 66 + 62 - ui::Canvas::Width("+4.0", ui::kFont4x6), 8, "+4.0", ui::kFont4x6));
+    CHECK(HasText(c, 66 + 62 - ui::Canvas::Width("+4.5", ui::kFont4x6), 20, "+4.5", ui::kFont4x6));
+    CHECK(HasText(c, 62 - ui::Canvas::Width("--", ui::kFont4x6), 8, "--", ui::kFont4x6));
+    CHECK(c.Get(66 + 28 + 2, 10) && !c.Get(66 + 28 - 1, 10)); // CMP: 4 of 36 dB, filled right of the centre
 }

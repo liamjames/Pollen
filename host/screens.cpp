@@ -160,6 +160,28 @@ class Rig
         }
     }
     void Knobs() { ui_.Knobs(meters_.knob, now_ += 33); }
+    // Illustrative rolling targets (core::match::Targets), in each control's units.
+    void Targets(bool on)
+    {
+        namespace mt = core::match;
+        mt::Targets t;
+        auto set = [&](int id, float v, bool measuring = false, bool reachable = true) {
+            t.t[id].has       = on;
+            t.t[id].value     = v;
+            t.t[id].measuring = measuring;
+            t.t[id].reachable = reachable;
+        };
+        set(mt::kTargetLow, -1.5f);
+        set(mt::kTargetMid, 0.2f);
+        set(mt::kTargetHigh, 2.0f);
+        set(mt::kTargetTilt, -1.4f);
+        set(mt::kTargetComp, 4.0f);
+        set(mt::kTargetBalance, 1.0f, true);
+        set(mt::kTargetLimit, 4.5f);
+        set(mt::kTargetWidth, 1.25f);
+        set(mt::kTargetIn, -6.0f);
+        ui_.Targets(t);
+    }
     void Wait(uint32_t ms) { now_ += ms; }
     // A spectrum, an average and a reference in R2, drawn at TILT 4.5 dB/oct and RANGE
     // 36 dB as tools/ux_mock.py's scope_live() and scope_ref() (0..1 of the plot height).
@@ -237,11 +259,17 @@ int main(int argc, char** argv)
     r.Do(Ev::kTurnRight, 1);
     r.Shot("home-big", "HOME, BIG view");
     r.Do(Ev::kTurnRight, 1);
+    r.Targets(false);
+    r.Shot("home-match-none", "HOME, MATCH view with no target: every row --");
+    r.Targets(true);
+    r.store_.Set(P::kTilt, -15); // TILT -1.5 dB: within 0.5 dB of its target
+    r.Shot("home-match", "HOME, MATCH: how far each knob is from its target (tone left, dynamics and width right)");
+    r.Targets(false);
+    r.store_.Set(P::kTilt, 0);
+    r.Do(Ev::kTurnRight, -2);
     r.store_.Set(P::kScopeSlot, 1); // R2
     r.store_.Set(P::kScopeNorm, 0); // the mock-ups' traces are absolute levels
     r.ScopeFrames(true);
-    r.Shot("home-scope", "HOME, SCOPE MINI: the band differences against R2 and the live spectrum");
-    r.Do(Ev::kTurnRight, -2);
 
     r.Page(core::Page::kScope);
     r.Wait(ui::Ui::kEditMs);
@@ -490,6 +518,51 @@ int main(int argc, char** argv)
     r.Knobs();
     r.Do(Ev::kClickRight);
     r.store_.Set(P::kHpf, core::Def(P::kHpf).def);
+
+    // the touch views with a target (MATCH.md, Touch view with a target)
+    {
+        struct Touch
+        {
+            int         slot;
+            float       pos;
+            bool        shift;
+            const char *name, *caption;
+        };
+        const Touch touches[] = {
+            {core::kMiniR, 0.05f, false, "touch-limit", "Mini R LIMIT with a target: the tick, the way to go dithered"},
+            {core::kK3, 0.6f, false, "touch-low", "K3 LOW at +5.9 dB: its target -1.5 dB, left of the knob"},
+            {core::kK6, 0.2f, false, "touch-comp", "K6 COMP: 3.2 dB less drive gives the preset's gain reduction"},
+            {core::kK8, 0.55f, false, "touch-width", "K8 WIDTH: the target's side-to-mid as a width"},
+            {core::kK5, 0.6f, true, "touch-tilt-match", "SHIFT + K5 TILT: on its target, MATCH"},
+            {core::kK6, 0.3f, true, "touch-measuring", "SHIFT + K6 BALANCE: still measuring, the tick hollow"},
+        };
+        r.Targets(true);
+        for(const Touch& t : touches)
+        {
+            r.ui_.Shift(t.shift);
+            r.Knobs();
+            r.meters_.knob[t.slot] = t.pos;
+            r.Knobs();
+            r.Shot(t.name, t.caption);
+            r.Do(Ev::kClickRight); // an encoder ends it
+            r.meters_.knob[t.slot] = core::kNeutral[t.slot];
+            r.Knobs();
+            r.Do(Ev::kClickRight);
+            r.ui_.Shift(false);
+        }
+        // a target past the knob's travel: LIMIT's BASE already above it
+        r.store_.Set(P::kLimDrive, 110);
+        r.Knobs();
+        r.meters_.knob[core::kMiniR] = 0.1f;
+        r.Knobs();
+        r.Shot("touch-under-base", "Mini R: the target under the knob's reach (BASE 11 dB): the BASE it needs");
+        r.Do(Ev::kClickRight);
+        r.meters_.knob[core::kMiniR] = core::kNeutral[core::kMiniR];
+        r.Knobs();
+        r.Do(Ev::kClickRight);
+        r.store_.Set(P::kLimDrive, core::Def(P::kLimDrive).def);
+        r.Targets(false);
+    }
 
     r.ui_.Notice("U3 SAVED", r.now_);
     r.Shot("notice", "A notice over HOME");

@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <cstring>
 #include "core/engine_map.h"
+#include "core/match.h"
 #include "core/meters.h"
 #include "core/params.h"
 #include "core/presets.h"
@@ -256,6 +257,10 @@ class Ui
     // the header shows it, a knob's touch view shows its shift parameter, a left turn goes HOME.
     void Shift(bool on) { shift_ = on; }
     bool Shifted() const { return shift_; }
+    // The rolling targets (core::match::Rolling), from the main loop a few times a second:
+    // the touch views' ticks, HOME's MATCH view, TONE's targets' curve.
+    void Targets(const core::match::Targets& t) { targets_ = t; }
+    const core::match::Targets& TargetsShown() const { return targets_; }
     // The page tab strip shows (UX.md, Navigation).
     bool Navigating(uint32_t now) const { return static_cast<int32_t>(nav_until_ - now) > 0; }
 
@@ -318,7 +323,6 @@ class Ui
     {
         const Page p    = CurrentPage();
         const bool live = p == Page::kScope || p == Page::kEq || p == Page::kClock
-                          || (p == Page::kHome && store_.Get(ParamId::kUiHomeView) == 2)
                           || glitch_.playing || glitch_.waiting; // the box, the marker, WAIT's bar
         const bool busy = static_cast<int32_t>(now - last_input_) < static_cast<int32_t>(kBusyMs);
         return live || busy || Touching(now) || Navigating(now) ? kFastFrameMs : kIdleFrameMs;
@@ -362,7 +366,7 @@ class Ui
             if(view == 1)
                 DrawHomeBig(c);
             else if(view == 2)
-                DrawHomeScope(c);
+                DrawHomeMatch(c, m);
             else
                 DrawHome(c, m, now);
         }
@@ -684,6 +688,193 @@ class Ui
     // G5); K3 the type's place in the ten, on a bar cut into ten; K4 what VARIATION does to
     // the type (`ROLL: FAST`, G6); K5 DECAY over its first half, then PITCH with DECAY
     // full, a notch at the middle (G7).
+    // ---- targets (TARGETS.md, Targets and the knobs; MATCH.md, Touch view with a target)
+
+    // The target a knob's touch view shows: its primary's, or with SHIFT its shift
+    // parameter's; -1 for a knob with none (the glitch, SAT, the sweeps).
+    static int TargetOf(int knob, bool shifted)
+    {
+        namespace mt = core::match;
+        switch(knob)
+        {
+            case core::kK3: return shifted ? -1 : mt::kTargetLow;
+            case core::kK4: return shifted ? -1 : mt::kTargetMid;
+            case core::kK5: return shifted ? mt::kTargetTilt : mt::kTargetHigh;
+            case core::kK6: return shifted ? mt::kTargetBalance : mt::kTargetComp;
+            case core::kK8: return shifted ? -1 : mt::kTargetWidth;
+            case core::kMiniL: return shifted ? -1 : mt::kTargetIn;
+            case core::kMiniR: return shifted ? -1 : mt::kTargetLimit;
+            default: return -1;
+        }
+    }
+    // Within this of its target a control reads MATCH, in its own units.
+    static float Tolerance(int target)
+    {
+        namespace mt = core::match;
+        switch(target)
+        {
+            case mt::kTargetComp:
+            case mt::kTargetBalance:
+            case mt::kTargetIn: return 1.0f;
+            case mt::kTargetWidth: return 0.05f;
+            default: return 0.5f; // the tone, LIMIT
+        }
+    }
+
+    // A target against a knob: where on the knob's travel it is (outside 0..1 past an end),
+    // the value now and the target's, in the control's units.
+    struct TargetSpot
+    {
+        bool  show = false, measuring = false, match = false;
+        float pos = 0.0f, now = 0.0f, value = 0.0f, past = 0.0f; // past: the BASE move an end needs
+        int   id = -1;
+    };
+    TargetSpot Spot(int knob, bool shifted, float knob_pos) const
+    {
+        TargetSpot t;
+        t.id = TargetOf(knob, shifted);
+        if(t.id < 0 || !targets_.t[t.id].has)
+            return t;
+        const core::match::KnobTarget& k = targets_.t[t.id];
+        const core::KnobSlot&          s = core::kKnobSlots[knob];
+        t.show      = true;
+        t.measuring = k.measuring;
+        t.value     = k.value;
+        if(shifted)
+        {
+            // a shift parameter's BASE is its value: the spot is its place in its range
+            const core::ParamDef& d    = core::Def(s.shift);
+            const float           span = static_cast<float>(d.max - d.min);
+            t.now = core::ToPhysical(s.shift, store_.Get(s.shift));
+            t.pos = span > 0.0f ? (k.value / d.a - static_cast<float>(d.min)) / span : 0.0f;
+        }
+        else if(s.id == ParamId::kInTrim)
+        {
+            // IN: mini L's taper on IN TRIM's BASE (TARGETS.md)
+            const float base = core::ToPhysical(ParamId::kInTrim, store_.Get(ParamId::kInTrim));
+            const float want = k.value - base;
+            t.now            = core::InDb(store_.Get(ParamId::kInTrim), knob_pos);
+            t.pos            = want > 12.0f ? 1.0f + (want - 12.0f) / 60.0f
+                             : want < -48.0f ? -(-48.0f - want) / 60.0f
+                                             : core::InTaperPos(want);
+            t.past = want > 12.0f ? want - 12.0f : want < -48.0f ? want + 48.0f : 0.0f;
+        }
+        else
+        {
+            const core::ParamDef& d    = core::Def(s.id);
+            const int32_t         base = store_.Get(s.id);
+            t.now = core::ToPhysical(s.id, core::SlotRaw(s, base, knob_pos));
+            t.pos = (k.value / d.a - static_cast<float>(base)) / static_cast<float>(d.knob_range) - s.offset;
+            if(t.pos < 0.0f || t.pos > 1.0f) // the BASE move that puts it at that end
+            {
+                const float end = core::ToPhysical(s.id, core::KnobRaw(s.id, base, (t.pos < 0.0f ? 0.0f : 1.0f) + s.offset));
+                t.past          = k.value - end;
+            }
+        }
+        t.match = !t.measuring && std::fabs(t.value - t.now) <= Tolerance(t.id);
+        return t;
+    }
+
+    // "4.5DB" / "25%": a target's distance (or value) in 4x6, with or without a sign.
+    static void TargetAmount(char* out, int target, float v, bool sign)
+    {
+        if(target == core::match::kTargetWidth)
+        {
+            char* p = fmt::Fixed(out, fmt::Round(v * 100.0f), 0, sign);
+            *p++    = '%';
+            *p      = '\0';
+            return;
+        }
+        char* p = fmt::Fixed(out, fmt::Round(v * 10.0f), 1, sign);
+        *p++    = 'D';
+        *p++    = 'B';
+        *p      = '\0';
+    }
+
+    // The two lines beside the big value: the target, then which way and how far (or MATCH,
+    // MEASURING, or the BASE an end of the knob needs).
+    void TargetLines(Canvas& c, const TargetSpot& t, int x, bool one_line) const
+    {
+        char v[16], line[24];
+        if(!one_line)
+        {
+            TargetAmount(v, t.id, t.value, t.id <= core::match::kTargetTilt || t.id == core::match::kTargetBalance
+                                               || t.id == core::match::kTargetIn);
+            Join(line, sizeof(line), "TGT", v, "");
+            c.Text(x, t.match ? 11 : 12, line, kFont4x6);
+        }
+        const int y = one_line ? 22 : 19;
+        if(t.match)
+        {
+            if(one_line)
+                c.Text(x, y, "MATCH", kFont4x6);
+            else
+                c.InvText(x, 18, "MATCH", kFont6x8);
+            return;
+        }
+        if(t.measuring)
+        {
+            c.Text(x, y, "MEASURING", kFont4x6);
+            return;
+        }
+        if(t.past != 0.0f)
+        {
+            TargetAmount(v, t.id, t.past, true);
+            Join(line, sizeof(line), "BASE", v, "");
+        }
+        else
+        {
+            const float d = t.value - t.now;
+            TargetAmount(v, t.id, std::fabs(d), false);
+            Join(line, sizeof(line), d > 0.0f ? "UP" : "DOWN", v, "");
+        }
+        c.Text(x, y, line, kFont4x6);
+    }
+
+    static int BarX(float pos) { return 1 + static_cast<int>(std::lround((pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos) * 125.0f)); }
+
+    // The target on the bar: a tick with a 3 px cap on row 26 and a 1 px cleared halo, the
+    // stretch from the knob dithered (the distance to go); hollow while measuring; past an
+    // end of the travel, an arrowhead at that end.
+    static void TargetTick(Canvas& c, const TargetSpot& t, int knob_x)
+    {
+        if(t.pos < 0.0f || t.pos > 1.0f)
+        {
+            const int x = t.pos < 0.0f ? 3 : 124, d = t.pos < 0.0f ? -1 : 1;
+            for(int i = 0; i < 3; ++i)
+            {
+                c.VLine(x + d * i, 25 + i, 31 - i);
+                if(i)
+                    c.Set(x + d * i - d, 25 + i, false);
+            }
+            return;
+        }
+        const int x = BarX(t.pos);
+        if(!t.measuring)
+        {
+            const int a = knob_x < x ? knob_x : x, b = knob_x < x ? x : knob_x;
+            for(int xx = a + 1; xx < b; ++xx)
+                for(int y = 29; y <= 30; ++y)
+                    c.Set(xx, y, (xx + y) % 2 == 0);
+        }
+        for(int y = 26; y <= 31; ++y)
+        {
+            c.Set(x - 1, y, false);
+            c.Set(x + 1, y, false);
+        }
+        if(t.measuring)
+            for(int y = 26; y <= 31; ++y)
+                c.Set(x, y, y % 2 == 0);
+        else
+        {
+            c.VLine(x, 26, 31);
+            c.Set(x - 1, 26);
+            c.Set(x + 1, 26);
+        }
+        c.VLine(0, 28, 31); // the frame's ends
+        c.VLine(127, 28, 31);
+    }
+
     // SHIFT's touch view: the shift parameter as it is (SHIFT moves it relatively, from its
     // value), its place in its range on the bar.
     void DrawShiftTouch(Canvas& c) const
@@ -718,6 +909,9 @@ class Ui
         c.Text(84, 14, "SHIFT", kFont4x6);
         if(id == ParamId::kGlitchDecay)
             c.Text(82, 22, raw > 100 ? "DECAY FULL" : "THEN PITCH", kFont4x6);
+        const TargetSpot t = Spot(touch_knob_, true, 0.0f);
+        if(t.show)
+            TargetLines(c, t, 82, true);
         c.Rect(0, 28, 127, 31);
         const float span = static_cast<float>(d.max - d.min);
         const float f    = span > 0.0f ? static_cast<float>(raw - d.min) / span : 0.0f;
@@ -728,6 +922,8 @@ class Ui
             c.Rect(x < from ? x : from, 29, x < from ? from : x, 30, true);
         if(centre || id == ParamId::kGlitchDecay)
             c.VLine(63, 26, 27);
+        if(t.show)
+            TargetTick(c, t, x);
     }
 
     void DrawTouch(Canvas& c, const core::Meters& m) const
@@ -763,22 +959,26 @@ class Ui
             FormatValue(s.id, raw, v);
             FocusValue(c, v, UnitText(s.id, raw, true));
         }
-        int y = 13;
-        if(s.id == ParamId::kGlitchType)
+        const TargetSpot t = Spot(touch_knob_, false, pos);
+        int              y = 13;
+        if(t.show)
+            TargetLines(c, t, 82, false);
+        else if(s.id == ParamId::kGlitchType)
         {
             char n[4];
             *fmt::Digits(n, static_cast<uint32_t>(raw + 1)) = '\0';
-            char t[16];
-            Join(t, sizeof(t), n, "OF 11", "");
-            c.Text(82, y, t, kFont4x6);
+            char of[16];
+            Join(of, sizeof(of), n, "OF 11", "");
+            c.Text(82, y, of, kFont4x6);
             y += 7;
         }
-        c.Text(82, y, line, kFont4x6);
+        if(!t.show)
+            c.Text(82, y, line, kFont4x6);
         y += 7;
         if(s.id == ParamId::kGlitchVariation)
         {
-            const int32_t t = core::SlotRaw(core::kKnobSlots[core::kK1], store_.Get(ParamId::kGlitchType), m.knob[core::kK1]);
-            c.Text(82, y, kVariationDoes[t], kFont4x6, true, kWidth);
+            const int32_t ty = core::SlotRaw(core::kKnobSlots[core::kK1], store_.Get(ParamId::kGlitchType), m.knob[core::kK1]);
+            c.Text(82, y, kVariationDoes[ty], kFont4x6, true, kWidth);
         }
 
         c.Rect(0, 28, 127, 31);
@@ -800,6 +1000,8 @@ class Ui
             c.Rect(x < from ? x : from, 29, x < from ? from : x, 30, true);
         if(centre)
             c.VLine(63, 26, 27);
+        if(t.show)
+            TargetTick(c, t, x);
     }
 
     // What VARIATION is for each type (the K2 touch view, TARGETS.md: one amount a type),
@@ -1474,7 +1676,7 @@ class Ui
 
     // ---- SCOPE (UX.md, SCOPE) ----
 
-    static constexpr int kScopeY0 = 7, kScopeY1 = 31, kMiniY0 = 16;
+    static constexpr int kScopeY0 = 7, kScopeY1 = 31;
 
     // The trace's level at column col with SCOPE's TILT about 1 kHz.
     float Tilted(float db, int col) const { return db + store_.Physical(ParamId::kScopeTilt) * oct_[col]; }
@@ -1656,30 +1858,74 @@ class Ui
         DrawScopeHeader(c, now);
     }
 
-    // HOME, SCOPE MINI: HOME's top row, the band differences (or the source), and the live
-    // trace at half height, filled 50% under the line.
-    void DrawHomeScope(Canvas& c) const
+    // HOME, MATCH (TARGETS.md, Rolling targets): the eight targets in two columns, the tone
+    // on the left (LOW, MID, HIGH, TILT), the dynamics and width on the right (COMP, BALANCE,
+    // LIMIT, WIDTH); IN's is on its touch view. Each a centre-zero bar of how far its target
+    // is in the knob's travel, filled the way to turn (dotted while measuring), and the
+    // distance in the control's units; OK with a box at the centre when matched, -- with none.
+    void DrawHomeMatch(Canvas& c, const core::Meters& m) const
     {
         DrawTopRow(c);
-
-        char line[40], tag[16];
-        BandDiffs(line, sizeof(line));
-        c.Text(0, 9, line, kFont4x6);
-        if(frozen_)
-            c.InvText(kWidth - Canvas::Width("FROZEN", kFont4x6) - 2, 8, "FROZEN", kFont4x6);
-        else
+        struct Row
         {
-            SourceTag(tag, sizeof(tag));
-            c.Text(kWidth - Canvas::Width(tag, kFont4x6), 9, tag, kFont4x6);
+            const char* label;
+            int         knob;
+            bool        shift;
+        };
+        static constexpr Row kRows[8] = {{"LOW", core::kK3, false}, {"MID", core::kK4, false},
+                                         {"HI", core::kK5, false},  {"TLT", core::kK5, true},
+                                         {"CMP", core::kK6, false}, {"BAL", core::kK6, true},
+                                         {"LIM", core::kMiniR, false}, {"WID", core::kK8, false}};
+        for(int i = 0; i < 8; ++i)
+        {
+            const Row& r  = kRows[i];
+            const int  x0 = i < 4 ? 0 : 66, y = 8 + 6 * (i % 4);
+            const int  b0 = x0 + 14, xc = x0 + 28, b1 = x0 + 42;
+            c.Text(x0, y, r.label, kFont4x6);
+            for(int x = b0; x <= b1; x += 4)
+                c.Set(x, y + 2);
+            c.VLine(xc, y, y + 4);
+            float           pos = m.knob[r.knob];
+            pos                 = pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos;
+            const TargetSpot t  = Spot(r.knob, r.shift, pos);
+            char             v[12];
+            if(!t.show)
+            {
+                c.Text(x0 + 62 - Canvas::Width("--", kFont4x6), y, "--", kFont4x6);
+                continue;
+            }
+            if(t.match)
+            {
+                c.Rect(xc - 2, y, xc + 2, y + 4);
+                c.Text(x0 + 62 - Canvas::Width("OK", kFont4x6), y, "OK", kFont4x6);
+                continue;
+            }
+            float now = pos;
+            if(r.shift)
+            {
+                const core::ParamDef& d    = core::Def(core::kKnobSlots[r.knob].shift);
+                const float           span = static_cast<float>(d.max - d.min);
+                now = span > 0.0f ? static_cast<float>(store_.Get(d.id) - d.min) / span : 0.0f;
+            }
+            float off = t.pos - now;
+            off       = off < -1.0f ? -1.0f : off > 1.0f ? 1.0f : off;
+            const int n = static_cast<int>(std::lround(off * static_cast<float>(xc - b0)));
+            const int a = n < 0 ? xc + n : xc, b = n < 0 ? xc : xc + n;
+            for(int x = a; x <= b; ++x)
+                for(int yy = y + 1; yy <= y + 3; ++yy)
+                    if(!t.measuring || (x + yy) % 2 == 0)
+                        c.Set(x, yy);
+            if(n != 0)
+                c.Set(n > 0 ? b + 1 : a - 1, y + 2);
+            const float d = t.value - t.now;
+            if(t.id == core::match::kTargetWidth)
+                *fmt::Fixed(v, fmt::Round(d * 100.0f), 0, true) = '\0';
+            else if(std::fabs(d) < 9.95f)
+                fmt::Fixed(v, fmt::Round(d * 10.0f), 1, true);
+            else
+                fmt::Fixed(v, fmt::Round(d), 0, true);
+            c.Text(x0 + 62 - Canvas::Width(v, kFont4x6), y, v, kFont4x6);
         }
-        if(scope_.frames == 0)
-            return;
-        const float range = store_.Physical(ParamId::kScopeRange);
-        for(int col = 0; col < kWidth; ++col)
-            for(int y = LevelRow(Tilted(scope_.live[col], col), range, kMiniY0, kScopeY1) + 1; y <= kScopeY1; ++y)
-                if((col + y) % 2 == 0)
-                    c.Set(col, y);
-        TraceLine(c, scope_.live, range, kMiniY0, kScopeY1);
     }
 
     void DrawHomeBig(Canvas& c) const
@@ -1753,6 +1999,7 @@ class Ui
     }
 
     core::ClockView  clock_;        // the clock, as the meters last brought it
+    core::match::Targets targets_;  // the rolling targets, as the main loop last solved them
     core::GlitchView glitch_;       // the glitch, likewise
     uint8_t         pip_beat_ = 0; // the beat the pips show (held in HOLD)
     core::ParamStore& store_;
