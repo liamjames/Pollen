@@ -237,6 +237,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 **Deliverables:**
 
+- **First: MATCH** ([plans/MATCH.md](plans/MATCH.md), approved 2026-12-12): the reference as a target on each knob (TILT, K1 LOW, COMP, LIMIT) in the touch view, HOME's MATCH view, a one-turn 10 s CAPTURE from IN or OUT, SCOPE's items cut to REF / CAPTURE / MATCH first, MATCH (three turns), SET LEVEL; K1 becomes LOW and IN TRIM moves to SYSTEM. After M4's module checks; before the CV page and MIDI.
 - **Remaining pages:** SCOPE settings complete, CLOCK, CV, KNOBS, PRESETS, SYSTEM.
 - **Overlays:** touch view with knob vs CV, notices, three-turn confirms everywhere they're specified.
 - **Navigation:** encoder acceleration, KNOB POP modes.
@@ -252,6 +253,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 **Done when:**
 
+- MATCH's checks (plans/MATCH.md): the match drill (every band within ±1 dB and PLR within 1 dB in under a minute from HOME, with a host twin in CI), targets steady through a knob sweep, capture from IN without touching SOURCE, version-1 references still load.
 - Every row of UX.md's controls table checked on the module.
 - The UX checks pass: arm's-length read, 30-minute set looking only at HOME, and anything hard to find noted and fixed.
 - Presets round-trip every parameter they hold, and loading one never changes SYSTEM, CLOCK, CV routing or the scope's settings.

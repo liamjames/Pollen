@@ -1,6 +1,6 @@
 # MATCH: the reference as a target on each knob
 
-A plan, not built. The user (2026-12-12): the scope and reference workflow is "extremely fiddly"; replace it with something simpler and partly automatic, where **moving a knob shows a target value for that knob, taken from the reference**, so the reference can be matched quickly mid-set. Knob functions may change if the findings call for it. The code waits until the open PRs (9 glitch, 10 manual) are dealt with.
+**Approved (the user, 2026-12-12): the plan as recommended, K1 becomes LOW (T1-T6 below).** Not built yet: it waits until PRs 9 and 10 are dealt with, then starts M7. The user (2026-12-12): the scope and reference workflow is "extremely fiddly"; replace it with something simpler and partly automatic, where **moving a knob shows a target value for that knob, taken from the reference**, so the reference can be matched quickly mid-set. Knob functions may change if the findings call for it.
 
 Screens: [all-match.png](../ux/plan/match/all-match.png), drawn by `python3 tools/ux_match.py` with `ux_mock.py`'s pixel-accurate rules.
 
@@ -159,7 +159,7 @@ Today: 128 shape bytes and a level. Added (record version 2, the same 1 KB slots
 
 ## Decisions
 
-| ID | Question | Recommended |
+| ID | Question | Decided (the user, 2026-12-12) |
 |---|---|---|
 | T1 | K1: LOW (bass shelf with a target), IN TRIM to SYSTEM with SET LEVEL? Or keep K1 as IN TRIM? | LOW |
 | T2 | HOME: the MATCH view replaces SCOPE MINI, or is added as a fourth view? | Replaces |
