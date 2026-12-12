@@ -381,7 +381,7 @@ uint32_t FakeClock() { return fake_cycles += 7; }
 
 TEST(engine_times_each_stage_with_a_clock)
 {
-    // The DEBUG page's per-stage figures: with a clock, every stage gets a share; the five
+    // The DEBUG page's per-stage figures: with a clock, every stage gets a share; the six
     // laps add up to the clock's whole run over the call; without one, all are 0.
     static pollen::Engine e;
     e.Init();
@@ -405,5 +405,5 @@ TEST(engine_times_each_stage_with_a_clock)
     }
     METRIC("engine stage timing: no clock %u cycles; with a fake clock (7 a read) %u over 2 chunks, every stage %s",
            none, sum, each ? "counted" : "missing");
-    CHECK(none == 0 && each && sum == 2u * 5u * 7u);
+    CHECK(none == 0 && each && sum == 2u * 6u * 7u);
 }

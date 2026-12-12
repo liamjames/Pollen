@@ -27,7 +27,8 @@ from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_BLOC
 from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_S0,
                                UC_ARM_REG_D0, UC_CPU_ARM_CORTEX_M7)
 
-STAGES = ['EQ', '3-band comp', 'saturator (4x)', 'limiter', 'whole engine']
+STAGES = ['EQ', '3-band comp', 'saturator (4x)', 'limiter', 'glitch (playing)', 'whole engine', 'engine + glitch']
+ENGINE = STAGES.index('whole engine')
 CPI = 1.6            # cycles per emulated instruction, from KALI SMASH on hardware
 CYCLES = 480_000     # per 1 ms block at 480 MHz
 WARMUP, MEASURE = 60, 60
@@ -167,14 +168,14 @@ def main():
                 for _ in range(WARMUP):
                     b.call('bench_run', stage)
                 counts, raw, ds = [], [], 0
-                if name == 'worst' and stage == 4:
+                if name == 'worst' and stage == ENGINE:
                     b.per_func = {}
                 for _ in range(MEASURE):
                     b.call('bench_run', stage)
                     counts.append(b.count - b.soft + b.soft_calls)
                     raw.append(b.count)
                     ds += b.divsqrt
-                if name == 'worst' and stage == 4:
+                if name == 'worst' and stage == ENGINE:
                     engine_funcs[moving] = dict(b.per_func)
                 mean = sum(counts) / len(counts)
                 row += ' %6.1fk (%5.1fk) %4.0f%%' % (mean / 1000, max(counts) / 1000, 100 * mean * CPI / CYCLES)
@@ -182,7 +183,7 @@ def main():
                     soft_rows.append('%s %s %s: %.1fk raw (max %.1fk), %.1fk with hardware doubles' % (
                         name, 'moving' if moving else 'still', STAGES[stage], sum(raw) / len(raw) / 1000,
                         max(raw) / 1000, mean / 1000))
-                if stage == 4:
+                if stage >= ENGINE:
                     out = [b.call('bench_out', i, ret='float') for i in range(0, 48, 12)]
                     bad = any(v != v or abs(v) > 4 for v in out)
                     if bad:

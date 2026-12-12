@@ -47,6 +47,41 @@ double GainDb(const core::ParamSet& p, double hz, float amp, const core::KnobInp
     return 20.0 * std::log10(std::sqrt(acc / static_cast<double>(cnt)) / (static_cast<double>(amp) / std::sqrt(2.0)));
 }
 
+// The glitch (M6) in the engine: a FREEZE press held from 0.1 s on a 120 BPM grid, a
+// sine through the chain; the output level over the last 1 s against the input's, and the
+// repeats played. The glitch's timing runs in double (repeat lengths, the grid).
+float ring[2u << 18]; // 2^18 frames: 5.5 s, more than the 2 s held
+double GlitchDb(const core::ParamSet& p, double hz, uint32_t& repeats)
+{
+    engine.Init(48000.0f);
+    engine.InitGlitch(ring, 1u << 18, 2026u);
+    engine.Set(core::ToEngine(p));
+    engine.Snap();
+    static float in[2][48], out[2][48];
+    const float  amp = 0.2f;
+    double       acc = 0;
+    long         t = 0, cnt = 0;
+    for(int b = 0; b < 2000; ++b)
+    {
+        for(int i = 0; i < 48; ++i, ++t)
+            in[0][i] = in[1][i] = amp * static_cast<float>(std::sin(2.0 * 3.14159265358979 * hz * static_cast<double>(t) / 48000.0));
+        dsp::glitch::GridIn grid;
+        grid.beat = static_cast<double>(b) * 48.0 / 24000.0;
+        dsp::glitch::GateIn press;
+        press.press = b == 100 ? 7 : -1;
+        engine.SetTiming(grid, press);
+        const float* ip[2] = {in[0], in[1]};
+        float*       op[2] = {out[0], out[1]};
+        EngineMeters m;
+        engine.Process(ip, op, 48, m);
+        if(b >= 1000)
+            for(int i = 0; i < 48; ++i, ++cnt)
+                acc += static_cast<double>(out[0][i]) * static_cast<double>(out[0][i]);
+    }
+    repeats = engine.GlitchState().Repeats();
+    return 20.0 * std::log10(std::sqrt(acc / static_cast<double>(cnt)) / (static_cast<double>(amp) / std::sqrt(2.0)));
+}
+
 // The spectrum scope's reading (dB, TILT 0) of a column for 1 s of a sine.
 template <class F>
 double ScopeDb(double hz, int column)
@@ -106,6 +141,20 @@ int main()
     k     = {};
     k.sat = 1.0f;
     Check("K7 full (SAT DRIVE 48 dB), -40 dBFS", GainDb(sat, 1000, 0.01f, k), 22.84, 0.05);
+
+    // The glitch: REPEAT at 1/32T (repeats of 2000 samples: 45 in the 1.9 s held), then
+    // PITCH with VARIATION and the LP filter (each repeat lower and darker)
+    core::ParamSet glt = base;
+    glt.Set(ParamId::kGlitchGrid, 1);  // 1/32T
+    glt.Set(ParamId::kGlitchQuantise, 0);
+    uint32_t reps = 0;
+    Check("glitch REPEAT 1/32T held, 440 Hz", GlitchDb(glt, 440, reps), -0.05, 0.05);
+    Check("glitch REPEAT 1/32T, repeats in 1.9 s", static_cast<double>(reps), 45, 0);
+    glt.Set(ParamId::kGlitchGrid, 6); // 1/16
+    glt.Set(ParamId::kGlitchType, 5); // PITCH
+    glt.Set(ParamId::kGlitchVariation, 20);
+    glt.Set(ParamId::kGlitchFilter, 1);
+    Check("glitch PITCH + LP held, 2 kHz", GlitchDb(glt, 2000, reps), -28.00, 0.05);
 
     // The scope: Pollen's FFT, then CMSIS-DSP's against it
     using HostFft         = dsp::RealFft<1024>;

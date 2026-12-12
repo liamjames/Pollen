@@ -19,6 +19,7 @@
 #include "core/params.h"
 #include "core/scope.h"
 #include "core/scope_ring.h"
+#include "dsp/glitch/scheduler.h"
 #include "kali/kali.h"
 #include "ui/canvas.h"
 
@@ -79,9 +80,11 @@ void SetScopeReference(int slot, bool valid, const core::RefTrace& t);
 // clock.cpp (M5): ClockInit before the audio starts (it also arms the gate edge stamps and
 // lowers the audio DMA's interrupt priority below them, kali::GateStamps); ClockBlock once
 // a block in the callback, after the controls are read: SYNC's edges into the tracker,
-// Clock L, and the view for the meters.
+// Clock L, and the view for the meters; and for the glitch (M6) the grid at the block's
+// first sample and FREEZE's edges in the block.
 void            ClockInit(float sample_rate, float cycles_per_sample);
-core::ClockView ClockBlock(int size);
+core::ClockView ClockBlock(int size, int latency, dsp::glitch::GridIn& grid,
+                           dsp::glitch::GateIn& freeze); // latency: the engine's, in samples
 void            GateStampsInterrupt();
 
 // display.cpp

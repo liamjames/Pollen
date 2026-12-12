@@ -81,7 +81,7 @@ inline void Multiband(pollen::dsp::Multiband& mb, std::vector<float>& l, std::ve
 // Click detector: the signal through an 8th-order Butterworth high-pass at 6 kHz.
 // A test tone well below that (100-300 Hz) and smooth parameter moves leave almost
 // nothing up there; a discontinuity leaves a broadband spike.
-inline std::vector<float> ClickResidual(const std::vector<float>& y)
+inline std::vector<float> ClickResidual(const std::vector<float>& y, double hz = 6000.0)
 {
     using namespace pollen::dsp;
     const double q[4] = {0.50979557910415917, 0.60134488693504529, 0.89997622313641570, 2.5629154477415055};
@@ -89,7 +89,7 @@ inline std::vector<float> ClickResidual(const std::vector<float>& y)
     for(double qi : q)
     {
         BiquadState s;
-        ProcessBlock(rbj::Highpass(2.0 * kPiD * 6000.0 / 48000.0, qi).ToFloat(), s, r.data(), int(r.size()));
+        ProcessBlock(rbj::Highpass(2.0 * kPiD * hz / 48000.0, qi).ToFloat(), s, r.data(), int(r.size()));
     }
     return r;
 }

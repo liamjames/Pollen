@@ -201,3 +201,14 @@ bool StrictCheckClock(double t, int ppqn)
     const pollen::core::ClockView v = pollen::core::MakeView(c, t, 4);
     return out.Process(c, t, pollen::core::ClockDiv::kQuarter, 4, 0.0) && v.bpm > 0.0f;
 }
+
+#include "dsp/glitch/glitch.h"
+
+void StrictCheckGlitch(float* l, float* r, int n, float* ring)
+{
+    static pollen::dsp::glitch::Glitch g;
+    g.Init(48000.0f, ring, 1u << 10);
+    g.Set(pollen::dsp::glitch::GlitchSettings{});
+    g.Process(l, r, n, pollen::dsp::glitch::GridIn{}, pollen::dsp::glitch::GateIn{});
+    (void)g.Playing();
+}

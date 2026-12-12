@@ -119,22 +119,23 @@ class Screen:
 
 # ------------------------------------------------------------------------------------------- shared parts
 
-def beat_pips(s, beat, x=111):
-    """Four 3x3 beat pips at the top right: the current beat filled, the rest outlined."""
-    for b in range(4):
-        x0 = x + b * 4
-        s.rect(x0, 1, x0 + 2, 3, fill=(b == beat))
+def beat_pips(s, beat, x=111, beats=4):
+    """3x3 beat pips at the top right, one a beat: the current beat filled, the rest outlined. Up to four
+    on a row (y 1-3); bars of 5-8 beats on two rows (y 1-3, 5-7); longer bars modulo 8 (plan C3)."""
+    for b in range(max(1, min(beats, 8))):
+        x0, y0 = x + (b % 4) * 4, 1 + (b // 4) * 4
+        s.rect(x0, y0, x0 + 2, y0 + 2, fill=(b == beat))
         if b != beat:
-            s.set(x0 + 1, 2, False)
+            s.set(x0 + 1, y0 + 1, False)
 
 
-def header(s, tag, name, beat=0, glitch=False):
+def header(s, tag, name, beat=0, glitch=False, beats=4):
     """Edit-page header: inverted page tag, parameter name, beat pips (and a glitch marker)."""
     x = s.inv_text(0, 0, tag, F6)
     s.text(x + 3, 1, name, F6, right=104)
     if glitch:
         s.rect(105, 1, 108, 4, fill=True)
-    beat_pips(s, beat)
+    beat_pips(s, beat, beats=beats)
 
 
 def focus_value(s, value, unit):
@@ -173,7 +174,7 @@ def item_corner(s, index, count, y0=10):
     s.text(W - w, y0, t, F4)
 
 
-RING_NOW = ["HOM", "SCP", "CLK", "EQ", "CMP", "SAT", "LIM", "KNB", "PRE", "SYS"]  # the ring's pages today (M5)
+RING_NOW = ["HOM", "SCP", "GLT", "CLK", "EQ", "CMP", "SAT", "LIM", "KNB", "PRE", "SYS"]  # the ring's pages today (M6)
 
 
 def tab_strip(s, tags, index, on=True, rule=True):
@@ -352,6 +353,7 @@ def home_scope():
     live, avg, ref, octs = sc_data()
     s.text(0, 0, "128.0", F6)
     s.text(31, 1, "BPM", F4)
+    s.text(48, 0, "1/16", F6, right=75)  # the glitch's GRID (M6)
     s.text(76, 1, "PUNCH*", F4, right=104)
     beat_pips(s, 2)
     s.text(0, 9, sc_band_diffs(live, ref), F4)
@@ -668,17 +670,100 @@ def glitch():
     return s
 
 
-def clock():
-    s = Screen()
-    header(s, "CLK", "PPQN", beat=0)
-    focus_value(s, "24", "")
-    footer(s, 0, 5, "BAR LEN 4")
+CLOCK_ITEMS = 6  # PPQN, BAR LEN, CLK OUT, OUT DELAY, INT BPM, DOWNBEAT
+
+
+def clock_locked_panel(s):
     panel(s)
     s.text(81, 12, "128.0", F6)
     s.text(81, 21, "JIT 0.3MS", F4)
     # incoming pulses
     for i in range(12):
         s.vline(81 + i * 4, 28, 31)
+
+
+def clock():
+    s = Screen()
+    header(s, "CLK", "PPQN", beat=0)
+    focus_value(s, "24", "")
+    footer(s, 0, CLOCK_ITEMS, "BAR LEN 4")
+    clock_locked_panel(s)
+    return s
+
+
+def clock_barlen7():
+    """M5 follow-up C3: a bar of 7 beats on two rows of pips."""
+    s = Screen()
+    header(s, "CLK", "BAR LEN", beat=5, beats=7)
+    focus_value(s, "7", "")
+    footer(s, 1, CLOCK_ITEMS, "CLK OUT 1/4")
+    clock_locked_panel(s)
+    return s
+
+
+def clock_delay():
+    """C5: OUT DELAY AUTO follows the audio's latency; the footer shows the delay in use."""
+    s = Screen()
+    header(s, "CLK", "OUT DELAY", beat=3)
+    focus_value(s, "AUTO", "")
+    footer(s, 3, CLOCK_ITEMS, "= 4.2MS")
+    clock_locked_panel(s)
+    return s
+
+
+def clock_downbeat():
+    """C4: each detent moves beat 1 by a beat. The bar's beats as the lock counts them, the one playing
+    filled, 1 under the beat that is now the downbeat."""
+    s = Screen()
+    header(s, "CLK", "DOWNBEAT", beat=1)
+    focus_value(s, "+1", "BEAT")
+    s.text(0, 26, "TURN MOVES BEAT 1", F4, right=77)
+    panel(s)
+    for b in range(4):
+        x0 = 82 + b * 11
+        s.rect(x0, 13, x0 + 8, 21, fill=(b == 2))
+    s.text(82 + 1 * 11 + 3, 25, "1", F4)
+    return s
+
+
+def clock_int():
+    """C1/C2: nothing patched, the internal tempo runs the grid and the pips."""
+    s = Screen()
+    header(s, "CLK", "INT BPM", beat=1)
+    focus_value(s, "120.0", "BPM")
+    footer(s, 4, CLOCK_ITEMS, "DOWNBEAT 0")
+    panel(s)
+    s.text(81, 12, "120.0", F6)
+    s.text(81, 21, "INT TEMPO", F4)
+    s.text(81, 26, "TAP ON SYNC", F4)
+    return s
+
+
+def home_top_row(s, tempo, label, beat):
+    """HOME's top row: the tempo and where it comes from (BPM / INT / HLD, plan C1), the preset, pips."""
+    for y in range(8):
+        for x in range(W):
+            s.set(x, y, False)
+    s.text(0, 0, tempo, F6)
+    s.text(31, 1, label, F4)
+    s.text(48, 0, "1/16", F6, right=75)
+    s.text(76, 1, "PUNCH*", F4, right=104)
+    beat_pips(s, beat)
+
+
+def home_int():
+    s = home(glitch=False)
+    home_top_row(s, "120.0", "INT", 1)
+    return s
+
+
+def notice_clock():
+    """C6: the clock stopped; once a stop. Behind it, HOME's tempo reads HLD."""
+    s = home(glitch=False)
+    home_top_row(s, "128.0", "HLD", 2)
+    s.rect(8, 10, 119, 25, fill=True)
+    s.rect(9, 11, 118, 24, fill=False, on=False)
+    s.text(64 - len("CLOCK STOPPED") * 3, 14, "CLOCK STOPPED", F6, on=False)
     return s
 
 
@@ -838,29 +923,274 @@ def limit_panel():
 
 
 def knobs_page():
-    """M3's KNOBS page (CV BASE) as built: K7's BASE; every knob's position in the panel, the
-    edited one's number inverted. TILT's bar runs from the centre; OUTPUT (R) is fully up."""
+    """KNOBS with all ten knobs (M6, G12): K7's BASE; 4 px a knob on a dotted track, the numbers in 4x6,
+    the edited one underlined (inverted 4x6 is unreadable at 4 px). TILT's bar runs from the centre."""
     s = Screen()
-    header(s, "KNB", "K7 SAT DRIVE")
-    for xx in range(116, 121):
-        s.set(xx, 2)
+    header(s, "KNB", "K7 SAT DRIVE", beat=1)
     focus_value(s, "12", "dB")
-    footer(s, 2, 7, "LIMIT 0DB")
+    footer(s, 6, 11, "LIMIT 0DB")
     panel(s)
-    for k, (num, pos) in enumerate(zip("1678LR", (0.5, 0.3, 0.55, 0.8, 0.65, 1.0))):
-        x = 80 + k * 8
-        s.rect(x + 1, 11, x + 5, 23)
-        top = 22 - lround(pos * 10)
+    pos = (0.5, 0.35, 0.66, 0.6, 0.2, 0.3, 0.55, 0.8, 0.65, 1.0)
+    for k, (num, p) in enumerate(zip("12345678LR", pos)):
+        x = 84 + k * 4
+        s.vline(x + 1, 11, 22, step=2)
+        top = 22 - lround(p * 11)
         if num == "L":
-            if top != 17:
-                s.rect(x + 2, min(top, 17), x + 4, max(top, 17), fill=True)
-            s.set(x, 17)
-        elif top < 22 or pos > 0:
-            s.rect(x + 2, top, x + 4, 22, fill=True)
-        sel = k == 2
-        if sel:
-            s.rect(x + 1, 25, x + 5, 31, fill=True)
-        s.text(x + 2, 26, num, F4, on=not sel)
+            s.rect(x, min(top, 17), x + 2, max(top, 17), fill=True)
+        else:
+            s.rect(x, top, x + 2, 22, fill=True)
+        s.text(x, 24, num, F4)
+        if k == 6:
+            s.rect(x, 30, x + 2, 31, fill=True)
+    return s
+
+
+# ------------------------------------------------------------------------------------------- M6: glitch
+
+GLITCH_ITEMS = 14  # TYPE, GRID, LENGTH, TRIGGER, QUANTISE, MIX MODE, SMOOTH, DECAY, FILTER, FILTER AMT,
+# CRUSH, RANDOM, CHANCE, VARIATION (the block switch is not an item)
+GLITCH_TYPES = ["REPEAT", "ROLL", "REVERSE", "STOP", "START", "PITCH", "SKIP", "GRAIN", "CHOP", "CRUSH"]
+
+
+def glt_shape(s, t, decay=0.0, grid="1/16"):
+    """Each type's repeat shape, as ui::Ui::GlitchShape draws it."""
+    if t == "REPEAT":
+        g = 2.0 ** (-2.0 * decay)
+        h = 19.0
+        for i in range(3):
+            x = 81 + i * 16
+            hi = lround(h)
+            if hi > 0:
+                s.rect(x, 31 - hi, x + 13, 31, fill=True)
+            h = hi * g
+    elif t == "ROLL":
+        x, w, h = 81, 16, 20
+        while x < 127 and w >= 1:
+            s.rect(x, 31 - h, min(126, x + w - 2), 31, fill=True)
+            x += w
+            w = max(1, w // 2)
+            h = max(3, int(h * 0.8))
+    elif t == "REVERSE":
+        for i in range(3):
+            x0 = 81 + i * 16
+            for k in range(14):
+                top = 12 + lround(k / 13 * 19)
+                if k % 2 == 0:
+                    s.vline(x0 + k, top, 31)
+                else:
+                    s.set(x0 + k, top)
+            s.vline(x0, 12, 31)
+    elif t in ("STOP", "START"):
+        s.hline(81, 126, 21, step=3)
+        prev = None
+        for x in range(81, 127):
+            d = x - 81 if t == "STOP" else 126 - x
+            amp = 9.0 * (1.0 - (d / 46.0) ** 3)
+            y = lround(21.0 - amp * math.sin(2.2 * math.sqrt(d) * 1.6))
+            if prev:
+                cline(s, prev[0], prev[1], x, y)
+            prev = (x, y)
+    elif t == "PITCH":
+        for i in range(3):
+            x0, h, step = 81 + i * 16, 19 - i * 3, 2 + i
+            for x in range(x0, x0 + 14, step):
+                s.vline(x, 31 - h, 31)
+            s.hline(x0, x0 + 13, 31 - h)
+    elif t == "SKIP":
+        for i, ch in enumerate("123234"):
+            s.text(82 + i * 8, 13, ch, F4)
+        s.hline(91, 102, 22)
+        s.vline(102, 20, 22)
+        cline(s, 91, 22, 93, 20)
+        cline(s, 91, 22, 93, 24)
+        s.text(82, 26, "BACK " + grid, F4)
+    elif t == "GRAIN":
+        for i, h in enumerate((7, 11, 9, 13, 10, 12, 8, 11, 9)):
+            for k in range(9):
+                s.set(81 + i * 5 + k, 31 - lround(h * math.sin(math.pi * k / 8.0)))
+        s.hline(81, 126, 31)
+    elif t == "CHOP":
+        x = 81
+        for i, w in enumerate((4, 2, 4, 6, 2, 2, 8, 4, 4, 2, 6)):
+            if i % 2 == 0:
+                s.rect(x, 13, min(126, x + w - 1), 31, fill=True)
+            x += w
+        s.hline(81, 126, 31)
+    elif t == "CRUSH":
+        py = None
+        for x in range(81, 127):
+            v = math.sin((x - 81) / 46.0 * 2.0 * math.pi * 1.5)
+            q = lround(v * 3.0) / 3.0
+            y = lround(21.0 - 9.0 * q)
+            if py is not None and py != y:
+                s.vline(x, min(py, y), max(py, y))
+            s.set(x, y)
+            py = y
+
+
+def cline(s, x0, y0, x1, y1):
+    """Canvas::Line: C rounding (lround), where Screen.line rounds half to even."""
+    n = max(abs(x1 - x0), abs(y1 - y0), 1)
+    for i in range(n + 1):
+        s.set(lround(x0 + (x1 - x0) * i / n), lround(y0 + (y1 - y0) * i / n))
+
+
+def glt_page(name, value, index, nxt, beat=1, glitch=False, on=True):
+    s = Screen()
+    if on:
+        header(s, "GLT", name, beat=beat, glitch=glitch)
+    else:
+        s.rect(0, 0, 21, 9)
+        s.text(2, 1, "GLT", F6)
+        s.text(25, 1, name, F6, right=104)
+        beat_pips(s, beat)
+    focus_value(s, value, "")
+    footer(s, index, GLITCH_ITEMS, nxt)
+    panel(s)
+    return s
+
+
+def glt_type(t, decay=0.0):
+    s = glt_page("TYPE", t, 0, "GRID 1/16")
+    glt_shape(s, t, decay)
+    return s
+
+
+def glt_off():
+    s = glt_page("TYPE", "ROLL", 0, "GRID 1/16", on=False)
+    s.text(91, 15, "OFF", F7)
+    return s
+
+
+def glt_playing():
+    """A ROLL playing: its repeat count over the shape, the 4x4 marker in the header."""
+    s = glt_page("TYPE", "ROLL", 0, "GRID 1/16", beat=3, glitch=True)
+    glt_shape(s, "ROLL")
+    s.rect(126 - 8, 11, 127, 17, fill=True, on=False)
+    s.text(127 - 8, 12, "x3", F4)
+    return s
+
+
+def glt_grid():
+    s = glt_page("GRID", "1/16T", 1, "LENGTH 1 BEAT")
+    for b in range(4):
+        x0 = 81 + b * 12
+        s.vline(x0, 12, 31)
+        for k in range(1, 6):
+            s.vline(x0 + lround(12 * k / 6), 27, 31)
+    s.vline(127, 12, 31)
+    return s
+
+
+def glt_length():
+    s = glt_page("LENGTH", "1 BEAT", 2, "TRIGGER MOMENT")
+    s.text(82, 12, "4 X 1/16", F4)
+    s.hline(81, 126, 19, step=2)
+    for k in range(4):
+        s.rect(82 + k * 11, 21, 82 + k * 11 + 9, 31, fill=True)
+    return s
+
+
+def glt_quantise():
+    s = glt_page("QUANTISE", "BEAT", 4, "MIX MODE INSERT")
+    s.text(82, 12, "WAIT FOR", F4)
+    s.text(82, 19, "NEXT BEAT", F4)
+    s.vline(82, 26, 31)
+    s.hline(82, 126, 31)
+    s.vline(126, 26, 31)
+    for x in range(82, 101):
+        s.vline(x, 28, 30)
+    return s
+
+
+def touch_head(s, tag, name, beat=1):
+    x = s.inv_text(0, 0, tag, F6)
+    s.text(x + 3, 1, name, F6, right=104)
+    beat_pips(s, beat)
+
+
+def touch_fill(s, pos, notch=False):
+    s.rect(0, 28, 127, 31)
+    x = 1 + lround(pos * 125)
+    if x != 1:
+        s.rect(1, 29, x, 30, fill=True)
+    if notch:
+        s.vline(63, 26, 27)
+
+
+def touch_chance():
+    s = Screen()
+    touch_head(s, "K2", "CHANCE")
+    focus_value(s, "35", "%")
+    s.text(82, 13, "KNOB 35%", F4)
+    s.text(82, 20, "EACH 1 BEAT", F4)
+    touch_fill(s, 0.35)
+    return s
+
+
+def touch_type():
+    """K3 scans the ten types: the bar cut into ten, the type's cell filled."""
+    s = Screen()
+    touch_head(s, "K3", "TYPE")
+    focus_value(s, "SKIP", "")
+    s.text(82, 13, "7 OF 10", F4)
+    s.text(82, 20, "KNOB 66%", F4)
+    s.rect(0, 28, 127, 31)
+    for k in range(1, 10):
+        s.vline(lround(k * 12.7), 28, 31)
+    s.rect(lround(6 * 12.7) + 1, 29, lround(7 * 12.7) - 1, 30, fill=True)
+    return s
+
+
+def touch_variation():
+    s = Screen()
+    touch_head(s, "K4", "VARIATION")
+    focus_value(s, "60", "%")
+    s.text(82, 13, "KNOB 60%", F4)
+    s.text(82, 20, "REPEAT FAST", F4)
+    touch_fill(s, 0.6)
+    return s
+
+
+def touch_decay_pitch():
+    """K5 past half way: DECAY held full, PITCH dropping; a notch at the middle (G7)."""
+    s = Screen()
+    touch_head(s, "K5", "PITCH")
+    focus_value(s, "-5.0", "ST")
+    s.text(82, 13, "KNOB 71%", F4)
+    s.text(82, 20, "DECAY FULL", F4)
+    touch_fill(s, 0.71, notch=True)
+    return s
+
+
+def home_glitch():
+    s = home(glitch=False)
+    s.rect(92, 8, 127, 31, fill=True)
+    s.text(94, 10, "ROLL", F6, on=False)
+    s.text(96, 20, "x3", F7, on=False)
+    return s
+
+
+def home_waiting():
+    """A FREEZE press waiting for QUANTISE's line (G11): outlined, the type, WAIT, a bar filling to the line."""
+    s = home(glitch=False)
+    s.text(97, 11, "ROLL", F6)
+    s.text(97, 20, "WAIT", F4)
+    s.rect(95, 27, 124, 29)
+    s.rect(96, 28, 96 + lround(0.45 * 27) - 1, 28, fill=True)
+    return s
+
+
+def home_big_glitch():
+    s = Screen()
+    s.text(0, 0, "128", F11)
+    s.text(34, 2, ".0", F6)
+    s.text(34, 11, "BPM", F4)
+    s.text(0, 21, "1/16", F7)
+    beat_pips(s, 3)
+    s.rect(60, 8, 127, 31, fill=True)
+    s.text(63, 10, "ROLL", F11, on=False)
+    s.text(125 - 12, 23, "x3", F6, on=False)
     return s
 
 
@@ -905,6 +1235,12 @@ SCREENS = [
     ("limit", "LIMIT: ceiling, GR history", limit),
     ("glitch", "GLITCH: type, repeat shape", glitch),
     ("clock", "CLOCK: PPQN, measured tempo and jitter", clock),
+    ("clock-barlen7", "CLOCK: BAR LEN 7 on two rows of pips", clock_barlen7),
+    ("clock-delay", "CLOCK: OUT DELAY AUTO, the latency in use", clock_delay),
+    ("clock-downbeat", "CLOCK: DOWNBEAT +1, beat 1 moved a beat later", clock_downbeat),
+    ("clock-int", "CLOCK with nothing patched: the internal tempo", clock_int),
+    ("home-int", "HOME on the internal tempo: INT", home_int),
+    ("notice-clock", "The clock stopped: a notice once; HLD", notice_clock),
     ("cvout", "CV OUTS: source for out 1, all six outs", cvout),
     ("preset-load", "PRESETS: factory slot F3 selected, LOAD next", preset_load),
     ("preset-save", "PRESETS: three-step save to user slot U3", preset_save),
@@ -918,7 +1254,30 @@ SCREENS = [
     ("sat-xfmr", "SAT as built in M3: TRANSFORMER's curve at 12 dB (asymmetric)", lambda: sat_panel("TRANSFORMER")),
     ("sat-tube", "SAT as built in M3: TUBE's curve at 12 dB", lambda: sat_panel("TUBE")),
     ("limit-hist", "LIMIT as built in M3: 5 s of gain reduction, 0-12 dB", limit_panel),
-    ("knobs", "KNOBS as built in M3: every knob's BASE; positions in the panel", knobs_page),
+    ("knobs", "KNOBS with all ten knobs (M6): every knob's BASE; positions in the panel", knobs_page),
+    ("glt-repeat", "GLITCH: REPEAT", lambda: glt_type("REPEAT")),
+    ("glt-roll", "GLITCH: ROLL", lambda: glt_type("ROLL")),
+    ("glt-reverse", "GLITCH: REVERSE", lambda: glt_type("REVERSE")),
+    ("glt-stop", "GLITCH: STOP", lambda: glt_type("STOP")),
+    ("glt-start", "GLITCH: START", lambda: glt_type("START")),
+    ("glt-pitch", "GLITCH: PITCH", lambda: glt_type("PITCH")),
+    ("glt-skip", "GLITCH: SKIP", lambda: glt_type("SKIP")),
+    ("glt-grain", "GLITCH: GRAIN", lambda: glt_type("GRAIN")),
+    ("glt-chop", "GLITCH: CHOP", lambda: glt_type("CHOP")),
+    ("glt-crush", "GLITCH: CRUSH", lambda: glt_type("CRUSH")),
+    ("glt-repeat-decay", "GLITCH: REPEAT, DECAY 30%", lambda: glt_type("REPEAT", 0.3)),
+    ("glt-off", "GLITCH switched off", glt_off),
+    ("glt-playing", "GLITCH while a ROLL plays", glt_playing),
+    ("glt-grid", "GLITCH: GRID 1/16T", glt_grid),
+    ("glt-length", "GLITCH: LENGTH 1 BEAT", glt_length),
+    ("glt-quantise", "GLITCH: QUANTISE BEAT", glt_quantise),
+    ("touch-chance", "Touch view: K2 CHANCE", touch_chance),
+    ("touch-type", "Touch view: K3 TYPE", touch_type),
+    ("touch-variation", "Touch view: K4 VARIATION", touch_variation),
+    ("touch-decay-pitch", "Touch view: K5, second half", touch_decay_pitch),
+    ("home-glitch", "HOME while a ROLL plays", home_glitch),
+    ("home-waiting", "HOME: a press waiting for QUANTISE", home_waiting),
+    ("home-big-glitch", "HOME, BIG view, a ROLL playing", home_big_glitch),
     ("tabs-comp", "Turning the left encoder: the ring in the header, a dot per page on row 9", tabs_comp),
 ]
 

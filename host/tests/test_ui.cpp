@@ -182,20 +182,23 @@ TEST(ui_pages_and_edits)
     go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kScope);
     go(Ev::kTurnLeft, 1);
+    CHECK(u.CurrentPage() == core::Page::kGlitch); // M6
+    go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kClock); // M5
     go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kEq);
-    go(Ev::kTurnLeft, -4);
+    go(Ev::kTurnLeft, -5);
     CHECK(u.CurrentPage() == core::Page::kSystem);
     go(Ev::kTurnLeft, -1);
     CHECK(u.CurrentPage() == core::Page::kPresets); // just before SYSTEM
     go(Ev::kTurnLeft, 1);
     go(Ev::kHoldLeft);
     CHECK(u.CurrentPage() == core::Page::kHome);
-    CHECK(u.Enabled(core::Page::kScope) && !u.Enabled(core::Page::kGlitch));
+    CHECK(u.Enabled(core::Page::kScope) && u.Enabled(core::Page::kGlitch) && !u.Enabled(core::Page::kCv));
+    CHECK(u.ItemCount(core::Page::kGlitch) == 14); // the block switch is not an item
 
     // EQ: left click switches the block; right turns edit and mark the preset edited
-    go(Ev::kTurnLeft, 3);
+    go(Ev::kTurnLeft, 4);
     go(Ev::kClickLeft);
     CHECK(s.Get(ParamId::kEqOn) == 0);
     go(Ev::kClickLeft);
@@ -595,8 +598,8 @@ TEST(ui_limit_history_keeps_5_s_and_catches_short_peaks)
 
 TEST(ui_knobs_page_holds_every_knobs_base)
 {
-    // CV BASE: the KNOBS page lists each knob's BASE in panel order (K1, K6, K7, K8, mini L,
-    // mini R), then KNOB POP; the header names the knob; the panel bars follow the knobs.
+    // CV BASE: the KNOBS page lists each knob's BASE in panel order (K1-K8, mini L, mini R),
+    // then KNOB POP; the header names the knob; the panel bars follow the knobs.
     static core::ParamStore s;
     s.Defaults();
     CountingHost h;
@@ -605,20 +608,22 @@ TEST(ui_knobs_page_holds_every_knobs_base)
     for(int i = 0; i < 16 && u.CurrentPage() != core::Page::kKnobs; ++i)
         u.Input({Ev::kTurnLeft, 1}, t += 10);
     CHECK(u.CurrentPage() == core::Page::kKnobs);
-    const ParamId want[] = {ParamId::kInTrim, ParamId::kCompDrive, ParamId::kSatDrive, ParamId::kLimDrive,
-                            ParamId::kTilt,   ParamId::kOutput,    ParamId::kKnobPop};
-    CHECK(u.ItemCount(core::Page::kKnobs) == 7);
+    const ParamId want[] = {ParamId::kInTrim,       ParamId::kGlitchChance, ParamId::kGlitchType,
+                            ParamId::kGlitchVariation, ParamId::kGlitchDecay, ParamId::kCompDrive,
+                            ParamId::kSatDrive,     ParamId::kLimDrive,     ParamId::kTilt,
+                            ParamId::kOutput,       ParamId::kKnobPop};
+    CHECK(u.ItemCount(core::Page::kKnobs) == 11);
     int in_order = 0;
     for(ParamId id : want)
     {
         in_order += u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == id;
         u.Input({Ev::kClickRight, 1}, t += 10);
     }
-    METRIC("KNOBS page: %d of 7 items in panel order", in_order);
-    CHECK(in_order == 7);
+    METRIC("KNOBS page: %d of 11 items in panel order", in_order);
+    CHECK(in_order == 11);
 
     // a turn edits the BASE, as on the block's own page: OUTPUT from 0 dB down
-    for(int i = 0; i < 5; ++i)
+    for(int i = 0; i < 9; ++i)
         u.Input({Ev::kClickRight, 1}, t += 10); // KNOB POP -> ... -> OUTPUT
     CHECK(u.CurrentItem().id == ParamId::kOutput);
     u.Input({Ev::kTurnRight, -3}, t += 10);
@@ -914,8 +919,9 @@ TEST(ui_scope_capture_takes_three_turns_and_the_eq_shows_the_target)
 
 TEST(ui_clock_pips_tempo_and_page)
 {
-    // M5 (UX.md): beat pips on every page but SCOPE (a dash with no clock, outlined while
-    // locking, the beat filled once locked, stopped in HOLD); HOME's tempo; the CLOCK page.
+    // M5 (UX.md): beat pips on every page but SCOPE (moving on the internal tempo with no
+    // clock, outlined while locking, the beat filled once locked, stopped in HOLD); HOME's
+    // tempo; the CLOCK page.
     static core::ParamStore s;
     s.Defaults();
     CountingHost h;
@@ -927,8 +933,10 @@ TEST(ui_clock_pips_tempo_and_page)
     auto outlined = [&](int b) { return c.Get(111 + b * 4, 1) && !c.Get(111 + b * 4 + 1, 2); };
 
     s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kHome));
-    u.Draw(c, m, t); // NO CLOCK: the dash, the internal tempo
-    CHECK(c.Get(117, 2) && !c.Get(111, 1));
+    m.clock.beat = 1;
+    u.Track(m, t);
+    u.Draw(c, m, t); // NO CLOCK: the pips move on the internal tempo (plan C2)
+    CHECK(pip(1) && !pip(0) && c.Get(111, 1));
 
     m.clock.state = static_cast<uint8_t>(core::ClockState::kLocking);
     u.Draw(c, m, t);
@@ -989,6 +997,7 @@ TEST(ui_tab_strip_shows_the_ring_while_the_left_encoder_turns)
     // a left turn shows it for 1.5 s after the last detent
     go(Ev::kTurnLeft, 1);
     go(Ev::kTurnLeft, 1);
+    go(Ev::kTurnLeft, 1);
     go(Ev::kTurnLeft, 1); // EQ
     CHECK(u.CurrentPage() == core::Page::kEq && u.Navigating(t));
     u.Draw(strip, m, t);
@@ -1002,7 +1011,7 @@ TEST(ui_tab_strip_shows_the_ring_while_the_left_encoder_turns)
             diff_below += strip.Get(x, y) != rest.Get(x, y);
     CHECK(diff_below == 0);
 
-    // the rule on row 9: a dot per page, a dash (several pixels) for EQ, the fourth page
+    // the rule on row 9: a dot per page, a dash (several pixels) for EQ, the fifth page
     int dots = 0, dash = 0, dash_at = -1;
     for(int i = 0; i < pages; ++i)
     {
@@ -1018,7 +1027,7 @@ TEST(ui_tab_strip_shows_the_ring_while_the_left_encoder_turns)
             dash_at = i;
         }
     }
-    CHECK(dots == pages - 1 && dash == 1 && dash_at == 3);
+    CHECK(dots == pages - 1 && dash == 1 && dash_at == 4);
 
     // a left click (the block switch) keeps it; the right encoder, a hold left and a knob end it
     go(Ev::kClickLeft);
@@ -1066,4 +1075,188 @@ TEST(ui_tab_strip_shows_the_ring_while_the_left_encoder_turns)
     }
     METRIC("tab strip: %d pages, %d dots and a dash on row 9, shown %u ms after the last left turn; %d screens drawn",
            pages, dots, ui::Ui::kNavMs, drawn);
+}
+
+TEST(ui_clock_followups)
+{
+    // Plan C1-C6 (docs/plans/M5.md): where the tempo comes from (BPM / INT / HLD), two rows
+    // of pips for bars of 5-8 (modulo 8 past that), DOWNBEAT's footer and panel, OUT DELAY
+    // AUTO with the delay in use in the footer, and a CLOCK STOPPED notice once a stop.
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    static core::Meters m;
+    static ui::Canvas   c, a, b;
+    uint32_t            t   = 5000;
+    auto pip = [&](int k) { return c.Get(111 + (k % 4) * 4 + 1, 2 + (k / 4) * 4); };
+    auto box = [&](int k) { return c.Get(111 + (k % 4) * 4, 1 + (k / 4) * 4); };
+
+    // C1: the label beside HOME's tempo differs by state
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kHome));
+    const uint8_t states[] = {static_cast<uint8_t>(core::ClockState::kNoClock),
+                              static_cast<uint8_t>(core::ClockState::kLocked),
+                              static_cast<uint8_t>(core::ClockState::kHold)};
+    int labels_differ = 0;
+    for(int i = 0; i < 3; ++i)
+    {
+        m.clock.state = states[i];
+        u.Track(m, t);
+        u.Draw(i == 0 ? a : i == 1 ? b : c, m, t);
+    }
+    for(int x = 31; x < 46; ++x)
+        for(int y = 1; y < 7; ++y)
+            labels_differ += (a.Get(x, y) != b.Get(x, y)) + (b.Get(x, y) != c.Get(x, y));
+    CHECK(labels_differ > 6);
+
+    // C6: LOCKED -> HOLD put up the notice once
+    m.clock.state = static_cast<uint8_t>(core::ClockState::kLocked);
+    u.Track(m, t);
+    t += ui::Ui::kNoticeMs + 10;
+    u.Track(m, t);
+    u.Draw(a, m, t);
+    m.clock.state = static_cast<uint8_t>(core::ClockState::kHold);
+    u.Track(m, t);
+    u.Draw(b, m, t);
+    int notice_px = 0;
+    for(int x = 8; x < 120; ++x)
+        notice_px += a.Get(x, 10) != b.Get(x, 10);
+    t += 50;
+    u.Track(m, t); // still HOLD: no second notice
+    CHECK(notice_px > 50);
+
+    // C3: BAR LEN 7 is two rows; beat 5 lights the second row's second pip; BAR LEN 12
+    // counts modulo 8
+    t += ui::Ui::kNoticeMs + 10;
+    m.clock.state = static_cast<uint8_t>(core::ClockState::kLocked);
+    s.Set(ParamId::kBarLen, 7);
+    m.clock.beat = 5;
+    u.Track(m, t);
+    u.Draw(c, m, t);
+    CHECK(pip(5) && !pip(0) && box(6) && !box(7));
+    s.Set(ParamId::kBarLen, 12);
+    m.clock.beat = 9;
+    u.Track(m, t);
+    u.Draw(c, m, t);
+    CHECK(pip(1) && box(7));
+    s.Set(ParamId::kBarLen, 4);
+    m.clock.beat = 2;
+    u.Track(m, t);
+    u.Draw(c, m, t);
+    CHECK(pip(2) && !box(4)); // one row
+
+    // C5 and C4 on the CLOCK page
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kClock));
+    int guard = 0;
+    while(!(u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == ParamId::kClockDelay) && guard++ < 10)
+        u.Input({Ev::kClickRight, 0}, t += 10);
+    CHECK(s.Get(ParamId::kClockDelay) == -1); // AUTO by default
+    char v[16];
+    ui::FormatValue(ParamId::kClockDelay, -1, v);
+    CHECK(std::strcmp(v, "AUTO") == 0);
+    m.clock.delay_ms = 4.2f;
+    u.Draw(a, m, t);
+    m.clock.delay_ms = 1.8f;
+    u.Draw(b, m, t);
+    int footer = 0;
+    for(int x = 0; x < 78; ++x)
+        for(int y = 26; y < 32; ++y)
+            footer += a.Get(x, y) != b.Get(x, y);
+    CHECK(footer > 0); // the footer shows the delay in use
+
+    while(!(u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == ParamId::kClockDownbeat) && guard++ < 20)
+        u.Input({Ev::kClickRight, 0}, t += 10);
+    CHECK(u.CurrentItem().id == ParamId::kClockDownbeat);
+    u.Input({Ev::kTurnRight, 1}, t += 10);
+    CHECK(s.Get(ParamId::kClockDownbeat) == 1);
+    ui::FormatValue(ParamId::kClockDownbeat, 1, v);
+    CHECK(std::strcmp(v, "+1") == 0);
+    m.clock.beat = 1; // counted from the moved beat 1: the lock's beat 2 plays
+    u.Draw(c, m, t);
+    // the panel's boxes: beat 1 of 4 big boxes at x 82 + 11 b; the lock's beat 2 filled
+    CHECK(c.Get(82 + 2 * 11 + 4, 17) && !c.Get(82 + 1 * 11 + 4, 17));
+    METRIC("clock follow-ups: label pixels differing %d, notice pixels %d, AUTO footer pixels %d", labels_differ,
+           notice_px, footer);
+}
+
+TEST(ui_glitch_box_marker_wait_and_knobs)
+{
+    // M6: HOME's box (playing: filled; waiting: outlined with a bar that grows with the wait),
+    // the 4x4 marker in every edit page's header while a glitch plays, the GLITCH page's
+    // panel following K3, and K5's touch view turning from DECAY to PITCH at half way.
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    core::Meters m;
+    ui::Canvas   c;
+    uint32_t     t = 1000;
+    auto lit = [&](int x0, int y0, int x1, int y1) {
+        int n = 0;
+        for(int y = y0; y <= y1; ++y)
+            for(int x = x0; x <= x1; ++x)
+                n += c.Get(x, y);
+        return n;
+    };
+    u.Draw(c, m, t);
+    const int idle = lit(93, 9, 126, 30);
+    m.glitch.playing = true;
+    m.glitch.type    = 1;
+    m.glitch.repeat  = 3;
+    u.Draw(c, m, t);
+    const int playing = lit(93, 9, 126, 30);
+    m.glitch         = core::GlitchView{};
+    m.glitch.waiting = true;
+    m.glitch.wait    = 0.25f;
+    u.Draw(c, m, t);
+    const int wait25 = lit(96, 28, 123, 28);
+    m.glitch.wait = 0.75f;
+    u.Draw(c, m, t);
+    const int wait75 = lit(96, 28, 123, 28);
+    METRIC("HOME box: %d px lit idle, %d playing (filled); WAIT's bar %d px at 25%%, %d at 75%%", idle, playing, wait25,
+           wait75);
+    CHECK(playing > 600 && idle < 100 && wait25 == 7 && wait75 == 20);
+    CHECK(u.FrameMs(t + 5000) == ui::Ui::kFastFrameMs); // the bar moves: full rate
+
+    // the marker on edit pages
+    for(int i = 0; i < 4 && u.CurrentPage() != core::Page::kGlitch; ++i)
+        u.Input({Ev::kTurnLeft, 1}, t += 10);
+    CHECK(u.CurrentPage() == core::Page::kGlitch);
+    t += 2000; // past the tab strip
+    m.glitch = core::GlitchView{};
+    u.Draw(c, m, t);
+    const int off_marker = lit(105, 1, 108, 4);
+    ui::Canvas panel_repeat = c;
+    m.glitch.playing = true;
+    u.Draw(c, m, t);
+    const int on_marker = lit(105, 1, 108, 4);
+    CHECK(off_marker == 0 && on_marker == 16);
+
+    // K3 moves the panel's shape (TYPE's BASE REPEAT plus the knob)
+    m.glitch     = core::GlitchView{};
+    m.knob[7]    = 0.12f; // REPEAT + 1 = ROLL
+    u.Draw(c, m, t);
+    int changed = 0;
+    for(int y = 11; y < 32; ++y)
+        for(int x = 80; x < 128; ++x)
+            changed += c.Get(x, y) != panel_repeat.Get(x, y);
+    CHECK(changed > 20);
+    m.knob[7] = 0.0f;
+
+    // K5's touch view: DECAY, then PITCH past half way
+    u.Knobs(m.knob, t += 33);
+    m.knob[9] = 0.3f;
+    u.Knobs(m.knob, t += 33);
+    CHECK(u.Touching(t));
+    u.Draw(c, m, t);
+    ui::Canvas decay = c;
+    m.knob[9] = 0.8f;
+    u.Knobs(m.knob, t += 33);
+    u.Draw(c, m, t);
+    int head = 0;
+    for(int y = 0; y < 9; ++y)
+        for(int x = 20; x < 100; ++x)
+            head += c.Get(x, y) != decay.Get(x, y);
+    METRIC("K5 touch view: the header's name changes in %d px between 30%% (DECAY) and 80%% (PITCH)", head);
+    CHECK(head > 20);
 }

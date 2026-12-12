@@ -118,6 +118,7 @@ inline bool BlockParam(Page p, ParamId& id)
 {
     switch(p)
     {
+        case Page::kGlitch: id = ParamId::kGlitchOn; return true;
         case Page::kEq: id = ParamId::kEqOn; return true;
         case Page::kComp: id = ParamId::kCompOn; return true;
         case Page::kSat: id = ParamId::kSatOn; return true;
@@ -302,7 +303,8 @@ class Ui
     {
         const Page p    = CurrentPage();
         const bool live = p == Page::kScope || p == Page::kEq || p == Page::kClock
-                          || (p == Page::kHome && store_.Get(ParamId::kUiHomeView) == 2);
+                          || (p == Page::kHome && store_.Get(ParamId::kUiHomeView) == 2)
+                          || glitch_.playing || glitch_.waiting; // the box, the marker, WAIT's bar
         const bool busy = static_cast<int32_t>(now - last_input_) < static_cast<int32_t>(kBusyMs);
         return live || busy || Touching(now) || Navigating(now) ? kFastFrameMs : kIdleFrameMs;
     }
@@ -311,9 +313,14 @@ class Ui
     void Track(const core::Meters& m, uint32_t now)
     {
         TrackLimiter(m, now);
+        glitch_ = m.glitch;
+        const bool stopped = clock_.state == static_cast<uint8_t>(core::ClockState::kLocked)
+                             && m.clock.state == static_cast<uint8_t>(core::ClockState::kHold);
         clock_ = m.clock;
         if(clock_.state != static_cast<uint8_t>(core::ClockState::kHold))
             pip_beat_ = clock_.beat; // HOLD: the pips stop
+        if(stopped)
+            Notice("CLOCK STOPPED", now); // once a stop (plan C6)
         if(m.in_clips != last_in_clips_)
         {
             last_in_clips_ = m.in_clips;
@@ -390,8 +397,8 @@ class Ui
             if(p == Page::kComp)
                 items_[pi][n++] = {Action::kBand, ParamId::kCount};
             if(p == Page::kKnobs) // CV BASE: every knob's BASE, wherever its own page is
-                for(const core::KnobSlot& s : core::kKnobSlots)
-                    items_[pi][n++] = {Action::kParam, s.id};
+                for(const int k : core::kKnobPanel)
+                    items_[pi][n++] = {Action::kParam, core::kKnobSlots[k].id};
             for(int order = 0; order < 32; ++order)
                 for(int i = 0; i < core::kNumParams && n < kMaxItems; ++i)
                 {
@@ -494,7 +501,7 @@ class Ui
         char          v[kValueChars] = "";
         if(id != ParamId::kCount)
             FormatValue(id, store_.Get(id), v);
-        Header(c, "EQ", id != ParamId::kCount ? core::Def(id).name : "", on, PipState(), PipBeat());
+        Header(c, "EQ", id != ParamId::kCount ? core::Def(id).name : "", on, PipState(), PipBeat(), false, PipBeats());
         if(*v)
             c.InvText(104 - Canvas::Width(v, kFont6x8) - 2, 0, v, kFont6x8);
 
@@ -581,31 +588,29 @@ class Ui
         return -1;
     }
 
-    // KNOBS: each knob's position, a bar per knob (from the centre for TILT), its number
-    // under it; the knob being edited has its number inverted.
+    // KNOBS (G12): ten knobs in panel order, a 3 px bar each on a dotted track (from the
+    // centre for TILT), the numbers `12345678LR` under them; the edited knob underlined
+    // (inverted 4x6 is unreadable at 4 px a knob).
     void DrawKnobsPanel(Canvas& c, const core::Meters& m) const
     {
-        static const char* const kNum[] = {"1", "6", "7", "8", "L", "R"};
+        static const char* const kNum[] = {"1", "2", "3", "4", "5", "6", "7", "8", "L", "R"};
         const Item               it     = CurrentItem();
         const int                sel    = it.action == Action::kParam ? KnobSlotOf(it.id) : -1;
-        for(int k = 0; k < core::kNumKnobSlots; ++k)
+        for(int j = 0; j < core::kNumKnobSlots; ++j)
         {
-            const int x   = 80 + k * 8;
+            const int k   = core::kKnobPanel[j];
+            const int x   = 84 + j * 4;
             float     pos = m.knob[k];
             pos           = pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos;
-            c.Rect(x + 1, 11, x + 5, 23);
-            const int top = 22 - static_cast<int>(std::lround(pos * 10.0f));
+            c.VLine(x + 1, 11, 22, 2);
+            const int top = 22 - static_cast<int>(std::lround(pos * 11.0f));
             if(core::kKnobSlots[k].offset == -0.5f)
-            {
-                if(top != 17)
-                    c.Rect(x + 2, top < 17 ? top : 17, x + 4, top < 17 ? 17 : top, true);
-                c.Set(x, 17);
-            }
-            else if(top < 22 || pos > 0.0f)
-                c.Rect(x + 2, top, x + 4, 22, true);
+                c.Rect(x, top < 17 ? top : 17, x + 2, top < 17 ? 17 : top, true);
+            else
+                c.Rect(x, top, x + 2, 22, true);
+            c.Text(x, 24, kNum[j], kFont4x6);
             if(k == sel)
-                c.Rect(x + 1, 25, x + 5, 31, true);
-            c.Text(x + 2, 26, kNum[k], kFont4x6, k != sel);
+                c.Rect(x, 30, x + 2, 31, true);
         }
     }
 
@@ -626,29 +631,88 @@ class Ui
     // the knob), the knob position, and a bar filled to it (from the centre for TILT).
     // CV can't be told from the knob (HARDWARE.md: the knob attenuates the jack), so the
     // `+CV` / NOW line and the CV notch wait for CV BASE detection.
+    //
+    // The glitch's knobs (M6) say more: K2 what CHANCE is rolled against (`EACH 1 BEAT`,
+    // G5); K3 the type's place in the ten, on a bar cut into ten; K4 what VARIATION does to
+    // the type (`ROLL: FAST`, G6); K5 DECAY over its first half, then PITCH with DECAY
+    // full, a notch at the middle (G7).
     void DrawTouch(Canvas& c, const core::Meters& m) const
     {
         const core::KnobSlot& s   = core::kKnobSlots[touch_knob_];
         float                 pos = m.knob[touch_knob_];
         pos                       = pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos;
-        const int32_t raw         = core::KnobRaw(s.id, store_.Get(s.id), pos + s.offset);
-        Header(c, s.tag, s.label, true, PipState(), PipBeat());
-        char v[kValueChars];
-        FormatValue(s.id, raw, v);
-        FocusValue(c, v, UnitText(s.id, raw, true));
-        char pct[8], line[16];
+        const int32_t base        = store_.Get(s.id);
+        const int32_t raw         = core::SlotRaw(s, base, pos);
+        char          v[kValueChars], pct[8], line[24];
         *fmt::Digits(pct, static_cast<uint32_t>(std::lround(pos * 100.0f))) = '\0';
         Join(line, sizeof(line), "KNOB", pct, "%");
-        c.Text(82, 13, line, kFont4x6);
+        const bool pitch = s.id == ParamId::kGlitchDecay && pos > 0.5f;
+        Header(c, s.tag, pitch ? "PITCH" : s.label, true, PipState(), PipBeat(), glitch_.playing, PipBeats());
+        if(s.id == ParamId::kGlitchDecay)
+        {
+            // the value core::ToGlitch gives: DECAY to 100%, then PITCH to -12 st
+            const float b = core::ToPhysical(s.id, base);
+            if(pitch)
+                fmt::Fixed(v, fmt::Round(-120.0f * (2.0f * pos - 1.0f)), 1, true);
+            else
+                fmt::Fixed(v, fmt::Round(100.0f * (b + (1.0f - b) * 2.0f * pos)), 0, false);
+            FocusValue(c, v, pitch ? "ST" : "%");
+        }
+        else
+        {
+            FormatValue(s.id, raw, v);
+            FocusValue(c, v, UnitText(s.id, raw, true));
+        }
+        int y = 13;
+        if(s.id == ParamId::kGlitchType)
+        {
+            char n[4];
+            *fmt::Digits(n, static_cast<uint32_t>(raw + 1)) = '\0';
+            char t[16];
+            Join(t, sizeof(t), n, "OF 10", "");
+            c.Text(82, y, t, kFont4x6);
+            y += 7;
+        }
+        c.Text(82, y, line, kFont4x6);
+        y += 7;
+        if(s.id == ParamId::kGlitchChance)
+        {
+            Join(line, sizeof(line), "EACH", core::names::kLength[store_.Get(ParamId::kGlitchLength)], "");
+            c.Text(82, y, line, kFont4x6, true, kWidth);
+        }
+        else if(s.id == ParamId::kGlitchVariation)
+        {
+            const int32_t t = core::SlotRaw(core::kKnobSlots[7], store_.Get(ParamId::kGlitchType), m.knob[7]);
+            c.Text(82, y, kVariationDoes[t], kFont4x6, true, kWidth);
+        }
+        else if(s.id == ParamId::kGlitchDecay)
+            c.Text(82, y, pitch ? "DECAY FULL" : "THEN PITCH", kFont4x6);
+
         c.Rect(0, 28, 127, 31);
+        if(s.id == ParamId::kGlitchType)
+        {
+            // ten cells, the type's filled
+            for(int k = 1; k < 10; ++k)
+                c.VLine(static_cast<int>(std::lround(static_cast<float>(k) * 12.7f)), 28, 31);
+            const int a = static_cast<int>(std::lround(static_cast<float>(raw) * 12.7f)) + 1;
+            const int b = static_cast<int>(std::lround(static_cast<float>(raw + 1) * 12.7f)) - 1;
+            c.Rect(a, 29, b < 126 ? b : 126, 30, true);
+            return;
+        }
         const int x = 1 + static_cast<int>(std::lround(pos * 125.0f));
         const bool centre = s.offset == -0.5f;
         const int  from   = centre ? 63 : 1;
         if(x != from)
             c.Rect(x < from ? x : from, 29, x < from ? from : x, 30, true);
-        if(centre)
+        if(centre || s.id == ParamId::kGlitchDecay)
             c.VLine(63, 26, 27);
     }
+
+    // What VARIATION does to each type (the K4 touch view), in the types' order; 11
+    // characters at most (the panel's width in 4x6).
+    static constexpr const char* kVariationDoes[] = {"REPEAT FAST", "ROLL: FAST", "ALTERNATES", "STOP CURVE",
+                                                     "START CURVE", "DROPS MORE", "JUMPS BACK", "GRAIN SIZE",
+                                                     "MORE CHOPS",  "CRUSH MORE"};
 
     // The ids an edit of `first` touches: the selected band, or all three.
     template <typename F>
@@ -854,7 +918,7 @@ class Ui
             case Action::kLoad: Join(name, sizeof(name), "LOAD", "", ""); break;
             case Action::kSave: Join(name, sizeof(name), "SAVE", "", ""); break;
         }
-        Header(c, PageTag(p), name, on, PipState(), PipBeat());
+        Header(c, PageTag(p), name, on, PipState(), PipBeat(), glitch_.playing, PipBeats());
 
         switch(it.action)
         {
@@ -928,6 +992,16 @@ class Ui
             Join(next, sizeof(next), a, b, "");
             c.Text(0, layout::kFooterY, next, kFont4x6, true, layout::kFocusRight);
         }
+        else if(it.action == Action::kParam && it.id == ParamId::kClockDownbeat)
+            c.Text(0, layout::kFooterY, "TURN MOVES BEAT 1", kFont4x6, true, layout::kFocusRight);
+        else if(it.action == Action::kParam && core::IsAuto(it.id, store_.Get(it.id)))
+        {
+            // AUTO: the footer shows the value in use, `= 4.2MS` (plan C5)
+            char d[16];
+            fmt::Fixed(d, fmt::Round(clock_.delay_ms * 10.0f), 1, false);
+            Join(next, sizeof(next), "=", d, "MS");
+            Footer(c, ItemIndex(), n, next);
+        }
         else
         {
             ItemSummary(items_[Index(p)][(ItemIndex() + 1) % n], next, sizeof(next));
@@ -949,23 +1023,36 @@ class Ui
             DrawKnobsPanel(c, m);
         else if(p == Page::kPresets)
             DrawPresetPanel(c);
+        else if(p == Page::kClock && it.action == Action::kParam && it.id == ParamId::kClockDownbeat)
+            DrawDownbeatPanel(c);
         else if(p == Page::kClock)
             DrawClockPanel(c);
+        else if(p == Page::kGlitch)
+            DrawGlitchPanel(c, m);
     }
 
-    // The beat pips (UX.md, Screen anatomy): a dash with no clock, outlined while locking,
-    // the beat filled once locked; in HOLD they stop where they were.
+    // The beat pips (UX.md, Screen anatomy): outlined while locking, else the beat filled,
+    // on the internal tempo too with no clock (plan C2: the grid runs on it); in HOLD they
+    // stop where they were. One a beat up to BAR LEN 8, then the beat modulo 8 (C3).
     Beat PipState() const
+    {
+        return clock_.state == static_cast<uint8_t>(core::ClockState::kLocking) ? Beat::kLocking : Beat::kLocked;
+    }
+    int PipBeats() const { return store_.Get(ParamId::kBarLen); }
+    int PipBeat() const { return pip_beat_ % PipCount(PipBeats()); }
+
+    // Where the tempo comes from (plan C1): BPM for a clock (locked or locking), INT for
+    // the internal tempo, HLD when the clock stopped and the grid holds its tempo.
+    const char* TempoLabel() const
     {
         switch(static_cast<core::ClockState>(clock_.state))
         {
-            case core::ClockState::kNoClock: return Beat::kNone;
-            case core::ClockState::kLocking: return Beat::kLocking;
+            case core::ClockState::kNoClock: return "INT";
+            case core::ClockState::kHold: return "HLD";
             default: break;
         }
-        return Beat::kLocked;
+        return "BPM";
     }
-    int PipBeat() const { return pip_beat_ % 4; }
 
     // The tempo, `128.0`.
     void TempoText(char* out) const { fmt::Fixed(out, fmt::Round(clock_.bpm * 10.0f), 1, false); }
@@ -979,7 +1066,10 @@ class Ui
         c.Text(81, 12, t, kFont6x8);
         switch(static_cast<core::ClockState>(clock_.state))
         {
-            case core::ClockState::kNoClock: c.Text(81, 21, "NO CLOCK", kFont4x6); break;
+            case core::ClockState::kNoClock: // the internal tempo, and how to set it
+                c.Text(81, 21, "INT TEMPO", kFont4x6);
+                c.Text(81, 26, "TAP ON SYNC", kFont4x6);
+                return;
             case core::ClockState::kLocking: c.Text(81, 21, "LOCKING", kFont4x6); break;
             case core::ClockState::kHold: c.Text(81, 21, "HOLD", kFont4x6); break;
             case core::ClockState::kLocked:
@@ -997,6 +1087,38 @@ class Ui
             if(x < 80)
                 continue;
             c.VLine(x, (clock_.edge_ok >> i) & 1u ? 28 : 30, 31);
+        }
+    }
+
+    // DOWNBEAT (plan C4): the bar's beats as the clock counts them from its lock, the one
+    // playing filled, beat 1 marked under the beat DOWNBEAT has moved it to. Big boxes
+    // for bars of up to 4 beats; small ones, 8 to a row, for longer bars.
+    void DrawDownbeatPanel(Canvas& c) const
+    {
+        const int bar  = store_.Get(ParamId::kBarLen);
+        const int d    = store_.Get(ParamId::kClockDownbeat);
+        const int one  = ((d % bar) + bar) % bar;              // beat 1, counted from the lock
+        const int play = (clock_.beat + one) % bar;             // the beat playing, the same way
+        if(bar <= 4)
+        {
+            for(int b = 0; b < bar; ++b)
+            {
+                const int x0 = 82 + b * 11;
+                c.Rect(x0, 13, x0 + 8, 21, b == play);
+                if(b != play)
+                    c.Rect(x0 + 2, 15, x0 + 6, 19, true, false);
+            }
+            c.Text(82 + one * 11 + 3, 25, "1", kFont4x6);
+            return;
+        }
+        for(int b = 0; b < bar; ++b)
+        {
+            const int x0 = 81 + (b % 8) * 6, y0 = 12 + (b / 8) * 9;
+            c.Rect(x0, y0, x0 + 4, y0 + 4, b == play);
+            if(b != play)
+                c.Rect(x0 + 1, y0 + 1, x0 + 3, y0 + 3, true, false);
+            if(b == one)
+                c.HLine(x0, x0 + 4, y0 + 6);
         }
     }
 
@@ -1117,9 +1239,10 @@ class Ui
     // and peak (DWT cycles; hold right clears the peaks), the callback's whole share, the
     // scope's, a frame's draw-and-send time and the overload level.
     //   DBG CPU 41% PK 65%  SC1.4%
-    //   IN  0.4/ 0.6  EQ   3.1/ 4.0
-    //   CMP21.0/25.2  SAT  9.0/10.1
-    //   LIM 6.1/ 7.0  FRM4.8MS OV0
+    //   IN  0.4/ 0.6  GLT 0.3/ 3.1
+    //   EQ  3.1/ 4.0  CMP21.0/25.2
+    //   SAT 9.0/10.1  LIM 6.1/ 7.0
+    //   FRM4.8MS OV0
     void DrawDebug(Canvas& c, const core::Meters& m) const
     {
         char line[40], v[16], *p;
@@ -1135,8 +1258,8 @@ class Ui
         std::strncat(line, pct(scope_.cpu, 1), sizeof(line) - std::strlen(line) - 1);
         std::strncat(line, "%", sizeof(line) - std::strlen(line) - 1);
         c.Text(0, 0, line, kFont4x6);
-        c.HLine(0, 127, 7);
-        static constexpr const char* kTag[kNumEngineStages] = {"IN ", "EQ ", "CMP", "SAT", "LIM"};
+        c.HLine(0, 127, 6);
+        static constexpr const char* kTag[kNumEngineStages] = {"IN ", "GLT", "EQ ", "CMP", "SAT", "LIM"};
         for(int st = 0; st < kNumEngineStages; ++st)
         {
             char now_s[8], pk_s[8];
@@ -1150,14 +1273,14 @@ class Ui
             for(size_t k = std::strlen(pk_s); k < 4; ++k)
                 std::strncat(line, " ", sizeof(line) - std::strlen(line) - 1);
             std::strncat(line, pk_s, sizeof(line) - std::strlen(line) - 1);
-            c.Text(st % 2 == 0 ? 0 : 64, 9 + 8 * (st / 2), line, kFont4x6);
+            c.Text(st % 2 == 0 ? 0 : 64, 8 + 6 * (st / 2), line, kFont4x6);
         }
         p    = fmt::Fixed(std::strcpy(v, "FRM") + 3, fmt::Round(static_cast<float>(frame_us_) * 0.01f), 1, false);
         std::strcpy(p, "MS OV");
         p    = v + std::strlen(v);
         p[0] = static_cast<char>('0' + (overload_ < 0 ? 0 : overload_ > 9 ? 9 : overload_));
         p[1] = '\0';
-        c.Text(64, 25, v, kFont4x6);
+        c.Text(0, 26, v, kFont4x6);
     }
 
     void DrawCpuPanel(Canvas& c, const core::Meters& m) const
@@ -1196,11 +1319,12 @@ class Ui
         char t[16];
         TempoText(t);
         c.Text(0, 0, t, kFont6x8);
-        c.Text(31, 1, "BPM", kFont4x6);
+        c.Text(31, 1, TempoLabel(), kFont4x6);
         char label[12];
         PresetLabel(label, sizeof(label));
         c.Text(76, 1, label, kFont4x6, true, layout::kNameRight);
-        BeatPips(c, PipState(), PipBeat());
+        c.Text(48, 0, core::names::kGrid[store_.Get(ParamId::kGlitchGrid)], kFont6x8, true, 75); // the glitch's GRID
+        BeatPips(c, PipState(), PipBeat(), PipBeats());
     }
 
     void DrawHome(Canvas& c, const core::Meters& m, uint32_t now) const
@@ -1473,12 +1597,15 @@ class Ui
         tenth[2] = '\0';
         c.Text(33 - Canvas::Width(whole, kFont11x18), 0, whole, kFont11x18);
         c.Text(34, 2, tenth, kFont6x8);
-        c.Text(34, 11, "BPM", kFont4x6);
-        BeatPips(c, PipState(), PipBeat());
+        c.Text(34, 11, TempoLabel(), kFont4x6);
+        c.Text(0, 21, core::names::kGrid[store_.Get(ParamId::kGlitchGrid)], kFont7x10, true, 58);
+        BeatPips(c, PipState(), PipBeat(), PipBeats());
         DrawStatusBox(c, 60, 8, true);
     }
 
-    // The right box: BYP when bypassed, else the glitch (M6), idle for now.
+    // The right box: BYP when bypassed; a glitch playing, filled with its type and repeat
+    // count (`ROLL` / `x3`); a FREEZE press waiting for QUANTISE's line, outlined with the
+    // type, WAIT and a bar filling to the line (G11); else outlined with `--`.
     void DrawStatusBox(Canvas& c, int x0, int y0, bool big) const
     {
         if(store_.Get(ParamId::kBypass))
@@ -1488,15 +1615,258 @@ class Ui
                 c.Text(x0 + 3, y0 + 2, "BYP", kFont11x18, false);
             else
                 c.Text(x0 + 6, y0 + 7, "BYP", kFont6x8, false);
+            return;
         }
-        else
+        if(glitch_.playing)
         {
-            c.Rect(x0, y0, 127, 31);
-            c.Text((x0 + 127) / 2 - 5, y0 + 8, "--", kFont6x8);
+            const char* t = core::names::kGlitchType[glitch_.type % dsp::glitch::kNumTypes];
+            char        n[8] = "x";
+            *fmt::Digits(n + 1, glitch_.repeat) = '\0';
+            c.Rect(x0, y0, 127, 31, true);
+            if(big)
+            {
+                // the count small in the bottom corner, the type as big as fits beside it
+                const int   w = Canvas::Width(n, kFont6x8);
+                const Font& f = Canvas::Width(t, kFont11x18) <= 125 - w - x0 - 5 ? kFont11x18 : kFont7x10;
+                c.Text(x0 + 3, y0 + 2, t, f, false);
+                c.Text(125 - w, 23, n, kFont6x8, false);
+            }
+            else
+            {
+                const Font& f = Canvas::Width(t, kFont6x8) <= 127 - x0 - 2 ? kFont6x8 : kFont4x6;
+                c.Text(x0 + 2, y0 + 2, t, f, false);
+                c.Text(x0 + 4, y0 + 12, n, kFont7x10, false);
+            }
+            return;
+        }
+        c.Rect(x0, y0, 127, 31);
+        if(glitch_.waiting)
+        {
+            const int32_t t  = store_.Get(ParamId::kGlitchType);
+            const char*   tn = core::names::kGlitchType[t];
+            const Font&   f  = Canvas::Width(tn, kFont6x8) <= 127 - x0 - 5 ? kFont6x8 : kFont4x6;
+            c.Text(x0 + 5, y0 + 3, tn, f);
+            c.Text(x0 + 5, y0 + 12, "WAIT", kFont4x6);
+            c.Rect(x0 + 3, 27, 124, 29);
+            const int fill = static_cast<int>(std::lround(glitch_.wait * static_cast<float>(124 - x0 - 5)));
+            if(fill > 0)
+                c.Rect(x0 + 4, 28, x0 + 4 + fill - 1, 28, true);
+            return;
+        }
+        c.Text((x0 + 127) / 2 - 5, y0 + 8, "--", kFont6x8);
+    }
+
+    // GLITCH (M6): the panel shows what the item does. GRID: a bar with the grid's lines;
+    // LENGTH: how many repeats a glitch holds; QUANTISE: where a press waits until (live
+    // while one waits); otherwise the repeat shape of the type (the BASE plus K3, or the
+    // one playing, with its repeat count).
+    void DrawGlitchPanel(Canvas& c, const core::Meters& m) const
+    {
+        const Item    it   = CurrentItem();
+        const ParamId id   = it.action == Action::kParam ? it.id : ParamId::kCount;
+        const int     bar  = store_.Get(ParamId::kBarLen);
+        const double  grid = core::GridBeats(store_.Get(ParamId::kGlitchGrid), bar);
+        const char*   gname = core::names::kGrid[store_.Get(ParamId::kGlitchGrid)];
+        if(id == ParamId::kGlitchGrid)
+        {
+            // four beats, 12 px each: a beat's line tall, the grid's lines short
+            const int per = grid < 1.0 ? static_cast<int>(std::lround(1.0 / grid)) : 1;
+            const int every = grid > 1.0 ? static_cast<int>(std::lround(grid)) : 1;
+            for(int b = 0; b < 4; ++b)
+            {
+                const int x0 = 81 + b * 12;
+                c.VLine(x0, b % every == 0 ? 12 : 27, 31);
+                for(int k = 1; k < per; ++k)
+                    c.VLine(x0 + static_cast<int>(std::lround(12.0 * k / per)), 27, 31);
+            }
+            c.VLine(127, 12, 31);
+            return;
+        }
+        if(id == ParamId::kGlitchLength)
+        {
+            const double L = core::LengthBeats(store_.Get(ParamId::kGlitchLength), bar);
+            const long   n = std::lround(L / grid);
+            char         t[24], num[8];
+            *fmt::Digits(num, static_cast<uint32_t>(n < 1 ? 1 : n > 999 ? 999 : n)) = '\0';
+            Join(t, sizeof(t), num, "X", "");
+            std::strncat(t, " ", sizeof(t) - std::strlen(t) - 1);
+            std::strncat(t, gname, sizeof(t) - std::strlen(t) - 1);
+            c.Text(82, 12, t, kFont4x6, true, kWidth);
+            c.HLine(81, 126, 19, 2);
+            if(n >= 1 && n <= 8)
+            {
+                const int cell = 44 / static_cast<int>(n);
+                for(int k = 0; k < n; ++k)
+                    c.Rect(82 + k * cell, 21, 82 + k * cell + cell - 2, 31, true);
+            }
+            else if(n > 8)
+                for(int k = 0; k < n && k < 44; ++k) // one line a repeat, as many as fit
+                    c.VLine(82 + static_cast<int>(static_cast<long>(k) * 44 / (n < 44 ? n : 44)), 21, 31);
+            return;
+        }
+        if(id == ParamId::kGlitchQuantise)
+        {
+            const int32_t q = store_.Get(ParamId::kGlitchQuantise);
+            if(q == 0)
+            {
+                c.Text(82, 12, "STARTS ON", kFont4x6);
+                c.Text(82, 19, "THE PRESS", kFont4x6);
+                return;
+            }
+            char t[16];
+            Join(t, sizeof(t), "NEXT", q == 1 ? gname : q == 2 ? "BEAT" : "BAR", "");
+            c.Text(82, 12, "WAIT FOR", kFont4x6);
+            c.Text(82, 19, t, kFont4x6);
+            c.VLine(82, 26, 31);
+            c.HLine(82, 126, 31);
+            c.VLine(126, 26, 31);
+            const int to = glitch_.waiting ? 82 + static_cast<int>(std::lround(glitch_.wait * 44.0f)) : 100;
+            for(int x = 82; x <= to; ++x)
+                c.VLine(x, 28, 30);
+            return;
+        }
+        const int32_t type = glitch_.playing ? glitch_.type % dsp::glitch::kNumTypes
+                                             : core::SlotRaw(core::kKnobSlots[7], store_.Get(ParamId::kGlitchType), m.knob[7]);
+        GlitchShape(c, type, store_.Physical(ParamId::kGlitchDecay), gname);
+        if(glitch_.playing)
+        {
+            char n[8] = "x";
+            *fmt::Digits(n + 1, glitch_.repeat) = '\0';
+            const int w = Canvas::Width(n, kFont4x6);
+            c.Rect(126 - w, 11, 127, 17, true, false);
+            c.Text(127 - w, 12, n, kFont4x6);
         }
     }
 
-    core::ClockView clock_;        // the clock, as the meters last brought it
+    // Each type's repeat shape (docs/plans/M6.md, The ten types; tools/ux_mock.py draws the same).
+    static void GlitchShape(Canvas& c, int type, float decay, const char* grid)
+    {
+        constexpr double kPi = 3.14159265358979323846;
+        auto rnd = [](double v) { return static_cast<int>(std::lround(v)); };
+        // a wave from x0 to x1 about y_mid, joined by lines (STOP and START)
+        auto wave = [&](bool stop) {
+            int px = -1, py = 0;
+            for(int x = 81; x <= 126; ++x)
+            {
+                const double u   = stop ? (x - 81) / 46.0 : (126 - x) / 46.0;
+                const double amp = 9.0 * (1.0 - u * u * u);
+                const double ph  = 2.2 * std::sqrt(stop ? static_cast<double>(x - 81) : static_cast<double>(126 - x)) * 1.6;
+                const int    y   = rnd(21.0 - amp * std::sin(ph));
+                if(px >= 0)
+                    c.Line(px, py, x, y);
+                px = x;
+                py = y;
+            }
+        };
+        switch(static_cast<dsp::glitch::Type>(type))
+        {
+            case dsp::glitch::Type::kRepeat:
+            {
+                // three repeats, each DECAY's 12 dB a repeat under the last
+                const double g = std::exp2(-2.0 * static_cast<double>(decay));
+                double       h = 19.0;
+                for(int i = 0, x = 81; i < 3; ++i, x += 16)
+                {
+                    const int hi = rnd(h);
+                    if(hi > 0)
+                        c.Rect(x, 31 - hi, x + 13, 31, true);
+                    h = static_cast<double>(hi) * g;
+                }
+                break;
+            }
+            case dsp::glitch::Type::kRoll:
+                for(int x = 81, w = 16, h = 20; x < 127 && w >= 1;)
+                {
+                    c.Rect(x, 31 - h, x + w - 2 < 126 ? x + w - 2 : 126, 31, true);
+                    x += w;
+                    w = w / 2 > 1 ? w / 2 : 1;
+                    h = static_cast<int>(h * 0.8) > 3 ? static_cast<int>(h * 0.8) : 3;
+                }
+                break;
+            case dsp::glitch::Type::kReverse:
+                for(int i = 0; i < 3; ++i)
+                {
+                    const int x0 = 81 + i * 16;
+                    for(int k = 0; k < 14; ++k)
+                    {
+                        const int top = 12 + rnd(k / 13.0 * 19.0);
+                        if(k % 2 == 0)
+                            c.VLine(x0 + k, top, 31);
+                        else
+                            c.Set(x0 + k, top);
+                    }
+                    c.VLine(x0, 12, 31);
+                }
+                break;
+            case dsp::glitch::Type::kStop:
+            case dsp::glitch::Type::kStart:
+                c.HLine(81, 126, 21, 3);
+                wave(static_cast<dsp::glitch::Type>(type) == dsp::glitch::Type::kStop);
+                break;
+            case dsp::glitch::Type::kPitch:
+                for(int i = 0; i < 3; ++i)
+                {
+                    const int x0 = 81 + i * 16, h = 19 - i * 3, step = 2 + i;
+                    for(int x = x0; x < x0 + 14; x += step)
+                        c.VLine(x, 31 - h, 31);
+                    c.HLine(x0, x0 + 13, 31 - h);
+                }
+                break;
+            case dsp::glitch::Type::kSkip:
+            {
+                const char* seq = "123234";
+                for(int i = 0; i < 6; ++i)
+                {
+                    const char ch[2] = {seq[i], '\0'};
+                    c.Text(82 + i * 8, 13, ch, kFont4x6);
+                }
+                c.HLine(91, 102, 22);
+                c.VLine(102, 20, 22);
+                c.Line(91, 22, 93, 20);
+                c.Line(91, 22, 93, 24);
+                char t[16];
+                Join(t, sizeof(t), "BACK", grid, "");
+                c.Text(82, 26, t, kFont4x6, true, kWidth);
+                break;
+            }
+            case dsp::glitch::Type::kGrain:
+            {
+                static constexpr int kH[] = {7, 11, 9, 13, 10, 12, 8, 11, 9};
+                for(int i = 0; i < 9; ++i)
+                    for(int k = 0; k < 9; ++k)
+                        c.Set(81 + i * 5 + k, 31 - rnd(kH[i] * std::sin(kPi * k / 8.0)));
+                c.HLine(81, 126, 31);
+                break;
+            }
+            case dsp::glitch::Type::kChop:
+            {
+                static constexpr int kW[] = {4, 2, 4, 6, 2, 2, 8, 4, 4, 2, 6};
+                for(int i = 0, x = 81; i < 11; x += kW[i], ++i)
+                    if(i % 2 == 0)
+                        c.Rect(x, 13, x + kW[i] - 1 < 126 ? x + kW[i] - 1 : 126, 31, true);
+                c.HLine(81, 126, 31);
+                break;
+            }
+            case dsp::glitch::Type::kCrush:
+            {
+                int py = -1;
+                for(int x = 81; x <= 126; ++x)
+                {
+                    const double v = std::sin((x - 81) / 46.0 * 2.0 * kPi * 1.5);
+                    const double q = static_cast<double>(rnd(v * 3.0)) / 3.0;
+                    const int    y = rnd(21.0 - 9.0 * q);
+                    if(py >= 0 && py != y)
+                        c.VLine(x, py < y ? py : y, py < y ? y : py);
+                    c.Set(x, y);
+                    py = y;
+                }
+                break;
+            }
+        }
+    }
+
+    core::ClockView  clock_;        // the clock, as the meters last brought it
+    core::GlitchView glitch_;       // the glitch, likewise
     uint8_t         pip_beat_ = 0; // the beat the pips show (held in HOLD)
     core::ParamStore& store_;
     UiHost&           host_;
