@@ -341,9 +341,42 @@ int main(int argc, char** argv)
     r.meters_.clock.edges = 0;
     r.Item(ui::Action::kParam, P::kClockOut);
     r.Shot("clock-hold", "CLOCK in HOLD (no pulse for 2 s): the last tempo, the pips stopped; CLK OUT");
+    r.Wait(ui::Ui::kNoticeMs); // CLOCK STOPPED (plan C6) went up with it
     r.meters_.clock.state = static_cast<uint8_t>(core::ClockState::kLocked);
     r.meters_.clock.edges = core::ClockView::kEdges;
+    // the follow-ups to M5 (docs/plans/M5.md, C1-C6)
+    r.Item(ui::Action::kParam, P::kBarLen);
+    r.store_.Set(P::kBarLen, 7);
+    r.meters_.clock.beat = 5;
+    r.Shot("clock-barlen7", "CLOCK: BAR LEN 7, its beats on two rows of pips (beat 6 playing)");
+    r.store_.Set(P::kBarLen, 4);
+    r.meters_.clock.beat = 3;
+    r.meters_.clock.delay_ms = 4.2f;
+    r.Item(ui::Action::kParam, P::kClockDelay);
+    r.Shot("clock-delay", "CLOCK: OUT DELAY AUTO, the audio's latency in use in the footer");
+    r.Item(ui::Action::kParam, P::kClockDownbeat);
+    r.store_.Set(P::kClockDownbeat, 1);
+    r.meters_.clock.beat = 1;
+    r.Shot("clock-downbeat", "CLOCK: DOWNBEAT +1, beat 1 a beat later than the lock put it; the lock's beat 3 playing");
+    r.store_.Set(P::kClockDownbeat, 0);
+    r.meters_.clock.state = static_cast<uint8_t>(core::ClockState::kNoClock);
+    r.meters_.clock.bpm   = 120.0f;
+    r.meters_.clock.beat  = 1;
+    r.Item(ui::Action::kParam, P::kIntBpm);
+    r.Shot("clock-int", "CLOCK with nothing patched: the internal tempo runs the grid, and the pips");
+    r.Page(core::Page::kHome);
+    const int32_t view = r.store_.Get(P::kUiHomeView);
+    r.store_.Set(P::kUiHomeView, 0);
+    r.Shot("home-int", "HOME on the internal tempo: INT beside it, the pips moving");
+    r.meters_.clock.state = static_cast<uint8_t>(core::ClockState::kLocked);
+    r.meters_.clock.bpm   = 128.0f;
     r.meters_.clock.beat  = 2;
+    r.ui_.Track(r.meters_, r.now_);
+    r.meters_.clock.state = static_cast<uint8_t>(core::ClockState::kHold);
+    r.Shot("notice-clock", "The clock stopped: a notice, once; HOME's tempo reads HLD");
+    r.Wait(ui::Ui::kNoticeMs);
+    r.store_.Set(P::kUiHomeView, view);
+    r.meters_.clock.state = static_cast<uint8_t>(core::ClockState::kLocked);
     r.store_.Set(P::kClockPpqn, 2);
 
     r.Page(core::Page::kSystem);

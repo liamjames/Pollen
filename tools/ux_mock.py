@@ -119,22 +119,23 @@ class Screen:
 
 # ------------------------------------------------------------------------------------------- shared parts
 
-def beat_pips(s, beat, x=111):
-    """Four 3x3 beat pips at the top right: the current beat filled, the rest outlined."""
-    for b in range(4):
-        x0 = x + b * 4
-        s.rect(x0, 1, x0 + 2, 3, fill=(b == beat))
+def beat_pips(s, beat, x=111, beats=4):
+    """3x3 beat pips at the top right, one a beat: the current beat filled, the rest outlined. Up to four
+    on a row (y 1-3); bars of 5-8 beats on two rows (y 1-3, 5-7); longer bars modulo 8 (plan C3)."""
+    for b in range(max(1, min(beats, 8))):
+        x0, y0 = x + (b % 4) * 4, 1 + (b // 4) * 4
+        s.rect(x0, y0, x0 + 2, y0 + 2, fill=(b == beat))
         if b != beat:
-            s.set(x0 + 1, 2, False)
+            s.set(x0 + 1, y0 + 1, False)
 
 
-def header(s, tag, name, beat=0, glitch=False):
+def header(s, tag, name, beat=0, glitch=False, beats=4):
     """Edit-page header: inverted page tag, parameter name, beat pips (and a glitch marker)."""
     x = s.inv_text(0, 0, tag, F6)
     s.text(x + 3, 1, name, F6, right=104)
     if glitch:
         s.rect(105, 1, 108, 4, fill=True)
-    beat_pips(s, beat)
+    beat_pips(s, beat, beats=beats)
 
 
 def focus_value(s, value, unit):
@@ -668,17 +669,99 @@ def glitch():
     return s
 
 
-def clock():
-    s = Screen()
-    header(s, "CLK", "PPQN", beat=0)
-    focus_value(s, "24", "")
-    footer(s, 0, 5, "BAR LEN 4")
+CLOCK_ITEMS = 6  # PPQN, BAR LEN, CLK OUT, OUT DELAY, INT BPM, DOWNBEAT
+
+
+def clock_locked_panel(s):
     panel(s)
     s.text(81, 12, "128.0", F6)
     s.text(81, 21, "JIT 0.3MS", F4)
     # incoming pulses
     for i in range(12):
         s.vline(81 + i * 4, 28, 31)
+
+
+def clock():
+    s = Screen()
+    header(s, "CLK", "PPQN", beat=0)
+    focus_value(s, "24", "")
+    footer(s, 0, CLOCK_ITEMS, "BAR LEN 4")
+    clock_locked_panel(s)
+    return s
+
+
+def clock_barlen7():
+    """M5 follow-up C3: a bar of 7 beats on two rows of pips."""
+    s = Screen()
+    header(s, "CLK", "BAR LEN", beat=5, beats=7)
+    focus_value(s, "7", "")
+    footer(s, 1, CLOCK_ITEMS, "CLK OUT 1/4")
+    clock_locked_panel(s)
+    return s
+
+
+def clock_delay():
+    """C5: OUT DELAY AUTO follows the audio's latency; the footer shows the delay in use."""
+    s = Screen()
+    header(s, "CLK", "OUT DELAY", beat=3)
+    focus_value(s, "AUTO", "")
+    footer(s, 3, CLOCK_ITEMS, "= 4.2MS")
+    clock_locked_panel(s)
+    return s
+
+
+def clock_downbeat():
+    """C4: each detent moves beat 1 by a beat. The bar's beats as the lock counts them, the one playing
+    filled, 1 under the beat that is now the downbeat."""
+    s = Screen()
+    header(s, "CLK", "DOWNBEAT", beat=1)
+    focus_value(s, "+1", "BEAT")
+    s.text(0, 26, "TURN MOVES BEAT 1", F4, right=77)
+    panel(s)
+    for b in range(4):
+        x0 = 82 + b * 11
+        s.rect(x0, 13, x0 + 8, 21, fill=(b == 2))
+    s.text(82 + 1 * 11 + 3, 25, "1", F4)
+    return s
+
+
+def clock_int():
+    """C1/C2: nothing patched, the internal tempo runs the grid and the pips."""
+    s = Screen()
+    header(s, "CLK", "INT BPM", beat=1)
+    focus_value(s, "120.0", "BPM")
+    footer(s, 4, CLOCK_ITEMS, "DOWNBEAT 0")
+    panel(s)
+    s.text(81, 12, "120.0", F6)
+    s.text(81, 21, "INT TEMPO", F4)
+    s.text(81, 26, "TAP ON SYNC", F4)
+    return s
+
+
+def home_top_row(s, tempo, label, beat):
+    """HOME's top row: the tempo and where it comes from (BPM / INT / HLD, plan C1), the preset, pips."""
+    for y in range(8):
+        for x in range(W):
+            s.set(x, y, False)
+    s.text(0, 0, tempo, F6)
+    s.text(31, 1, label, F4)
+    s.text(76, 1, "PUNCH*", F4, right=104)
+    beat_pips(s, beat)
+
+
+def home_int():
+    s = home(glitch=False)
+    home_top_row(s, "120.0", "INT", 1)
+    return s
+
+
+def notice_clock():
+    """C6: the clock stopped; once a stop. Behind it, HOME's tempo reads HLD."""
+    s = home(glitch=False)
+    home_top_row(s, "128.0", "HLD", 2)
+    s.rect(8, 10, 119, 25, fill=True)
+    s.rect(9, 11, 118, 24, fill=False, on=False)
+    s.text(64 - len("CLOCK STOPPED") * 3, 14, "CLOCK STOPPED", F6, on=False)
     return s
 
 
@@ -905,6 +988,12 @@ SCREENS = [
     ("limit", "LIMIT: ceiling, GR history", limit),
     ("glitch", "GLITCH: type, repeat shape", glitch),
     ("clock", "CLOCK: PPQN, measured tempo and jitter", clock),
+    ("clock-barlen7", "CLOCK: BAR LEN 7 on two rows of pips", clock_barlen7),
+    ("clock-delay", "CLOCK: OUT DELAY AUTO, the latency in use", clock_delay),
+    ("clock-downbeat", "CLOCK: DOWNBEAT +1, beat 1 moved a beat later", clock_downbeat),
+    ("clock-int", "CLOCK with nothing patched: the internal tempo", clock_int),
+    ("home-int", "HOME on the internal tempo: INT", home_int),
+    ("notice-clock", "The clock stopped: a notice once; HLD", notice_clock),
     ("cvout", "CV OUTS: source for out 1, all six outs", cvout),
     ("preset-load", "PRESETS: factory slot F3 selected, LOAD next", preset_load),
     ("preset-save", "PRESETS: three-step save to user slot U3", preset_save),

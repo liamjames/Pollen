@@ -85,9 +85,16 @@ class ClockTracker
         tapping_ = false;
         jit2_    = 0.0;
         log_n_ = log_head_ = 0;
-        pulses_ = strays_ = taps_ = refits_ = 0;
+        pulses_ = strays_ = taps_ = refits_ = locks_ = 0;
+        downbeat_  = 0;
         last_edge_ = -1e18;
     }
+
+    // DOWNBEAT (plan C4): Kali has no reset input, so beat 1 is the first pulse after a
+    // stop; this moves it by whole beats. The beat grid stays; only the bar moves. Back to
+    // 0 at each new lock (Locks() counts them, for the main loop to clear the setting).
+    void SetDownbeat(int beats) { downbeat_ = beats; }
+    int  Downbeat() const { return downbeat_; }
 
     // PPQN: pulses a beat. The pulse period stays, so the beat tempo moves; a lock is
     // taken again from the next edges, keeping the bar position.
@@ -166,10 +173,12 @@ class ClockTracker
     double     SamplesPerBeat() const { return spb_; }
     double     Bpm() const { return 60.0 * fs_ / spb_; }
     double     BeatAt(double t) const { return anchor_beat_ + (t - anchor_t_) / spb_; }
-    // The beat in a bar of `bar` beats at time t, 0-based.
+    // The beat counted from the downbeat: BeatAt less DOWNBEAT's whole beats.
+    double BarBeatAt(double t) const { return BeatAt(t) - static_cast<double>(downbeat_); }
+    // The beat in a bar of `bar` beats at time t, 0-based, from the downbeat.
     int BeatInBar(double t, int bar) const
     {
-        const double b = std::floor(BeatAt(t));
+        const double b = std::floor(BarBeatAt(t));
         const double m = b - std::floor(b / bar) * bar;
         return static_cast<int>(m);
     }
@@ -183,6 +192,7 @@ class ClockTracker
     uint32_t Strays() const { return strays_; } // edges ignored
     uint32_t Taps() const { return taps_; }     // counts each tap that set the tempo
     uint32_t Refits() const { return refits_; } // turns in tempo the loop fitted again
+    uint32_t Locks() const { return locks_; }   // new locks (from NO CLOCK or HOLD; not re-locks)
     double   IntBpm() const { return 60.0 * fs_ / int_spb_; }
     // The last edges, newest first: i = 0 .. LogCount() - 1. Accepted: taken as a pulse.
     int    LogCount() const { return log_n_; }
@@ -307,6 +317,11 @@ class ClockTracker
     void Lock(double t, double p)
     {
         const double  first = relock_ ? std::round(BeatAt(acq_first_) * ppqn_) : 0.0;
+        if(!relock_)
+        {
+            ++locks_; // a new bar from this acquisition's first edge: DOWNBEAT back to 0
+            downbeat_ = 0;
+        }
         const int64_t n     = std::llround((t - acq_first_) / p);
         pulses_ += static_cast<uint32_t>(acq_n_);
         x_          = t;
@@ -530,7 +545,8 @@ class ClockTracker
     double   log_t_[kLog] = {};
     bool     log_ok_[kLog] = {};
     int      log_n_ = 0, log_head_ = 0;
-    uint32_t pulses_ = 0, strays_ = 0, taps_ = 0;
+    uint32_t pulses_ = 0, strays_ = 0, taps_ = 0, locks_ = 0;
+    int      downbeat_ = 0;
 };
 
 // What the screen shows of the clock (published with the meters, once a block).
@@ -545,6 +561,8 @@ struct ClockView
     float    jitter_ms = 0.0f;
     float    int_bpm   = 120.0f; // the internal tempo (INT BPM, or the taps)
     uint32_t taps      = 0;      // counts taps: the main loop stores the tapped tempo in INT BPM
+    uint32_t locks     = 0;      // counts new locks: the main loop puts DOWNBEAT back to 0
+    float    delay_ms  = 0.0f;   // Clock L's delay in use (OUT DELAY, or AUTO's latency)
     float    edge_age[kEdges] = {}; // pulses since each of the last edges, newest first
 };
 
@@ -557,6 +575,7 @@ inline ClockView MakeView(const ClockTracker& c, double now, int bar)
     v.jitter_ms = static_cast<float>(c.JitterMs());
     v.int_bpm   = static_cast<float>(c.IntBpm());
     v.taps      = c.Taps();
+    v.locks     = c.Locks();
     const double pulse = c.SamplesPerBeat() / c.Ppqn();
     v.edges            = static_cast<uint8_t>(c.LogCount());
     for(int i = 0; i < c.LogCount(); ++i)
@@ -601,14 +620,16 @@ class ClockOut
             high_until_ = 0.0;
             return false;
         }
-        const double  x = c.BeatAt(t - delay) / step;
+        const double  x = c.BarBeatAt(t - delay) / step;
         const int64_t s = static_cast<int64_t>(std::floor(x));
-        if(!started_ || s < last_ - 1)
+        if(!started_ || s < last_ - 1 || c.Downbeat() != downbeat_)
         {
-            // first block, or the grid jumped back: a step just begun still fires
+            // first block, the grid jumped back, or DOWNBEAT moved the bar (the jump itself
+            // never fires): a step just begun still fires
             last_    = x - static_cast<double>(s) < 0.05 ? s - 1 : s;
             started_ = true;
         }
+        downbeat_ = c.Downbeat();
         if(s > last_)
         {
             last_       = s;
@@ -619,6 +640,7 @@ class ClockOut
 
   private:
     bool    started_    = false;
+    int     downbeat_   = 0;
     int64_t last_       = 0;
     double  high_until_ = 0.0;
 };

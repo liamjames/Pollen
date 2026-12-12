@@ -914,8 +914,9 @@ TEST(ui_scope_capture_takes_three_turns_and_the_eq_shows_the_target)
 
 TEST(ui_clock_pips_tempo_and_page)
 {
-    // M5 (UX.md): beat pips on every page but SCOPE (a dash with no clock, outlined while
-    // locking, the beat filled once locked, stopped in HOLD); HOME's tempo; the CLOCK page.
+    // M5 (UX.md): beat pips on every page but SCOPE (moving on the internal tempo with no
+    // clock, outlined while locking, the beat filled once locked, stopped in HOLD); HOME's
+    // tempo; the CLOCK page.
     static core::ParamStore s;
     s.Defaults();
     CountingHost h;
@@ -927,8 +928,10 @@ TEST(ui_clock_pips_tempo_and_page)
     auto outlined = [&](int b) { return c.Get(111 + b * 4, 1) && !c.Get(111 + b * 4 + 1, 2); };
 
     s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kHome));
-    u.Draw(c, m, t); // NO CLOCK: the dash, the internal tempo
-    CHECK(c.Get(117, 2) && !c.Get(111, 1));
+    m.clock.beat = 1;
+    u.Track(m, t);
+    u.Draw(c, m, t); // NO CLOCK: the pips move on the internal tempo (plan C2)
+    CHECK(pip(1) && !pip(0) && c.Get(111, 1));
 
     m.clock.state = static_cast<uint8_t>(core::ClockState::kLocking);
     u.Draw(c, m, t);
@@ -1066,4 +1069,106 @@ TEST(ui_tab_strip_shows_the_ring_while_the_left_encoder_turns)
     }
     METRIC("tab strip: %d pages, %d dots and a dash on row 9, shown %u ms after the last left turn; %d screens drawn",
            pages, dots, ui::Ui::kNavMs, drawn);
+}
+
+TEST(ui_clock_followups)
+{
+    // Plan C1-C6 (docs/plans/M5.md): where the tempo comes from (BPM / INT / HLD), two rows
+    // of pips for bars of 5-8 (modulo 8 past that), DOWNBEAT's footer and panel, OUT DELAY
+    // AUTO with the delay in use in the footer, and a CLOCK STOPPED notice once a stop.
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    static core::Meters m;
+    static ui::Canvas   c, a, b;
+    uint32_t            t   = 5000;
+    auto pip = [&](int k) { return c.Get(111 + (k % 4) * 4 + 1, 2 + (k / 4) * 4); };
+    auto box = [&](int k) { return c.Get(111 + (k % 4) * 4, 1 + (k / 4) * 4); };
+
+    // C1: the label beside HOME's tempo differs by state
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kHome));
+    const uint8_t states[] = {static_cast<uint8_t>(core::ClockState::kNoClock),
+                              static_cast<uint8_t>(core::ClockState::kLocked),
+                              static_cast<uint8_t>(core::ClockState::kHold)};
+    int labels_differ = 0;
+    for(int i = 0; i < 3; ++i)
+    {
+        m.clock.state = states[i];
+        u.Track(m, t);
+        u.Draw(i == 0 ? a : i == 1 ? b : c, m, t);
+    }
+    for(int x = 31; x < 46; ++x)
+        for(int y = 1; y < 7; ++y)
+            labels_differ += (a.Get(x, y) != b.Get(x, y)) + (b.Get(x, y) != c.Get(x, y));
+    CHECK(labels_differ > 6);
+
+    // C6: LOCKED -> HOLD put up the notice once
+    m.clock.state = static_cast<uint8_t>(core::ClockState::kLocked);
+    u.Track(m, t);
+    t += ui::Ui::kNoticeMs + 10;
+    u.Track(m, t);
+    u.Draw(a, m, t);
+    m.clock.state = static_cast<uint8_t>(core::ClockState::kHold);
+    u.Track(m, t);
+    u.Draw(b, m, t);
+    int notice_px = 0;
+    for(int x = 8; x < 120; ++x)
+        notice_px += a.Get(x, 10) != b.Get(x, 10);
+    t += 50;
+    u.Track(m, t); // still HOLD: no second notice
+    CHECK(notice_px > 50);
+
+    // C3: BAR LEN 7 is two rows; beat 5 lights the second row's second pip; BAR LEN 12
+    // counts modulo 8
+    t += ui::Ui::kNoticeMs + 10;
+    m.clock.state = static_cast<uint8_t>(core::ClockState::kLocked);
+    s.Set(ParamId::kBarLen, 7);
+    m.clock.beat = 5;
+    u.Track(m, t);
+    u.Draw(c, m, t);
+    CHECK(pip(5) && !pip(0) && box(6) && !box(7));
+    s.Set(ParamId::kBarLen, 12);
+    m.clock.beat = 9;
+    u.Track(m, t);
+    u.Draw(c, m, t);
+    CHECK(pip(1) && box(7));
+    s.Set(ParamId::kBarLen, 4);
+    m.clock.beat = 2;
+    u.Track(m, t);
+    u.Draw(c, m, t);
+    CHECK(pip(2) && !box(4)); // one row
+
+    // C5 and C4 on the CLOCK page
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kClock));
+    int guard = 0;
+    while(!(u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == ParamId::kClockDelay) && guard++ < 10)
+        u.Input({Ev::kClickRight, 0}, t += 10);
+    CHECK(s.Get(ParamId::kClockDelay) == -1); // AUTO by default
+    char v[16];
+    ui::FormatValue(ParamId::kClockDelay, -1, v);
+    CHECK(std::strcmp(v, "AUTO") == 0);
+    m.clock.delay_ms = 4.2f;
+    u.Draw(a, m, t);
+    m.clock.delay_ms = 1.8f;
+    u.Draw(b, m, t);
+    int footer = 0;
+    for(int x = 0; x < 78; ++x)
+        for(int y = 26; y < 32; ++y)
+            footer += a.Get(x, y) != b.Get(x, y);
+    CHECK(footer > 0); // the footer shows the delay in use
+
+    while(!(u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == ParamId::kClockDownbeat) && guard++ < 20)
+        u.Input({Ev::kClickRight, 0}, t += 10);
+    CHECK(u.CurrentItem().id == ParamId::kClockDownbeat);
+    u.Input({Ev::kTurnRight, 1}, t += 10);
+    CHECK(s.Get(ParamId::kClockDownbeat) == 1);
+    ui::FormatValue(ParamId::kClockDownbeat, 1, v);
+    CHECK(std::strcmp(v, "+1") == 0);
+    m.clock.beat = 1; // counted from the moved beat 1: the lock's beat 2 plays
+    u.Draw(c, m, t);
+    // the panel's boxes: beat 1 of 4 big boxes at x 82 + 11 b; the lock's beat 2 filled
+    CHECK(c.Get(82 + 2 * 11 + 4, 17) && !c.Get(82 + 1 * 11 + 4, 17));
+    METRIC("clock follow-ups: label pixels differing %d, notice pixels %d, AUTO footer pixels %d", labels_differ,
+           notice_px, footer);
 }

@@ -9,9 +9,9 @@ namespace pollen::ui
 // Clock state for the beat pips.
 enum class Beat : uint8_t
 {
-    kNone,    // no clock: a dash
-    kLocking, // all four outlined
-    kLocked,  // the current beat filled
+    kNone,    // a dash (unused since the internal tempo moves the pips, plan C2)
+    kLocking, // all outlined
+    kLocked,  // the current beat filled (a clock, held or not, or the internal tempo)
 };
 
 namespace layout
@@ -22,27 +22,32 @@ namespace layout
     constexpr int kFooterY    = 26;
 } // namespace layout
 
-// Four 3 x 3 pips at x 111-126: the current beat filled, the rest outlined.
-inline void BeatPips(Canvas& c, Beat state, int beat)
+// 3 x 3 pips at x 111-126, one a beat: the current beat filled, the rest outlined. Up to
+// four on one row (y 1-3); bars of 5-8 beats on two rows (y 1-3 and 5-7); longer bars
+// count their beat modulo 8 on the two rows (plan C3). `beat` is 0 .. pips - 1.
+inline int PipCount(int beats) { return beats < 1 ? 1 : beats > 8 ? 8 : beats; }
+inline void BeatPips(Canvas& c, Beat state, int beat, int beats = 4)
 {
     if(state == Beat::kNone)
     {
         c.HLine(layout::kPipsX + 5, layout::kPipsX + 9, 2);
         return;
     }
-    for(int b = 0; b < 4; ++b)
+    const int n = PipCount(beats);
+    for(int b = 0; b < n; ++b)
     {
-        const int  x0   = layout::kPipsX + b * 4;
+        const int  x0   = layout::kPipsX + (b % 4) * 4;
+        const int  y0   = 1 + (b / 4) * 4;
         const bool fill = state == Beat::kLocked && b == beat;
-        c.Rect(x0, 1, x0 + 2, 3, fill);
+        c.Rect(x0, y0, x0 + 2, y0 + 2, fill);
         if(!fill)
-            c.Set(x0 + 1, 2, false);
+            c.Set(x0 + 1, y0 + 1, false);
     }
 }
 
 // Inverted page tag (outlined when the page's block is off), then the parameter name.
 inline void Header(Canvas& c, const char* tag, const char* name, bool block_on, Beat beat, int beat_no,
-                   bool glitch = false)
+                   bool glitch = false, int beats = 4)
 {
     int x;
     if(block_on)
@@ -57,7 +62,7 @@ inline void Header(Canvas& c, const char* tag, const char* name, bool block_on, 
     c.Text(x + 3, 1, name, kFont6x8, true, layout::kNameRight);
     if(glitch)
         c.Rect(105, 1, 108, 4, true);
-    BeatPips(c, beat, beat_no);
+    BeatPips(c, beat, beat_no, beats);
 }
 
 // The parameter being edited, big, its unit small at the baseline.
