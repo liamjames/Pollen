@@ -6,6 +6,9 @@
 #   make arm-check               the same with arm-none-eabi-g++ for the Cortex-M7 (toolchain on PATH)
 #   make render                  build/host/render: WAV in -> Pollen -> WAV out (render --list for presets)
 #   make screens                 every page drawn by the real ui/ code -> build/screens/*.png
+#   make manual                  the user manual and quick reference as HTML -> build/manual (pip install markdown)
+#   make manual-check            the manual against the code: ranges, defaults, screens, every parameter
+#   make manual-update           copy the manual's screens into docs/manual/img, regenerate its appendix
 #   make renders                 the listening corpus (tools/make_corpus.py) through every preset -> build/renders
 #   make glitch-renders          the corpus's drums and mix through every glitch type (M6) -> build/renders/glitch
 #   make cpu-host                time each block on this computer (a sanity check, not the module)
@@ -30,7 +33,7 @@ TEST_SRC  := $(filter-out host/tests/strict_check.cpp,$(TEST_SRC))
 HEADERS   := $(wildcard dsp/*.h dsp/*/*.h core/*.h ui/*.h host/tests/*.h host/*.h)
 
 
-.PHONY: host-test strict arm-check arm-test render renders glitch-renders screens cpu-host cpu-emu firmware libdaisy flash clean
+.PHONY: host-test strict arm-check arm-test render renders glitch-renders screens manual manual-check manual-update manual-pdf cpu-host cpu-emu firmware libdaisy flash clean
 
 host-test: $(BUILD)/tests strict
 	$(BUILD)/tests
@@ -93,6 +96,26 @@ screens: $(BUILD)/screens
 $(BUILD)/screens: host/screens.cpp $(HEADERS)
 	@mkdir -p $(BUILD)
 	$(CXX) $(TOOL_FLAGS) '-DPOLLEN_VERSION="0.1"' -o $@ host/screens.cpp -lm # the mock-ups' version
+
+$(BUILD)/param_dump: host/param_dump.cpp $(HEADERS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(TOOL_FLAGS) -o $@ host/param_dump.cpp
+
+build/manual/params.json: $(BUILD)/param_dump
+	@mkdir -p build/manual
+	$(BUILD)/param_dump > $@
+
+manual: build/manual/params.json screens
+	python3 tools/manual/manual.py build
+
+manual-check: build/manual/params.json screens
+	python3 tools/manual/manual.py check
+
+manual-update: build/manual/params.json screens
+	python3 tools/manual/manual.py update
+
+manual-pdf: manual
+	node tools/manual/pdf.js build/manual
 
 cpu-host: $(BUILD)/cpu_host
 	$(BUILD)/cpu_host
