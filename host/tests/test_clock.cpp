@@ -477,3 +477,61 @@ TEST(clock_out_is_retimed)
         CHECK(std::fabs(off - delay_ms) < 1.0);
     }
 }
+
+TEST(clock_downbeat_moves_the_bar)
+{
+    // Plan C4: DOWNBEAT moves beat 1 by whole beats; the beat grid stays; Clock L's bar
+    // pulse follows it without a pulse at the jump; a new lock puts it back to 0.
+    ClockTracker c;
+    ClockOut     out;
+    c.Init(kFs);
+    c.SetPpqn(1, 0.0);
+    const double spb = 0.5 * kFs; // 120 BPM, a pulse a beat
+    double       next = 0.1 * kFs;
+    std::vector<double> rises;
+    bool                was = false;
+    int                 beat_at_lock = -1, beat_moved = -1;
+    uint32_t            locks_before = 0;
+    for(double t = 0; t < 20.0 * kFs; t += kBlock)
+    {
+        if(t >= 8.0 * kFs && t < 8.0 * kFs + kBlock)
+        {
+            beat_at_lock = c.BeatInBar(t, 4);
+            c.SetDownbeat(1); // beat 1 a beat later: the bar reads one beat earlier
+            beat_moved = c.BeatInBar(t, 4);
+        }
+        if(t >= 12.0 * kFs && t < 12.0 * kFs + kBlock)
+            locks_before = c.Locks();
+        const bool stopped = t >= 12.0 * kFs && t < 15.0 * kFs; // a stop: HOLD, then a new lock
+        while(next < t + kBlock)
+        {
+            if(!stopped)
+                c.Edge(next);
+            next += spb;
+        }
+        c.Advance(t);
+        const bool hi = out.Process(c, t, ClockDiv::kBar, 4, 0.0);
+        if(hi && !was)
+            rises.push_back(t);
+        was = hi;
+    }
+    // bar pulses: every 2 s from the lock; after the move at 8 s, the next one 0.5 s later
+    // than it would have been, and none at the move itself
+    int    at_move = 0;
+    double after   = 0;
+    for(double r : rises)
+    {
+        if(r > 8.0 * kFs && r < 8.0 * kFs + 4 * kBlock)
+            ++at_move;
+        if(r > 8.0 * kFs && after == 0)
+            after = r;
+    }
+    const double moved_s = (after - 0.1 * kFs) / kFs;
+    METRIC("clock DOWNBEAT +1: beat %d reads %d; first bar pulse after the move at %.3f s (bars at 0.1 + 2k s), "
+           "pulses at the move %d; DOWNBEAT after a new lock %d (locks %u -> %u)",
+           beat_at_lock, beat_moved, moved_s + 0.1, at_move, c.Downbeat(), locks_before, c.Locks());
+    CHECK(beat_moved == (beat_at_lock + 3) % 4);
+    CHECK(at_move == 0);
+    CHECK(std::fabs(std::fmod(moved_s, 2.0) - 0.5) < 0.002); // a beat after the old bar line
+    CHECK(c.Locks() == locks_before + 1 && c.Downbeat() == 0);
+}

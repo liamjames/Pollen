@@ -17,7 +17,7 @@ namespace
     bool               gate_last         = false;
     float              cycles_per_sample = 1.0f;
     float              fs                = 48000.0f;
-    int32_t            ppqn_raw = -1, bpm_raw = -1;
+    int32_t            ppqn_raw = -1, bpm_raw = -1, downbeat_raw = 0;
 } // namespace
 
 void ClockInit(float sample_rate, float cycles_sample)
@@ -32,7 +32,7 @@ void ClockInit(float sample_rate, float cycles_sample)
     stamps.Init();
 }
 
-core::ClockView ClockBlock(int size)
+core::ClockView ClockBlock(int size, int latency)
 {
     using core::ParamId;
     const bool     gate  = hw.GetButton(kali::BUTTON_SYNC);
@@ -60,14 +60,26 @@ core::ClockView ClockBlock(int size)
         bpm_raw = b;
         tracker.SetInternalBpm(static_cast<double>(store.Physical(ParamId::kIntBpm)), sample_now);
     }
+    const int32_t d = store.Get(ParamId::kClockDownbeat);
+    if(d != downbeat_raw)
+    {
+        downbeat_raw = d;
+        tracker.SetDownbeat(d);
+    }
     tracker.Advance(sample_now);
 
-    const int    bar   = store.Get(ParamId::kBarLen);
-    const double delay = static_cast<double>(store.Physical(ParamId::kClockDelay)) * 0.001 * static_cast<double>(fs);
+    // OUT DELAY, or AUTO (plan C5): the audio's own delay behind Clock L, the engine's
+    // latency (the oversampler and LOOKAHEAD) plus the block the output DMA holds.
+    const int32_t dr    = store.Get(ParamId::kClockDelay);
+    const double  delay = core::IsAuto(ParamId::kClockDelay, dr)
+                              ? static_cast<double>(latency + size)
+                              : static_cast<double>(store.Physical(ParamId::kClockDelay)) * 0.001 * static_cast<double>(fs);
+    const int     bar   = store.Get(ParamId::kBarLen);
     const auto   div   = static_cast<core::ClockDiv>(store.Get(ParamId::kClockOut));
     hw.SetClockOut(kali::CLOCK_L, clock_out.Process(tracker, sample_now, div, bar, delay));
 
-    const core::ClockView v = core::MakeView(tracker, sample_now, bar);
+    core::ClockView v = core::MakeView(tracker, sample_now, bar);
+    v.delay_ms        = static_cast<float>(delay * 1000.0 / static_cast<double>(fs));
     sample_now += size;
     return v;
 }
