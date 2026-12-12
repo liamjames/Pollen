@@ -8,6 +8,7 @@ Firmware for the dsp.coffee **Kali** (Daisy Patch SM) Eurorack module: clock-syn
 
 | | |
 |---|---|
+| [Manual](docs/manual/README.md) | How to install and play Pollen; `make manual` builds it and the quick-reference card |
 | [SCOPE.md](docs/SCOPE.md) | What Pollen does |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Code layout, real-time rules, data flow, memory, build |
 | [UX.md](docs/UX.md) | Screens and controls on the 128x32 OLED, with mock-ups in [docs/ux](docs/ux) |
