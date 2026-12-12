@@ -311,9 +311,13 @@ class Ui
     void Track(const core::Meters& m, uint32_t now)
     {
         TrackLimiter(m, now);
+        const bool stopped = clock_.state == static_cast<uint8_t>(core::ClockState::kLocked)
+                             && m.clock.state == static_cast<uint8_t>(core::ClockState::kHold);
         clock_ = m.clock;
         if(clock_.state != static_cast<uint8_t>(core::ClockState::kHold))
             pip_beat_ = clock_.beat; // HOLD: the pips stop
+        if(stopped)
+            Notice("CLOCK STOPPED", now); // once a stop (plan C6)
         if(m.in_clips != last_in_clips_)
         {
             last_in_clips_ = m.in_clips;
@@ -494,7 +498,7 @@ class Ui
         char          v[kValueChars] = "";
         if(id != ParamId::kCount)
             FormatValue(id, store_.Get(id), v);
-        Header(c, "EQ", id != ParamId::kCount ? core::Def(id).name : "", on, PipState(), PipBeat());
+        Header(c, "EQ", id != ParamId::kCount ? core::Def(id).name : "", on, PipState(), PipBeat(), false, PipBeats());
         if(*v)
             c.InvText(104 - Canvas::Width(v, kFont6x8) - 2, 0, v, kFont6x8);
 
@@ -632,7 +636,7 @@ class Ui
         float                 pos = m.knob[touch_knob_];
         pos                       = pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos;
         const int32_t raw         = core::KnobRaw(s.id, store_.Get(s.id), pos + s.offset);
-        Header(c, s.tag, s.label, true, PipState(), PipBeat());
+        Header(c, s.tag, s.label, true, PipState(), PipBeat(), false, PipBeats());
         char v[kValueChars];
         FormatValue(s.id, raw, v);
         FocusValue(c, v, UnitText(s.id, raw, true));
@@ -854,7 +858,7 @@ class Ui
             case Action::kLoad: Join(name, sizeof(name), "LOAD", "", ""); break;
             case Action::kSave: Join(name, sizeof(name), "SAVE", "", ""); break;
         }
-        Header(c, PageTag(p), name, on, PipState(), PipBeat());
+        Header(c, PageTag(p), name, on, PipState(), PipBeat(), false, PipBeats());
 
         switch(it.action)
         {
@@ -928,6 +932,16 @@ class Ui
             Join(next, sizeof(next), a, b, "");
             c.Text(0, layout::kFooterY, next, kFont4x6, true, layout::kFocusRight);
         }
+        else if(it.action == Action::kParam && it.id == ParamId::kClockDownbeat)
+            c.Text(0, layout::kFooterY, "TURN MOVES BEAT 1", kFont4x6, true, layout::kFocusRight);
+        else if(it.action == Action::kParam && core::IsAuto(it.id, store_.Get(it.id)))
+        {
+            // AUTO: the footer shows the value in use, `= 4.2MS` (plan C5)
+            char d[16];
+            fmt::Fixed(d, fmt::Round(clock_.delay_ms * 10.0f), 1, false);
+            Join(next, sizeof(next), "=", d, "MS");
+            Footer(c, ItemIndex(), n, next);
+        }
         else
         {
             ItemSummary(items_[Index(p)][(ItemIndex() + 1) % n], next, sizeof(next));
@@ -949,23 +963,34 @@ class Ui
             DrawKnobsPanel(c, m);
         else if(p == Page::kPresets)
             DrawPresetPanel(c);
+        else if(p == Page::kClock && it.action == Action::kParam && it.id == ParamId::kClockDownbeat)
+            DrawDownbeatPanel(c);
         else if(p == Page::kClock)
             DrawClockPanel(c);
     }
 
-    // The beat pips (UX.md, Screen anatomy): a dash with no clock, outlined while locking,
-    // the beat filled once locked; in HOLD they stop where they were.
+    // The beat pips (UX.md, Screen anatomy): outlined while locking, else the beat filled,
+    // on the internal tempo too with no clock (plan C2: the grid runs on it); in HOLD they
+    // stop where they were. One a beat up to BAR LEN 8, then the beat modulo 8 (C3).
     Beat PipState() const
+    {
+        return clock_.state == static_cast<uint8_t>(core::ClockState::kLocking) ? Beat::kLocking : Beat::kLocked;
+    }
+    int PipBeats() const { return store_.Get(ParamId::kBarLen); }
+    int PipBeat() const { return pip_beat_ % PipCount(PipBeats()); }
+
+    // Where the tempo comes from (plan C1): BPM for a clock (locked or locking), INT for
+    // the internal tempo, HLD when the clock stopped and the grid holds its tempo.
+    const char* TempoLabel() const
     {
         switch(static_cast<core::ClockState>(clock_.state))
         {
-            case core::ClockState::kNoClock: return Beat::kNone;
-            case core::ClockState::kLocking: return Beat::kLocking;
+            case core::ClockState::kNoClock: return "INT";
+            case core::ClockState::kHold: return "HLD";
             default: break;
         }
-        return Beat::kLocked;
+        return "BPM";
     }
-    int PipBeat() const { return pip_beat_ % 4; }
 
     // The tempo, `128.0`.
     void TempoText(char* out) const { fmt::Fixed(out, fmt::Round(clock_.bpm * 10.0f), 1, false); }
@@ -979,7 +1004,10 @@ class Ui
         c.Text(81, 12, t, kFont6x8);
         switch(static_cast<core::ClockState>(clock_.state))
         {
-            case core::ClockState::kNoClock: c.Text(81, 21, "NO CLOCK", kFont4x6); break;
+            case core::ClockState::kNoClock: // the internal tempo, and how to set it
+                c.Text(81, 21, "INT TEMPO", kFont4x6);
+                c.Text(81, 26, "TAP ON SYNC", kFont4x6);
+                return;
             case core::ClockState::kLocking: c.Text(81, 21, "LOCKING", kFont4x6); break;
             case core::ClockState::kHold: c.Text(81, 21, "HOLD", kFont4x6); break;
             case core::ClockState::kLocked:
@@ -997,6 +1025,38 @@ class Ui
             if(x < 80)
                 continue;
             c.VLine(x, (clock_.edge_ok >> i) & 1u ? 28 : 30, 31);
+        }
+    }
+
+    // DOWNBEAT (plan C4): the bar's beats as the clock counts them from its lock, the one
+    // playing filled, beat 1 marked under the beat DOWNBEAT has moved it to. Big boxes
+    // for bars of up to 4 beats; small ones, 8 to a row, for longer bars.
+    void DrawDownbeatPanel(Canvas& c) const
+    {
+        const int bar  = store_.Get(ParamId::kBarLen);
+        const int d    = store_.Get(ParamId::kClockDownbeat);
+        const int one  = ((d % bar) + bar) % bar;              // beat 1, counted from the lock
+        const int play = (clock_.beat + one) % bar;             // the beat playing, the same way
+        if(bar <= 4)
+        {
+            for(int b = 0; b < bar; ++b)
+            {
+                const int x0 = 82 + b * 11;
+                c.Rect(x0, 13, x0 + 8, 21, b == play);
+                if(b != play)
+                    c.Rect(x0 + 2, 15, x0 + 6, 19, true, false);
+            }
+            c.Text(82 + one * 11 + 3, 25, "1", kFont4x6);
+            return;
+        }
+        for(int b = 0; b < bar; ++b)
+        {
+            const int x0 = 81 + (b % 8) * 6, y0 = 12 + (b / 8) * 9;
+            c.Rect(x0, y0, x0 + 4, y0 + 4, b == play);
+            if(b != play)
+                c.Rect(x0 + 1, y0 + 1, x0 + 3, y0 + 3, true, false);
+            if(b == one)
+                c.HLine(x0, x0 + 4, y0 + 6);
         }
     }
 
@@ -1196,11 +1256,11 @@ class Ui
         char t[16];
         TempoText(t);
         c.Text(0, 0, t, kFont6x8);
-        c.Text(31, 1, "BPM", kFont4x6);
+        c.Text(31, 1, TempoLabel(), kFont4x6);
         char label[12];
         PresetLabel(label, sizeof(label));
         c.Text(76, 1, label, kFont4x6, true, layout::kNameRight);
-        BeatPips(c, PipState(), PipBeat());
+        BeatPips(c, PipState(), PipBeat(), PipBeats());
     }
 
     void DrawHome(Canvas& c, const core::Meters& m, uint32_t now) const
@@ -1473,8 +1533,8 @@ class Ui
         tenth[2] = '\0';
         c.Text(33 - Canvas::Width(whole, kFont11x18), 0, whole, kFont11x18);
         c.Text(34, 2, tenth, kFont6x8);
-        c.Text(34, 11, "BPM", kFont4x6);
-        BeatPips(c, PipState(), PipBeat());
+        c.Text(34, 11, TempoLabel(), kFont4x6);
+        BeatPips(c, PipState(), PipBeat(), PipBeats());
         DrawStatusBox(c, 60, 8, true);
     }
 

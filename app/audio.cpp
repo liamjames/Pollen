@@ -80,7 +80,7 @@ namespace
     {
         const uint32_t t0 = kali::Cycles::Now();
         hw.ProcessAllControls();
-        publisher.Clock(ClockBlock(static_cast<int>(size))); // SYNC's edges first: their stamps are fresh
+        publisher.Clock(ClockBlock(static_cast<int>(size), engine.Latency())); // SYNC's edges first: their stamps are fresh
         const bool commanded = commands.Drain(store) > 0;
         Follow(commanded);
 

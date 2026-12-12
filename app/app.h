@@ -81,7 +81,7 @@ void SetScopeReference(int slot, bool valid, const core::RefTrace& t);
 // a block in the callback, after the controls are read: SYNC's edges into the tracker,
 // Clock L, and the view for the meters.
 void            ClockInit(float sample_rate, float cycles_per_sample);
-core::ClockView ClockBlock(int size);
+core::ClockView ClockBlock(int size, int latency); // latency: the engine's, in samples
 void            GateStampsInterrupt();
 
 // display.cpp

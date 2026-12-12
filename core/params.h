@@ -42,6 +42,7 @@ enum class Unit : uint8_t
     kDbOct, // dB per octave
     kDbSec, // dB per second
     kBpm,
+    kBeat, // whole beats, signed (DOWNBEAT)
 };
 enum class Page : uint8_t
 {
@@ -72,6 +73,7 @@ namespace flag
     constexpr uint16_t kXfade    = 1 << 5; // a switch: crossfaded
     constexpr uint16_t kBand     = 1 << 6; // one of three per-band ids
     constexpr uint16_t kOffAtMin = 1 << 7; // raw == min reads OFF
+    constexpr uint16_t kAutoAtMin = 1 << 8; // raw == min reads AUTO (the firmware works the value out)
 } // namespace flag
 
 // Append only. The comments give the page order.
@@ -151,6 +153,7 @@ enum class ParamId : uint16_t
     kClockOut,
     kClockDelay,
     kIntBpm,
+    kClockDownbeat, // M5 follow-up C4: moves beat 1 by whole beats; not saved, 0 at each new lock
 
     kCount
 };
@@ -330,8 +333,10 @@ namespace detail
         Enum(ParamId::kClockPpqn, "PPQN", names::kPpqn, 2, Page::kClock, 0, kSaved),
         Lin(ParamId::kBarLen, "BAR LEN", 1, 16, 4, 1.0f, Unit::kNone, Page::kClock, 1, kSaved),
         Enum(ParamId::kClockOut, "CLK OUT", names::kClockOut, 3, Page::kClock, 2, kSaved),
-        Lin(ParamId::kClockDelay, "OUT DELAY", 0, 500, 0, 0.1f, Unit::kMs, Page::kClock, 3, kSaved),
+        // OUT DELAY: AUTO (raw -1, the default; plan C5) follows the audio's latency
+        Lin(ParamId::kClockDelay, "OUT DELAY", -1, 500, -1, 0.1f, Unit::kMs, Page::kClock, 3, kSaved | kAutoAtMin),
         Lin(ParamId::kIntBpm, "INT BPM", 400, 3000, 1200, 0.1f, Unit::kBpm, Page::kClock, 4, kSaved),
+        Lin(ParamId::kClockDownbeat, "DOWNBEAT", -15, 15, 0, 1.0f, Unit::kBeat, Page::kClock, 5, 0),
     };
 
     struct Table
@@ -387,6 +392,7 @@ constexpr int32_t Clamp(ParamId id, int32_t raw)
     return raw < d.min ? d.min : raw > d.max ? d.max : raw;
 }
 constexpr bool IsOff(ParamId id, int32_t raw) { return (Def(id).flags & flag::kOffAtMin) && raw <= Def(id).min; }
+constexpr bool IsAuto(ParamId id, int32_t raw) { return (Def(id).flags & flag::kAutoAtMin) && raw <= Def(id).min; }
 
 // Raw steps -> physical value (dB, Hz, ms, ratio, 0..1 for %, the index for enums; 0 when OFF).
 inline float ToPhysical(ParamId id, int32_t raw)
