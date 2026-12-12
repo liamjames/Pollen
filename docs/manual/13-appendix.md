@@ -44,9 +44,9 @@ Every setting, page by page, with its range and default exactly as the screen sh
 | `HPF SLOPE` | 12DB / 24DB | 12DB |  | yes |
 | `LOW GAIN` | -12 … +12 dB | 0 |  | yes |
 | `LOW FREQ` | 30 … 299 Hz | 100 |  | yes |
-| `BELL GAIN` | -12 … +12 dB | 0 |  | yes |
-| `BELL FREQ` | 100 … 7.9K Hz | 1.0K |  | yes |
-| `BELL Q` | 0.30 … 3.98 | 0.71 |  | yes |
+| `MID GAIN` | -12 … +12 dB | 0 |  | yes |
+| `MID FREQ` | 100 … 7.9K Hz | 1.0K |  | yes |
+| `MID Q` | 0.30 … 3.98 | 0.71 |  | yes |
 | `HIGH GAIN` | -12 … +12 dB | 0 |  | yes |
 | `HIGH FREQ` | 2.0K … 16K Hz | 7.9K |  | yes |
 | `TILT` | -12 … +12 dB | 0 | ML | yes |
@@ -62,7 +62,7 @@ Every setting, page by page, with its range and default exactly as the screen sh
 | `KNEE` (per band) | 0 … 24 dB | 6 |  | yes |
 | `ATTACK` (per band) | 0.1 … 100 ms | 10 |  | yes |
 | `RELEASE` (per band) | 10 … 2985 ms | 150 |  | yes |
-| `MAKEUP` (per band) | -12 … +24 dB | 0 |  | yes |
+| `MAKEUP` (per band) | AUTO … +24 dB | AUTO |  | yes |
 | `SOLO` (per band) | OFF / ON | OFF |  | yes |
 | `MUTE` (per band) | OFF / ON | OFF |  | yes |
 | `XOVER LO` | 60 … 501 Hz | 119 |  | yes |
@@ -106,7 +106,6 @@ Every setting, page by page, with its range and default exactly as the screen sh
 |---|---|---|---|---|
 | `K1 … K8, ML, MR` | each knob's BASE |  |  |  |
 | `COMP` | 0 … 36 dB | 0 | K6 | yes |
-| `OUTPUT` | -60 … 0 dB | 0 | MR |  |
 | `KNOB POP` | TOUCH / PAGE / OFF | TOUCH |  |  |
 | `WIDTH` | 0 … 200 % | 100 |  | yes |
 | `DECAY` | 0 … 200 % | 0 |  | yes |
@@ -134,7 +133,9 @@ Every setting, page by page, with its range and default exactly as the screen sh
 | Item | Range | Default | Knob | In presets |
 |---|---|---|---|---|
 | `BYPASS` | OFF / ON | OFF |  |  |
+| `DETAIL` | OFF / ON | OFF |  |  |
 | `IN TRIM` | -24 … +24 dB | 0 | K1 |  |
+| `OUTPUT` | -60 … 0 dB | 0 |  |  |
 | `GATE` | OFF … -40 dB | -70 |  |  |
 | `BRIGHTNESS` | 1 … 16 | 8 |  |  |
 | `SAVER` | OFF … 60 min | 10 |  |  |

@@ -84,6 +84,7 @@ class Rig
     Rig() : ui_(store_, host_)
     {
         store_.Defaults();
+        store_.Set(core::ParamId::kDetail, 1); // every setting on the pages; DETAIL off has its own shots
         meters_.band_gr_db[0] = 4.5f;
         meters_.band_gr_db[1] = 2.0f;
         meters_.band_gr_db[2] = 6.0f;
@@ -350,6 +351,7 @@ int main(int argc, char** argv)
     r.Do(Ev::kTurnRight, -2);
 
     r.Page(core::Page::kClock);
+    r.Item(ui::Action::kParam, P::kClockPpqn);
     r.store_.Set(P::kClockPpqn, 4); // 24
     r.meters_.clock.beat = 0;
     r.Shot("clock", "CLOCK: PPQN; the tempo, the jitter and the last pulses");
@@ -526,6 +528,14 @@ int main(int argc, char** argv)
     r.ui_.SetDebug(4800, 0);
     r.Wait(2000); // past the notice
     r.Shot("debug", "DEBUG (SYSTEM -> DEBUG PAGE ON): each stage's CPU now / peak, frame time, overload level");
+
+    // DETAIL off (the default, TARGETS.md): COMP lists what you'd choose, 7 items. Last, as
+    // DETAIL moves each page's item
+    r.store_.Set(P::kDetail, 0);
+    r.Page(core::Page::kComp);
+    r.Band(1);
+    r.Item(ui::Action::kParam, P::kCompRatio);
+    r.Shot("comp-creative", "COMP with DETAIL off: ON, BAND, CHAR, RATIO, ATTACK, RELEASE, STEREO (RATIO 4 of 7)");
 
     const int   cell_w = (ui::kWidth + 2) * kScale + 20, cell_h = (ui::kHeight + 2) * kScale + 40;
     const int   rows   = int(r.shots_.size() + 1) / 2;

@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include "core/params.h"
 #include "test.h"
 #include "ui/canvas.h"
@@ -172,6 +173,7 @@ TEST(ui_pages_and_edits)
 {
     static core::ParamStore s;
     s.Defaults();
+    s.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
     CountingHost h;
     ui::Ui       u(s, h);
     uint32_t     t = 1000;
@@ -433,6 +435,7 @@ TEST(ui_touch_view_follows_knob_pop)
 {
     static core::ParamStore s;
     s.Defaults();
+    s.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
     CountingHost h;
     ui::Ui       u(s, h);
     uint32_t     t = 1000;
@@ -524,6 +527,7 @@ TEST(ui_eq_plot_draws_what_the_eq_does)
     // The page: TILT's mini moves the curve; off draws it dotted; each band's items fill its handle
     static core::ParamStore st;
     st.Defaults();
+    st.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
     CountingHost h;
     ui::Ui       u(st, h);
     uint32_t     t = 1000;
@@ -619,36 +623,40 @@ TEST(ui_limit_history_keeps_5_s_and_catches_short_peaks)
 TEST(ui_knobs_page_holds_every_knobs_base)
 {
     // CV BASE: the KNOBS page lists each knob's BASE in panel order (K1-K8, mini L, mini R),
-    // then OUTPUT, KNOB POP, and DECAY and the GLITCH FILTER (SHIFT + K2's and K8's BASEs); the header names the knob; the panel bars follow the knobs.
+    // then KNOB POP, and DECAY and the GLITCH FILTER (SHIFT + K2's and K8's BASEs); the header names the knob; the panel bars follow the knobs.
     static core::ParamStore s;
     s.Defaults();
+    s.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
     CountingHost h;
     ui::Ui       u(s, h);
     uint32_t     t = 1000;
     for(int i = 0; i < 16 && u.CurrentPage() != core::Page::kKnobs; ++i)
         u.Input({Ev::kTurnLeft, 1}, t += 10);
     CHECK(u.CurrentPage() == core::Page::kKnobs);
-    const ParamId want[] = {ParamId::kGlitchType, ParamId::kGlitchVariation, ParamId::kLowGain,  ParamId::kBellGain,
-                            ParamId::kHighGain,   ParamId::kCompDrive,       ParamId::kSatDrive, ParamId::kWidth,
-                            ParamId::kInTrim,     ParamId::kLimDrive,        ParamId::kOutput,   ParamId::kKnobPop,
-                            ParamId::kGlitchDecay, ParamId::kGlitchTone};
-    CHECK(u.ItemCount(core::Page::kKnobs) == 14);
+    const ParamId want[] = {ParamId::kGlitchType, ParamId::kGlitchVariation, ParamId::kLowGain,     ParamId::kBellGain,
+                            ParamId::kHighGain,   ParamId::kCompDrive,       ParamId::kSatDrive,    ParamId::kWidth,
+                            ParamId::kInTrim,     ParamId::kLimDrive,        ParamId::kKnobPop,     ParamId::kGlitchDecay,
+                            ParamId::kGlitchTone};
+    CHECK(u.ItemCount(core::Page::kKnobs) == 13);
     int in_order = 0;
     for(ParamId id : want)
     {
         in_order += u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == id;
         u.Input({Ev::kClickRight, 1}, t += 10);
     }
-    METRIC("KNOBS page: %d of 14 items in panel order", in_order);
-    CHECK(in_order == 14);
+    METRIC("KNOBS page: %d of 13 items in panel order", in_order);
+    CHECK(in_order == 13);
 
-    // a turn edits the BASE, as on the block's own page: OUTPUT from 0 dB down
-    for(int i = 0; i < 10; ++i)
-        u.Input({Ev::kClickRight, 1}, t += 10); // KNOB POP -> ... -> OUTPUT
-    CHECK(u.CurrentItem().id == ParamId::kOutput);
-    u.Input({Ev::kTurnRight, -3}, t += 10);
-    CHECK(s.Get(ParamId::kOutput) < 0);
-    CHECK(!(core::Def(ParamId::kOutput).flags & core::flag::kPreset)); // the rig's level, not in a preset
+    // a turn edits the BASE, as on the block's own page: K7 SAT DRIVE from 0 dB up
+    for(int i = 0; i < 6; ++i)
+        u.Input({Ev::kClickRight, 1}, t += 10);
+    CHECK(u.CurrentItem().id == ParamId::kSatDrive);
+    u.Input({Ev::kTurnRight, 3}, t += 10);
+    CHECK(s.Get(ParamId::kSatDrive) > 0);
+    s.Set(ParamId::kSatDrive, 0);
+    // OUTPUT has no knob since M7: SYSTEM with DETAIL on, the rig's level, not in a preset
+    CHECK(core::Def(ParamId::kOutput).page == core::Page::kSystem);
+    CHECK((core::Def(ParamId::kOutput).flags & core::flag::kDetail) && !(core::Def(ParamId::kOutput).flags & core::flag::kPreset));
 
     // the panel: moving a knob changes it, and only the panel
     core::Meters m;
@@ -695,6 +703,7 @@ TEST(ui_scope_page_draws_the_spectrum_with_tilt_and_range)
     // draws flat at TILT 3.
     static core::ParamStore s;
     s.Defaults();
+    s.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
     CountingHost h;
     static ui::Ui u(s, h);
     uint32_t      t = 1000;
@@ -747,6 +756,7 @@ TEST(ui_scope_edit_line_freeze_and_band_differences)
 {
     static core::ParamStore s;
     s.Defaults();
+    s.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
     CountingHost h;
     static ui::Ui u(s, h);
     uint32_t      t = 1000;
@@ -1107,6 +1117,7 @@ TEST(ui_clock_followups)
     // AUTO with the delay in use in the footer, and a CLOCK STOPPED notice once a stop.
     static core::ParamStore s;
     s.Defaults();
+    s.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
     CountingHost h;
     ui::Ui       u(s, h);
     static core::Meters m;
@@ -1305,4 +1316,69 @@ TEST(ui_glitch_box_marker_wait_and_knobs)
             value += c.Get(x, y) != in_db.Get(x, y);
     METRIC("mini L touch view: the value changes in %d px between 50%% (-18.5 dB) and 1%% (OFF)", value);
     CHECK(value > 20);
+}
+
+TEST(ui_detail_off_shows_the_creative_settings)
+{
+    // DETAIL (TARGETS.md, P3): off by default, each page lists what you'd choose; on, every
+    // setting. No page over 9 items with it off; a page stays on its item when DETAIL
+    // changes, if that item is still listed.
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    CHECK(s.Get(ParamId::kDetail) == 0);
+    CHECK(!u.Enabled(core::Page::kCv)); // (not built yet)
+    struct Want
+    {
+        core::Page  page;
+        const char* names; // the parameters listed, in order ("" for an action)
+    };
+    const Want want[] = {
+        {core::Page::kEq, "EQ,HPF,LOW FREQ,MID FREQ,MID Q,HIGH FREQ"},
+        {core::Page::kComp, "COMP,,CHAR,RATIO,ATTACK,RELEASE,STEREO"},
+        {core::Page::kSat, "SAT,TYPE,MIX"},
+        {core::Page::kLimit, "LIMIT,LOOKAHEAD,RELEASE,REL MODE"},
+        {core::Page::kClock, "CLK OUT,INT BPM,DOWNBEAT,GLT QUANT"},
+        {core::Page::kSystem, "BYPASS,DETAIL,GATE,BRIGHTNESS,SAVER,BOOT,,"},
+        {core::Page::kKnobs, "TYPE,VARIATION,KNOB POP,DECAY,GLT FILTER"}, // the mastering BASEs are MATCH's
+    };
+    int worst = 0, wrong = 0;
+    for(int pi = 0; pi < core::kNumPages; ++pi)
+        worst = std::max(worst, u.ItemCount(static_cast<core::Page>(pi)));
+    uint32_t t = 1000;
+    for(const Want& w : want)
+    {
+        s.Set(ParamId::kUiPage, static_cast<int32_t>(w.page));
+        std::string got;
+        for(int i = 0; i < u.ItemCount(w.page); ++i)
+        {
+            const ui::Item it = u.CurrentItem();
+            got += (i ? "," : "") + std::string(it.action == ui::Action::kParam ? core::Def(it.id).name : "");
+            u.Input({Ev::kClickRight, 0}, t += 10);
+        }
+        if(got != w.names)
+        {
+            ++wrong;
+            std::printf("    %s: %s\n", core::names::kPages[static_cast<int>(w.page)], got.c_str());
+        }
+    }
+    METRIC("DETAIL off: at most %d items on a page; %d of %zu pages list other than the creative set", worst, wrong,
+           sizeof(want) / sizeof(want[0]));
+    CHECK(worst <= 9 && wrong == 0);
+
+    // on: everything, and COMP stays on RATIO
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kComp));
+    while(!(u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == ParamId::kCompRatio))
+        u.Input({Ev::kClickRight, 0}, t += 10);
+    s.Set(ParamId::kDetail, 1);
+    u.Input({Ev::kTurnRight, 0}, t += 10);
+    CHECK(u.ItemCount(core::Page::kComp) == 16 && u.ItemCount(core::Page::kEq) == 11);
+    CHECK(u.CurrentItem().id == ParamId::kCompRatio);
+    // and off again from KNEE (not listed): back to the first item
+    u.Input({Ev::kClickRight, 0}, t += 10);
+    CHECK(u.CurrentItem().id == ParamId::kCompKnee);
+    s.Set(ParamId::kDetail, 0);
+    u.Input({Ev::kTurnRight, 0}, t += 10);
+    CHECK(u.ItemCount(core::Page::kComp) == 7 && u.ItemIndex() == 0);
 }

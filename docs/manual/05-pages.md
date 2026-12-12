@@ -99,9 +99,9 @@ Tone shaping, drawn over the music it shapes. Tag `EQ`.
 | `HPF SLOPE` | 12DB / 24DB | 12DB | How steep the high-pass is, per octave |
 | `LOW GAIN` | -12 … +12 dB | 0 | Low shelf boost or cut |
 | `LOW FREQ` | 30 … 299 Hz | 100 | Low shelf frequency |
-| `BELL GAIN` | -12 … +12 dB | 0 | Bell boost or cut |
-| `BELL FREQ` | 100 … 7.9K Hz | 1.0K | Bell centre frequency |
-| `BELL Q` | 0.30 … 3.98 | 0.71 | Bell width: low is broad, high is narrow |
+| `MID GAIN` | -12 … +12 dB | 0 | The mid bell's boost or cut (**K4** adds to it) |
+| `MID FREQ` | 100 … 7.9K Hz | 1.0K | The mid bell's centre frequency (SHIFT + **K4** sweeps it) |
+| `MID Q` | 0.30 … 3.98 | 0.71 | The mid bell's width: low is broad, high is narrow |
 | `HIGH GAIN` | -12 … +12 dB | 0 | High shelf boost or cut ("air") |
 | `HIGH FREQ` | 2.0K … 16K Hz | 7.9K | High shelf frequency |
 | `TILT` **ML** | -12 … +12 dB | 0 | Tilts the whole spectrum around 800 Hz. The left small knob adds to it, flat in the middle |
@@ -139,7 +139,7 @@ COMP splits the sound at `XOVER LO` and `XOVER HI` into low, mid and high bands 
 | `KNEE` (per band) | 0 … 24 dB | 6 | Width of the soft corner around THRESH |
 | `ATTACK` (per band) | 0.1 … 100 ms | 10 | How fast gain reduction comes in |
 | `RELEASE` (per band) | 10 … 2985 ms | 150 | How fast it lets go |
-| `MAKEUP` (per band) | -12 … +24 dB | 0 | Gain after the band, to bring its level back |
+| `MAKEUP` (per band) | AUTO … +24 dB | AUTO | Gain after the band, to bring its level back. *(from v0.5)* AUTO, the default, follows the band's own average gain reduction over about 3 s |
 | `SOLO` (per band) | OFF / ON | OFF | Hear only the soloed band(s), to set up a crossover |
 | `MUTE` (per band) | OFF / ON | OFF | Silence the band |
 | `XOVER LO` | 60 … 501 Hz | 119 | Split between the low and mid bands |
@@ -221,7 +221,6 @@ The first ten items are the knobs' BASE values, in panel order and named by the 
 | `K1 … K8, ML, MR` | each knob's BASE | | Edit each knob's starting point. See [Knobs](04-playing.md#knobs) |
 | `COMP` **K6** | 0 … 36 dB | 0 | Drive into all three compressor bands |
 | `WIDTH` **K8** | 0 … 200 % | 100 | *(from v0.5)* The side signal's level before the limiter: 0% mono, 200% wide. The knob is centred on it |
-| `OUTPUT` | -60 … 0 dB | 0 | The output level. *(from v0.5)* No longer on a knob: the limiter's ceiling is made up to 0 dBFS, so nothing after it needs cutting. Saved with the rig, not in presets |
 | `KNOB POP` | TOUCH / PAGE / OFF | TOUCH | What a turned knob shows: the touch view, a jump to its page, or nothing |
 | `DECAY` | 0 … 200 % | 0 | *(from v0.5)* SHIFT + **K2**: each glitch repeat quieter than the last up to 100%; past 100% DECAY stays full and the repeats drop in pitch, to -12 semitones at 200% |
 | `GLT FILTER` | -100 … 100 % | 0 | *(from v0.5)* **SHIFT** + **K8**: the glitch's filter on its repeats. Left of centre a low-pass closing each repeat, right a high-pass opening, centred off |
@@ -263,7 +262,9 @@ Settings for the whole module. Tag `SYS`.
 | Item | Range | Default | What it does |
 |---|---|---|---|
 | `BYPASS` | OFF / ON | OFF | All of Pollen off: the output is the input, a few milliseconds later. HOME shows `BYP` |
+| `DETAIL` | OFF / ON | OFF | *(from v0.5)* OFF: the pages list the settings you'd choose live. ON: every setting, for building presets |
 | `IN TRIM` **K1** | -24 … +24 dB | 0 | Input level. **K1** adds up to 24 dB to it |
+| `OUTPUT` | -60 … 0 dB | 0 | The output level. *(from v0.5)* No longer on a knob: the limiter's ceiling is made up to 0 dBFS, so nothing after it needs cutting. Saved with the rig, not in presets |
 | `GATE` | OFF … -40 dB | -70 | Input gate: below this level the input is silenced, so the knobs' gain doesn't lift the noise floor with nothing playing |
 | `BRIGHTNESS` | 1 … 16 | 8 | Screen brightness |
 | `SAVER` | OFF … 60 min | 10 | *(From v0.5.)* Minutes without a touch before the screen dims to a third |

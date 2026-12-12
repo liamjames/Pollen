@@ -265,7 +265,8 @@ inline EngineParams ToEngine(const ParamSet& p, const KnobInputs& knobs = {})
         band.comp.knee_db      = ph(id(ParamId::kCompKnee));
         band.comp.attack_ms    = ph(id(ParamId::kCompAttack));
         band.comp.release_ms   = ph(id(ParamId::kCompRelease));
-        band.comp.makeup_db    = ph(id(ParamId::kCompMakeup));
+        band.makeup_auto       = IsAuto(id(ParamId::kCompMakeup), p.Get(id(ParamId::kCompMakeup)));
+        band.comp.makeup_db    = band.makeup_auto ? 0.0f : ph(id(ParamId::kCompMakeup));
         band.solo              = on(id(ParamId::kCompSolo));
         band.mute              = on(id(ParamId::kCompMute));
     }

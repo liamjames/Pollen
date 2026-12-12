@@ -426,7 +426,7 @@ def eq_mag(f):
 
 EQ_BANDS = [("HPF", 30), ("LOW", 120), ("BELL", 1000), ("HIGH", 10000)]
 XOVERS = (150, 2500)
-EQ_ITEMS = ["EQ", "HPF", "HPF SLOPE", "LOW GAIN", "LOW FREQ", "BELL GAIN", "BELL FREQ", "BELL Q", "HIGH GAIN", "HIGH FREQ",
+EQ_ITEMS = ["EQ", "HPF", "HPF SLOPE", "LOW GAIN", "LOW FREQ", "MID GAIN", "MID FREQ", "MID Q", "HIGH GAIN", "HIGH FREQ",
             "TILT"]
 
 
@@ -928,7 +928,7 @@ def knobs_page():
     s = Screen()
     header(s, "KNB", "K7 SAT DRIVE", beat=1)
     focus_value(s, "12", "dB")
-    footer(s, 6, 14, "WIDTH 100%")
+    footer(s, 6, 13, "WIDTH 100%")
     panel(s)
     pos = (0.66, 0.6, 0.35, 0.5, 0.7, 0.3, 0.55, 0.8, 0.65, 0.2)  # M7 knob map: panel order
     for k, (num, p) in enumerate(zip("12345678LR", pos)):

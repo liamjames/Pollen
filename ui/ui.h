@@ -261,6 +261,7 @@ class Ui
 
     void Input(const Event& e, uint32_t now)
     {
+        Refresh();
         touch_until_ = now; // the encoders work on the page: show it
         last_input_  = now;
         if(e.type != Ev::kClickLeft && e.type != Ev::kHoldLeft) // the left press is SHIFT: no change
@@ -349,6 +350,7 @@ class Ui
 
     void Draw(Canvas& c, const core::Meters& m, uint32_t now)
     {
+        Refresh();
         c.Clear();
         Track(m, now);
         const Page p = CurrentPage();
@@ -413,8 +415,25 @@ class Ui
         TabStrip(c, tags, n, at, on, p != Page::kHome);
     }
 
+    // DETAIL changed (from the SYSTEM page, a preset of the rig, INIT ALL): the pages' lists
+    // again, each page staying on the item it showed if that's still listed.
+    void Refresh()
+    {
+        if((store_.Get(ParamId::kDetail) != 0) == detail_)
+            return;
+        Item was[core::kNumPages];
+        for(int pi = 0; pi < core::kNumPages; ++pi)
+            was[pi] = count_[pi] > 0 ? items_[pi][item_[pi]] : Item{};
+        BuildItems();
+        for(int pi = 0; pi < core::kNumPages; ++pi)
+            for(int i = 0; i < count_[pi]; ++i)
+                if(items_[pi][i].action == was[pi].action && items_[pi][i].id == was[pi].id)
+                    item_[pi] = i;
+    }
+
     void BuildItems()
     {
+        detail_ = store_.Get(ParamId::kDetail) != 0;
         for(int pi = 0; pi < core::kNumPages; ++pi)
         {
             const Page p = static_cast<Page>(pi);
@@ -427,7 +446,8 @@ class Ui
                 items_[pi][n++] = {Action::kBand, ParamId::kCount};
             if(p == Page::kKnobs) // CV BASE: every knob's BASE, wherever its own page is
                 for(const int k : core::kKnobPanel)
-                    items_[pi][n++] = {Action::kParam, core::kKnobSlots[k].id};
+                    if(detail_ || !(core::Def(core::kKnobSlots[k].id).flags & core::flag::kDetail))
+                        items_[pi][n++] = {Action::kParam, core::kKnobSlots[k].id}; // the mastering BASEs: DETAIL
             for(int order = 0; order < 32; ++order)
                 for(int i = 0; i < core::kNumParams && n < kMaxItems; ++i)
                 {
@@ -436,6 +456,8 @@ class Ui
                         continue;
                     if(has_block && block == d.id)
                         continue; // already first
+                    if((d.flags & core::flag::kDetail) && !detail_)
+                        continue; // a trim: only with DETAIL on (TARGETS.md)
                     if(p == Page::kKnobs && KnobSlotOf(d.id) >= 0)
                         continue; // already there, in knob order
                     if((d.flags & core::flag::kBand) && (core::Def(i - 1).flags & core::flag::kBand)
@@ -1066,12 +1088,16 @@ class Ui
         }
         else if(it.action == Action::kParam && it.id == ParamId::kClockDownbeat)
             c.Text(0, layout::kFooterY, "TURN MOVES BEAT 1", kFont4x6, true, layout::kFocusRight);
-        else if(it.action == Action::kParam && core::IsAuto(it.id, store_.Get(it.id)))
+        else if(it.action == Action::kParam && core::IsAuto(it.id, store_.Get(Shown(it.id))))
         {
-            // AUTO: the footer shows the value in use, `= 4.2MS` (plan C5)
+            // AUTO: the footer shows the value in use, `= 4.2MS` (plan C5); MAKEUP AUTO what
+            // it follows (each band's own average gain reduction)
             char d[16];
             fmt::Fixed(d, fmt::Round(clock_.delay_ms * 10.0f), 1, false);
-            Join(next, sizeof(next), "=", d, "MS");
+            if(it.id == ParamId::kClockDelay)
+                Join(next, sizeof(next), "=", d, "MS");
+            else
+                Join(next, sizeof(next), "= AVG GR", "", "");
             Footer(c, ItemIndex(), n, next);
         }
         else
@@ -1762,6 +1788,7 @@ class Ui
     float             oct_[kWidth] = {}; // octaves from 1 kHz, per column
     bool              frozen_      = false;
     bool              shift_       = false; // SHIFT held
+    bool              detail_      = false; // the lists were built with DETAIL on
     bool              touch_shift_ = false; // the touch view shows the knob's shift parameter
     uint32_t          edit_until_  = 0;
 };
