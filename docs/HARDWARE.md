@@ -155,6 +155,7 @@ Each CV out has an LED that shows its voltage.
 | Clock R (stock: R time) | B6 (GATE OUT 2) | PC13 | `CLOCK_R`, `som.gate_out_2` | HW |
 
 - Digital 0 / +5 V gates. `SetClockOut(c, true)` sets the jack high.
+- Pollen (M6): Clock L carries the tempo clock (CLOCK page), Clock R is high while a glitch plays. CV 5 is the glitch's repeat envelope and CV 6 its random value, 0 to +5 V each (until M7's CV page reroutes them). FREEZE's rises are stamped like SYNC's (EXTI line 14).
 - **The LED is wired to the jack's own signal.** It lights when the gate is high, and there's no separate LED pin.
 - To dim the LED (for a level meter, say) you have to switch the jack itself quickly, and then the jack carries the pulse train too. KALI SMASH does this from a 32 kHz timer interrupt (TIM5) with first-order sigma-delta modulation rather than plain 1 kHz PWM, which keeps the switching noise high and spread out instead of a steady whine.
 
