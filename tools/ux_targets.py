@@ -76,6 +76,45 @@ def touch_variation():
     return touch_plain("K2", "VARIATION", "60", "%", "KNOB 60%", "ROLL FASTER", 0.6)
 
 
+def touch_var_stop():
+    """K2 on STOP: how long the tape takes to stop, in musical time from the press."""
+    return touch_plain("K2", "STOP TIME", "1 BAR", "", "STOP", "THEN SILENT", 0.62)
+
+
+def touch_var_pitch():
+    """K2 on PITCH: centred; left falls, right rises, a step per repeat."""
+    return touch_plain("K2", "PITCH STEP", "-3", "ST", "PITCH", "EACH REPEAT", 0.375, centred=True)
+
+
+def touch_type_rand():
+    """K1 TYPE: eleven cells, the last RANDOM (a type drawn at each press)."""
+    s = Screen()
+    x = s.inv_text(0, 0, "K1", F6)
+    s.text(x + 3, 1, "TYPE", F6, right=104)
+    beat_pips(s, 1)
+    focus_value(s, "RANDOM", "")
+    s.text(82, 12, "11 OF 11", F4)
+    s.text(82, 19, "EACH PRESS", F4)
+    s.rect(0, 28, 127, 31)
+    for k in range(1, 11):
+        s.vline(round(k * 127 / 11), 28, 31)
+    s.rect(round(10 * 127 / 11) + 1, 29, 126, 30, fill=True)
+    return s
+
+
+def clock_quant():
+    """CLOCK takes the two glitch timings left once the GLITCH page goes: QUANTISE and GRID's BASE."""
+    s = Screen()
+    header(s, "CLK", "GLITCH QUANT", beat=1)
+    focus_value(s, "BEAT", "")
+    footer(s, 3, 5, "GRID 1/16")
+    panel(s)
+    s.text(82, 12, "128.0 BPM", F4)
+    s.text(82, 19, "PRESS WAITS", F4)
+    s.text(82, 25, "FOR A BEAT", F4)
+    return s
+
+
 def touch_shift_tilt():
     """SHIFT + K5: TILT, with its target."""
     return touch_plain("K5", "TILT", "-1.0", "dB", "P3 +0.5DB", "UP 1.5DB", 0.5 - 1.0 / 24, 0.5 + 0.5 / 24,
@@ -267,7 +306,10 @@ def system_detail():
 
 SCREENS = [
     ("touch-in", "Mini L: IN (silent to +12 dB), with the level target", touch_in),
-    ("touch-variation", "K2: VARIATION (by type)", touch_variation),
+    ("touch-type-rand", "K1: TYPE, with RANDOM as the last position", touch_type_rand),
+    ("touch-var-stop", "K2 on STOP: the stop time (held: stays stopped)", touch_var_stop),
+    ("touch-var-pitch", "K2 on PITCH: centred, down or up a step per repeat", touch_var_pitch),
+    ("clock-quant", "CLOCK: GLITCH QUANT and GRID (the GLITCH page is gone)", clock_quant),
     ("touch-low", "K3: LOW shelf, with its target", touch_low),
     ("touch-mid", "K4: MID (bell gain), with its target", touch_mid),
     ("touch-high", "K5: HIGH shelf, on target", touch_high),
