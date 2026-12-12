@@ -9,7 +9,9 @@
 // At most two voices run (outgoing and incoming); a splice asked for during one waits
 // for it to end (at most SMOOTH, 10 ms), so a splice is never cut short. "Live" is the
 // input itself: a glitch starts by splicing away from it and ends by splicing back, then
-// the player goes idle and the input passes straight through.
+// the player goes idle and the input passes straight through. The player keeps the
+// input's share apart from the recorder's (Process), so the glitch's own processing
+// (filter, crush, gates) touches only what the glitch plays.
 #pragma once
 
 #include <cmath>
@@ -28,15 +30,9 @@ struct Voice
     float    gain  = 1.0f;
     bool     live  = false; // the input, not the recorder
 
-    // The voice's sample now (gain applied), then a step at its rate.
-    void Next(const Recorder& rec, float in_l, float in_r, float& l, float& r)
+    // The voice's sample now (gain applied), then a step at its rate. Not for live.
+    void Next(const Recorder& rec, float& l, float& r)
     {
-        if(live)
-        {
-            l = in_l * gain;
-            r = in_r * gain;
-            return;
-        }
         if(frac == 0.0f)
             rec.Read(index, l, r);
         else
@@ -47,6 +43,14 @@ struct Voice
             rec.Read(index, l1, r1);
             rec.Read(index + 1u, l2, r2);
             rec.Read(index + 2u, l3, r3);
+            // just behind the newest sample (a tape stop setting off): hold it for the
+            // points not written yet
+            if(!rec.Valid(index + 2u))
+            {
+                if(!rec.Valid(index + 1u))
+                    l2 = l1, r2 = r1;
+                l3 = l2, r3 = r2;
+            }
             l = Hermite(frac, l0, l1, l2, l3);
             r = Hermite(frac, r0, r1, r2, r3);
         }
@@ -90,18 +94,30 @@ class Player
 
     // Plays v from the next sample, through a splice from what plays now. seamless: v
     // reads exactly what plays now (a slice starting at the input's own sample), so it
-    // takes over at once with no crossfade.
-    void Play(const Voice& v, bool seamless = false)
+    // takes over at once with no crossfade; so does a voice that only carries on the
+    // current one (the same place, rate and gain). linear: the splice's gains sum to 1
+    // instead of their powers (for grains of the same material).
+    void Play(const Voice& v, bool seamless = false, bool linear = false)
     {
         if(fading_)
         {
-            pending_      = true;
-            pending_live_ = false;
-            next_         = v;
+            pending_        = true;
+            pending_live_   = false;
+            pending_linear_ = linear;
+            next_           = v;
             return;
         }
-        Begin(v, seamless);
+        if(active_ && !cur_.live && !v.live && v.index == cur_.index && v.frac == cur_.frac && v.rate == cur_.rate
+           && v.gain == cur_.gain)
+            return; // it carries on what plays
+        Begin(v, seamless, linear);
     }
+
+    // The voice playing: its rate and gain may move every sample (a tape stop).
+    void SetRate(float rate) { cur_.rate = rate; }
+    void SetGain(float gain) { cur_.gain = gain; }
+    // A splice's length in samples, past SMOOTH's range (grains): until the next SetSmooth.
+    void SetSpliceSamples(int n) { fade_n_ = n < 1 ? 1 : n; }
 
     // Back to the input through a splice; idle once it ends.
     void ToLive()
@@ -116,32 +132,37 @@ class Player
         }
         Voice in;
         in.live = true;
-        Begin(in, false);
+        Begin(in, false, false);
         to_idle_ = true;
     }
 
-    // The next sample. Call after the Recorder has written the input's sample.
-    void Process(const Recorder& rec, float in_l, float in_r, float& l, float& r)
+    // The next sample, after the Recorder has written the input's: what the voices read
+    // from the recorder (l, r), and the share of the input itself (w; 1 when idle).
+    void Process(const Recorder& rec, float& l, float& r, float& w)
     {
+        l = r = 0.0f;
+        w     = 0.0f;
         if(!active_)
         {
-            l = in_l;
-            r = in_r;
+            w = 1.0f;
             return;
         }
-        cur_.Next(rec, in_l, in_r, l, r);
-        if(!fading_)
-            return;
-        float ol, orr;
-        out_.Next(rec, in_l, in_r, ol, orr);
-        // x 0 -> 1 over the splice; smoothstep, then a quarter turn
-        const float x  = static_cast<float>(fade_i_ + 1) / static_cast<float>(fade_len_);
-        const float u  = x * x * (3.0f - 2.0f * x);
-        const float gi = SinQ(u), go = SinQ(1.0f - u);
-        l              = l * gi + ol * go;
-        r              = r * gi + orr * go;
-        if(++fade_i_ >= fade_len_)
-            Finish();
+        float gi = 1.0f, go = 0.0f;
+        if(fading_)
+        {
+            // x 0 -> 1 over the splice; smoothstep, then a quarter turn (or straight)
+            const float x = static_cast<float>(fade_i_ + 1) / static_cast<float>(fade_len_);
+            const float u = x * x * (3.0f - 2.0f * x);
+            gi            = linear_ ? u : SinQ(u);
+            go            = linear_ ? 1.0f - u : SinQ(1.0f - u);
+        }
+        Add(rec, cur_, gi, l, r, w);
+        if(fading_)
+        {
+            Add(rec, out_, go, l, r, w);
+            if(++fade_i_ >= fade_len_)
+                Finish();
+        }
     }
 
     bool Active() const { return active_; }
@@ -157,6 +178,19 @@ class Player
     }
 
   private:
+    static void Add(const Recorder& rec, Voice& v, float g, float& l, float& r, float& w)
+    {
+        if(v.live)
+        {
+            w += g * v.gain;
+            return;
+        }
+        float vl, vr;
+        v.Next(rec, vl, vr);
+        l += vl * g;
+        r += vr * g;
+    }
+
     int Samples(float ms) const
     {
         const float c = Clamp(ms, 0.5f, 10.0f);
@@ -164,8 +198,9 @@ class Player
         return n < 1 ? 1 : n;
     }
 
-    void Begin(const Voice& v, bool seamless)
+    void Begin(const Voice& v, bool seamless, bool linear)
     {
+        linear_  = linear;
         to_idle_ = false;
         if(!active_)
         {
@@ -200,14 +235,14 @@ class Player
             if(pending_live_)
                 ToLive();
             else
-                Begin(next_, false);
+                Begin(next_, false, pending_linear_);
         }
     }
 
     float fs_ = 48000.0f;
     Voice cur_, out_, next_;
     bool  active_ = false, fading_ = false, to_idle_ = false;
-    bool  pending_ = false, pending_live_ = false;
+    bool  pending_ = false, pending_live_ = false, pending_linear_ = false, linear_ = false;
     int   fade_n_ = 96, fade_i_ = 0, fade_len_ = 96;
 };
 

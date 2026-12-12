@@ -6,7 +6,9 @@
 // burst above 4 kHz); CHANCE statistics match the setting over 10,000 steps.
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <random>
+#include <string>
 #include <vector>
 
 #include "dsp/glitch/glitch.h"
@@ -268,9 +270,11 @@ TEST(glitch_chance_matches_the_setting)
 TEST(glitch_stays_bounded_and_always_ends)
 {
     // 20 simulated minutes: full-scale noise, CHANCE 50%, random FREEZE presses in both
-    // modes, every QUANTISE, GRIDs from 1/64 to a bar, SMOOTH and DECAY moving, and a
-    // clock that stops (the grid holds) and jumps (a re-lock). Every sample finite and
-    // within the splices' equal-power bound; every glitch ends.
+    // modes, every QUANTISE, GRIDs from 1/64 to a bar, every type, VARIATION, PITCH,
+    // FILTER, CRUSH and MIX MODE, SMOOTH and DECAY moving, tempo changes and grid jumps
+    // (a re-lock). Every sample finite and bounded (under 2 on full-scale
+    // noise: the splices' 1.414, then Hermite's and the filter's overshoot; MIX: the
+    // input on top, under 3); every glitch ends.
     Glitch         g;
     GlitchSettings s;
     g.Init(48000.0f, ring.data(), kFrames, 777u);
@@ -279,7 +283,7 @@ TEST(glitch_stays_bounded_and_always_ends)
     std::uniform_real_distribution<double> ud(0.0, 1.0);
     const double grids[] = {1.0 / 16.0, 1.0 / 6.0, 0.25, 0.375, 0.5, 1.0, 4.0};
     float        l[kBlock], r[kBlock];
-    double       beat = 0.0, spb = 22500.0, peak = 0.0;
+    double       beat = 0.0, spb = 22500.0, peak = 0.0, peak_mix = 0.0;
     bool         finite = true, held = false;
     int64_t      longest = 0, run = 0;
     const int64_t blocks = 20LL * 60 * 1000;
@@ -294,6 +298,14 @@ TEST(glitch_stays_bounded_and_always_ends)
             s.schedule.chance       = 0.5f;
             s.smooth_ms             = static_cast<float>(0.5 + ud(rng) * 9.5);
             s.decay                 = static_cast<float>(ud(rng));
+            s.type                  = static_cast<Type>(static_cast<int>(ud(rng) * kNumTypes) % kNumTypes);
+            s.variation             = static_cast<float>(ud(rng));
+            s.random                = ud(rng) < 0.3 ? 1.0f : 0.0f;
+            s.pitch_st              = static_cast<float>(-12.0 * ud(rng));
+            s.filter                = static_cast<Filter>(static_cast<int>(ud(rng) * 3) % 3);
+            s.filter_amt            = static_cast<float>(ud(rng));
+            s.crush                 = ud(rng) < 0.3 ? static_cast<float>(ud(rng)) : 0.0f;
+            s.mix                   = static_cast<MixMode>(static_cast<int>(ud(rng) * 3) % 3);
             g.Set(s);
             if(ud(rng) < 0.1)
                 spb = 60.0 * 48000.0 / (40.0 + ud(rng) * 260.0); // a new tempo
@@ -320,7 +332,11 @@ TEST(glitch_stays_bounded_and_always_ends)
         for(int i = 0; i < kBlock; ++i)
         {
             finite = finite && std::isfinite(l[i]) && std::isfinite(r[i]);
-            peak   = std::max(peak, static_cast<double>(std::max(std::fabs(l[i]), std::fabs(r[i]))));
+            const double a = std::max(std::fabs(l[i]), std::fabs(r[i]));
+            if(s.mix == MixMode::kMix)
+                peak_mix = std::max(peak_mix, a);
+            else
+                peak = std::max(peak, a);
         }
         run     = g.Sounding() ? run + 1 : 0;
         longest = std::max(longest, run);
@@ -342,12 +358,239 @@ TEST(glitch_stays_bounded_and_always_ends)
         g.Process(l, r, kBlock, grid, after == 0 ? last : GateIn{});
         beat += kBlock / spb;
     }
-    METRIC("glitch 20 min of noise, CHANCE 50%%, random presses, tempo and grid jumps: %u glitches, %u repeats, peak "
-           "%.3f (equal-power bound 1.414), finite %d; longest sounding run %.1f s; the last one ended %.1f ms after "
-           "CHANCE went off",
-           g.Schedule().Starts(), g.Repeats(), peak, finite ? 1 : 0, longest * kBlock / 48000.0, after * kBlock / 48.0);
+    METRIC("glitch 20 min of noise, CHANCE 50%%, random presses, types and settings, tempo and grid jumps: %u glitches, "
+           "%u repeats, peak %.3f (splices 1.414 at most; Hermite and the HP filter overshoot on full-scale noise), MIX %.3f, finite %d; "
+           "longest sounding run %.1f s; the last one ended %.1f ms after CHANCE went off",
+           g.Schedule().Starts(), g.Repeats(), peak, peak_mix, finite ? 1 : 0, longest * kBlock / 48000.0,
+           after * kBlock / 48.0);
     CHECK(finite);
-    CHECK(peak <= 1.42);
+    CHECK(peak <= 2.0);
+    CHECK(peak_mix <= 3.0);
     CHECK(!g.Sounding());
     CHECK(g.Schedule().Starts() > 1000);
+}
+
+namespace
+{
+// One ONE SHOT glitch of `t` on the line after 0.2 s (128 BPM, GRID 1/16 unless set,
+// LENGTH 2 beats), with the ramp in: where each output sample read from (fractional for
+// varispeed), and the glitch's first sample.
+struct OneShot
+{
+    std::vector<float> out;
+    int64_t            S = 0;    // the glitch's first sample
+    double             rep = 0;  // GRID in samples
+};
+OneShot PlayType(Type t, float var, GlitchSettings s = GlitchSettings{}, std::vector<float> in = {})
+{
+    Rig rig;
+    rig.s                       = s;
+    rig.s.type                  = t;
+    rig.s.variation             = var;
+    rig.s.schedule.trigger      = Trigger::kOneShot;
+    if(rig.s.schedule.length_beats == 1.0)
+        rig.s.schedule.length_beats = 2.0;
+    const int n = 48000 * 2;
+    rig.l = rig.r = in.empty() ? Ramp(n) : in;
+    rig.Run({{0.2, -1}});
+    OneShot o;
+    o.out = rig.l;
+    o.rep = rig.s.schedule.grid_beats * 22500.0;
+    o.S   = static_cast<int64_t>(std::ceil(0.2 * 48000.0 / o.rep - 1e-9) * o.rep);
+    return o;
+}
+double Pos(float v) { return static_cast<double>(v) * 65536.0; }
+} // namespace
+
+TEST(glitch_types_do_what_they_say)
+{
+    // Each type against its recipe (types.h), read off the ramp: where the output reads.
+    const double spb = 22500.0;
+
+    // REPEAT, VARIATION 1: repeats of GRID / 4
+    {
+        const OneShot o  = PlayType(Type::kRepeat, 1.0f);
+        const double  r4 = o.rep / 4.0;
+        const int64_t t  = o.S + static_cast<int64_t>(std::lround(5 * r4)) + 200; // repeat 5, past its splice
+        CHECK(std::lround(Pos(o.out[t])) == o.S + 200);
+    }
+    // ROLL: GRID 1/4 (a beat), halving every bar: in the second bar the repeats are 1/2 beat
+    {
+        GlitchSettings s;
+        s.schedule.grid_beats   = 1.0;
+        s.schedule.length_beats = 8.0;
+        Rig            rig;
+        rig.s                    = s;
+        rig.s.type               = Type::kRoll;
+        rig.s.schedule.trigger   = Trigger::kOneShot;
+        const int n              = 48000 * 6;
+        std::vector<float> ramp(n);
+        for(int i = 0; i < n; ++i)
+            ramp[i] = static_cast<float>(i) / 524288.0f; // exact to 2^19
+        rig.l = rig.r = ramp;
+        rig.Run({{0.2, -1}});
+        const int64_t S = static_cast<int64_t>(spb); // beat 1
+        // 5 beats in (bar 2), where does the output read? within the slice's first half beat
+        const int64_t t   = S + static_cast<int64_t>(5.2 * spb);
+        const double  src = static_cast<double>(rig.l[t]) * 524288.0 - static_cast<double>(S);
+        METRIC("glitch ROLL: 5.2 beats in (the second bar), reading %.0f samples into the slice (1/2 beat = %.0f)",
+               src, spb / 2);
+        CHECK(src >= 0 && src < spb / 2);
+    }
+    // REVERSE: the slice backwards; VARIATION 1: every other repeat forwards
+    {
+        const OneShot o = PlayType(Type::kReverse, 0.0f);
+        const int64_t t = o.S + static_cast<int64_t>(o.rep) + 1000;
+        const double  d = Pos(o.out[t + 1]) - Pos(o.out[t]);
+        const OneShot f = PlayType(Type::kReverse, 1.0f);
+        const double  df = Pos(f.out[t + 1]) - Pos(f.out[t]);
+        METRIC("glitch REVERSE: repeat 1 steps %.0f a sample; with VARIATION 1, %.0f", d, df);
+        CHECK(d == -1.0 && df == 1.0);
+    }
+    // STOP: the rate falls through each repeat; START: it rises
+    for(Type t : {Type::kStop, Type::kStart})
+    {
+        GlitchSettings s;
+        s.schedule.grid_beats = 1.0; // a beat a repeat
+        const OneShot o       = PlayType(t, 0.0f, s);
+        const int64_t r1      = o.S + static_cast<int64_t>(o.rep);
+        // the level follows the rate (a tape head): a constant input shows it
+        std::vector<float> one(48000 * 2, 1.0f);
+        const OneShot g = PlayType(t, 0.0f, s, one);
+        const double  g25 = g.out[r1 + static_cast<int64_t>(0.25 * o.rep)];
+        const double  g75 = g.out[r1 + static_cast<int64_t>(0.75 * o.rep)];
+        METRIC("glitch %s: level at 1/4 and 3/4 of a repeat %.3f, %.3f (sqrt of the rate: %.3f, %.3f)",
+               t == Type::kStop ? "STOP" : "START", g25, g75, std::sqrt(t == Type::kStop ? 0.75 : 0.25),
+               std::sqrt(t == Type::kStop ? 0.25 : 0.75));
+        CHECK(t == Type::kStop ? g25 > g75 : g25 < g75);
+        CHECK(std::fabs(g25 - std::sqrt(t == Type::kStop ? 0.75 : 0.25)) < 0.02);
+    }
+    // PITCH: repeat 1 one semitone down at VARIATION 0, repeat 2 two
+    {
+        const OneShot o  = PlayType(Type::kPitch, 0.0f);
+        const auto    at = [&](int k) {
+            const int64_t t = o.S + static_cast<int64_t>(std::lround(k * o.rep)) + 300;
+            return (Pos(o.out[t + 1000]) - Pos(o.out[t])) / 1000.0;
+        };
+        METRIC("glitch PITCH: rates on repeats 1, 2 = %.4f, %.4f (1 and 2 semitones down: %.4f, %.4f)", at(1), at(2),
+               std::pow(2.0, -1.0 / 12), std::pow(2.0, -2.0 / 12));
+        CHECK(std::fabs(at(1) - std::pow(2.0, -1.0 / 12)) < 0.002);
+        CHECK(std::fabs(at(2) - std::pow(2.0, -2.0 / 12)) < 0.002);
+    }
+    // SKIP: the play order of GRIDs, 0 1 2 1 2 3 2 3 ...
+    {
+        const OneShot o = PlayType(Type::kSkip, 0.0f);
+        int           order[8], wrong = 0;
+        const int     expect[8] = {0, 1, 2, 1, 2, 3, 2, 3};
+        for(int k = 0; k < 8; ++k)
+        {
+            const int64_t t = o.S + static_cast<int64_t>(std::lround(k * o.rep)) + 300;
+            order[k]        = static_cast<int>(std::floor((Pos(o.out[t]) - static_cast<double>(o.S)) / o.rep));
+            wrong += order[k] != expect[k];
+        }
+        METRIC("glitch SKIP: GRIDs played %d %d %d %d %d %d %d %d", order[0], order[1], order[2], order[3], order[4],
+               order[5], order[6], order[7]);
+        CHECK(wrong == 0);
+    }
+    // GRAIN: reads from before the glitch, the level of a steady tone held (grains of the
+    // same sound crossfaded straight)
+    {
+        const std::vector<float> tone = run::SoftTone(220.0, 0.5, 96000);
+        const OneShot            o    = PlayType(Type::kGrain, 0.5f, GlitchSettings{}, tone);
+        double                   lo = 1e9, hi = 0;
+        for(int w = 0; w < 8; ++w)
+        {
+            double e = 0;
+            const int64_t a = o.S + 2400 + w * 2400;
+            for(int64_t t = a; t < a + 2400; ++t)
+                e += static_cast<double>(o.out[t]) * o.out[t];
+            const double rms = std::sqrt(e / 2400);
+            lo               = std::min(lo, rms);
+            hi               = std::max(hi, rms);
+        }
+        METRIC("glitch GRAIN 55 ms on a 220 Hz tone at 0.354 rms: rms in 50 ms windows %.3f-%.3f", lo, hi);
+        CHECK(lo > 0.15 && hi < 0.45);
+    }
+    // CHOP: VARIATION 0 leaves 6 of 8 steps open
+    {
+        std::vector<float> one(96000, 1.0f);
+        const OneShot      o = PlayType(Type::kChop, 0.0f, GlitchSettings{}, one);
+        int                open = 0, all = 0;
+        for(int64_t t = o.S; t < o.S + static_cast<int64_t>(4 * o.rep); ++t, ++all)
+            open += o.out[t] > 0.5f;
+        METRIC("glitch CHOP: open %.1f%% of the glitch (6 of 8 steps: 75%%)", 100.0 * open / all);
+        CHECK(std::fabs(static_cast<double>(open) / all - 0.75) < 0.03);
+    }
+    // CRUSH: VARIATION 1 holds each value 16 samples on the repeats
+    {
+        const OneShot o = PlayType(Type::kCrush, 1.0f, GlitchSettings{}, run::SoftTone(220.0, 0.5, 96000));
+        int           changes = 0;
+        const int64_t a       = o.S + static_cast<int64_t>(o.rep / 4.0) + 400; // VARIATION 1: GRID / 4 repeats
+        for(int64_t t = a; t < a + 800; ++t)
+            changes += o.out[t] != o.out[t - 1];
+        METRIC("glitch CRUSH at VARIATION 1: %d value changes in 800 samples of a repeat (held 16: 50)", changes);
+        CHECK(changes <= 52);
+    }
+}
+
+TEST(glitch_filter_and_mix_modes)
+{
+    // FILTER LP, AMT 1 (2 octaves a repeat): a 6 kHz tone falls repeat by repeat. MIX:
+    // the slice passing is the input as it is. GATE: silence in each hit's second half.
+    const std::vector<float> hf = run::SoftTone(6000.0, 0.5, 96000);
+    GlitchSettings           s;
+    s.filter     = Filter::kLp;
+    s.filter_amt = 1.0f;
+    const OneShot o = PlayType(Type::kRepeat, 0.0f, s, hf);
+    double        rms[4];
+    for(int k = 0; k < 4; ++k)
+    {
+        double        e = 0;
+        const int64_t a = o.S + static_cast<int64_t>(k * o.rep) + 1000;
+        for(int64_t t = a; t < a + 3000; ++t)
+            e += static_cast<double>(o.out[t]) * o.out[t];
+        rms[k] = 20.0 * std::log10(std::sqrt(e / 3000) / (0.5 / std::sqrt(2.0)));
+    }
+    METRIC("glitch FILTER LP, AMT 1, a 6 kHz tone: repeats 0-3 at %.1f, %.1f, %.1f, %.1f dB", rms[0], rms[1], rms[2],
+           rms[3]);
+    CHECK(std::fabs(rms[0]) < 0.1 && rms[2] < -6.0 && rms[3] < rms[2] - 6.0);
+
+    s        = GlitchSettings{};
+    s.mix    = MixMode::kMix;
+    const OneShot m = PlayType(Type::kRepeat, 0.0f, s);
+    int           same = 0;
+    for(int64_t t = m.S; t < m.S + static_cast<int64_t>(m.rep); ++t)
+        same += std::lround(Pos(m.out[t])) == t % 65536;
+    CHECK(same == static_cast<int>(std::lround(m.rep)));
+
+    s.mix = MixMode::kGate;
+    std::vector<float> one(96000, 1.0f);
+    const OneShot      gt = PlayType(Type::kRepeat, 0.0f, s, one);
+    const int64_t      q3 = gt.S + static_cast<int64_t>(1.75 * gt.rep), q1 = gt.S + static_cast<int64_t>(1.25 * gt.rep);
+    METRIC("glitch MIX MODE GATE: a hit's first quarter %.2f, its last %.2f", gt.out[q1], gt.out[q3]);
+    CHECK(gt.out[q1] > 0.99f && gt.out[q3] < 0.01f);
+}
+
+TEST(glitch_every_type_splices_cleanly)
+{
+    // A 220 Hz tone through each type at SMOOTH 2 ms; the peak above 4 kHz against the
+    // hard cuts of REPEAT's splice points (0.41). CRUSH is distortion by design: shown,
+    // not held to it.
+    std::string line;
+    double      worst = 0;
+    for(int t = 0; t < kNumTypes; ++t)
+    {
+        const OneShot o = PlayType(static_cast<Type>(t), 0.5f, GlitchSettings{}, run::SoftTone(220.0, 0.5, 96000));
+        const std::vector<float> hp = run::ClickResidual(o.out, 4000.0);
+        double                   m  = 0;
+        for(size_t i = 4800; i < hp.size(); ++i)
+            m = std::max(m, static_cast<double>(std::fabs(hp[i])));
+        char b[48];
+        std::snprintf(b, sizeof(b), " %s %.4f", kTypeNames[t], m);
+        line += b;
+        if(static_cast<Type>(t) != Type::kCrush)
+            worst = std::max(worst, m);
+    }
+    METRIC("glitch peak above 4 kHz, 220 Hz tone, SMOOTH 2 ms, VARIATION 1/2:%s", line.c_str());
+    CHECK(worst < 0.02); // 26 dB under a hard cut, every type but CRUSH
 }
