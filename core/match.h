@@ -6,14 +6,17 @@
 // applied unasked. Each is worked out from what its knob doesn't change, or with the knob's
 // known effect taken out, so a target doesn't run after the hand.
 //
-// Step 1 of M7 part 1: the solvers. The rolling accumulators and the firmware wiring come
-// with the screens.
+// The solvers (step 1), then the rolling part (step 4c): the callback sums its blocks into
+// 5 ms windows (WindowSum), the main loop keeps the last 8 s of them and solves every
+// target a few times a second (Rolling).
 #pragma once
 #include <cmath>
 #include <complex>
 #include <cstdint>
 
 #include "core/scope.h"
+#include "core/target.h"
+#include "dsp/engine.h"
 #include "dsp/master/eq.h"
 
 namespace pollen::core::match
@@ -287,6 +290,281 @@ class TargetHold
     float    value_ = 0.0f;
     uint32_t moved_ms_ = 0, last_ms_ = 0, seen_ms_ = 0;
     bool     any_move_ = false, has_ = false;
+};
+
+// ------------------------------------------------------------------------------- rolling
+
+// A 5 ms window of what the targets measure (EngineSums as means; peaks the most),
+// with the bands' gain reduction and whether a glitch played.
+struct Window
+{
+    float in_power = 0.0f, in_mid = 0.0f, in_side = 0.0f, in_peak = 0.0f;
+    float wid_mid = 0.0f, wid_side = 0.0f;
+    float lim_power = 0.0f, lim_peak = 0.0f;
+    float out_power = 0.0f, out_mid = 0.0f, out_side = 0.0f, out_peak = 0.0f;
+    float gr[3]  = {};
+    bool  glitch = false;
+};
+
+// The callback's side: each block's sums into the window; Add says when one is complete.
+class WindowSum
+{
+  public:
+    static constexpr int kSamples = 240; // 5 ms at 48 kHz
+
+    WindowSum() {}
+
+    bool Add(const ::pollen::EngineSums& s, const float (&gr_db)[3], bool glitch, Window& out)
+    {
+        a_.in_power += s.in_power;
+        a_.in_mid += s.in_mid;
+        a_.in_side += s.in_side;
+        a_.wid_mid += s.wid_mid;
+        a_.wid_side += s.wid_side;
+        a_.lim_power += s.lim_power;
+        a_.out_power += s.out_power;
+        a_.out_mid += s.out_mid;
+        a_.out_side += s.out_side;
+        a_.in_peak  = std::fmax(a_.in_peak, s.in_peak);
+        a_.lim_peak = std::fmax(a_.lim_peak, s.lim_peak);
+        a_.out_peak = std::fmax(a_.out_peak, s.out_peak);
+        for(int b = 0; b < 3; ++b)
+            a_.gr[b] += gr_db[b] * static_cast<float>(s.n);
+        a_.glitch = a_.glitch || glitch;
+        n_ += s.n;
+        if(n_ < kSamples)
+            return false;
+        const float k = 1.0f / static_cast<float>(n_);
+        out           = a_;
+        for(float* v : {&out.in_power, &out.in_mid, &out.in_side, &out.wid_mid, &out.wid_side, &out.lim_power,
+                        &out.out_power, &out.out_mid, &out.out_side, &out.gr[0], &out.gr[1], &out.gr[2]})
+            *v *= k;
+        a_ = Window{};
+        n_ = 0;
+        return true;
+    }
+
+  private:
+    Window a_;
+    int    n_ = 0;
+};
+
+// The rolling targets, one per targeted control (TARGETS.md, Targets and the knobs).
+enum TargetId : int
+{
+    kTargetLow,     // K3 LOW, dB
+    kTargetMid,     // K4 MID, dB
+    kTargetHigh,    // K5 HIGH, dB
+    kTargetTilt,    // SHIFT + K5 TILT, dB
+    kTargetComp,    // K6 COMP drive, dB
+    kTargetBalance, // SHIFT + K6 BALANCE, dB
+    kTargetLimit,   // mini R LIMIT drive, dB
+    kTargetWidth,   // K8 WIDTH, the side's gain (1 = 100%)
+    kTargetIn,      // mini L IN, dB
+    kNumTargets
+};
+
+struct KnobTarget
+{
+    float value     = 0.0f; // in the control's own units (physical, as ParamDef reads it)
+    bool  has       = false; // a target to show (a target loaded, something measured)
+    bool  measuring = true;  // under 3 s of programme since the last change: hollow
+    bool  reachable = true;  // false: the control's range stops short; value is its end
+};
+
+struct Targets
+{
+    KnobTarget t[kNumTargets];
+    const KnobTarget& operator[](int i) const { return t[i]; }
+};
+
+// What the solvers need from the chain as it is now.
+struct SolveIn
+{
+    uint32_t      now_ms = 0;
+    const Target* target = nullptr;
+    const float*  live   = nullptr; // the analyser's average of the output, untilted dB; null if it's on IN
+    ToneBands     bands;            // the EQ's frequencies as set
+    ToneGains     gains;            // its gains as they are (BASE + knob)
+    float         lim_drive = 0.0f, ceiling_db = -0.3f, lim_release_ms = 76.0f;
+    float         comp_drive = 0.0f, balance = 0.0f, ratio = 4.0f; // ratio: the mid band's
+    float         width = 1.0f, in_db = 0.0f;
+    bool          moving[kNumTargets] = {}; // the control moved this tick: its target holds
+    bool          limit = true;             // solve LIMIT this time (the dearest; 1 Hz is plenty)
+};
+
+// The main loop's side: the last 8 s of windows that count as programme (not more than
+// 20 dB under the loudest of the last 8 s, no glitch playing) and the targets solved on them.
+class Rolling
+{
+  public:
+    static constexpr float kGateDb = 20.0f, kSeconds = 8.0f, kWindowS = 0.005f;
+    static constexpr float kToneRange = 12.0f, kCompMax = 36.0f, kBalanceMax = 12.0f, kLimitMax = 30.0f;
+
+    Rolling() { Clear(); }
+
+    void Clear()
+    {
+        lim_.Clear();
+        out_.Clear();
+        in_pow_ = in_w_ = wid_mid_ = wid_side_ = w_ = 0.0;
+        for(double& g : gr_)
+            g = 0.0;
+        loud_ = in_loud_ = -200.0f;
+        prog_            = false;
+        last_limit_      = 0.0f;
+        limit_reach_     = true;
+        for(TargetHold& h : hold_)
+            h = TargetHold{};
+    }
+
+    void Push(const Window& w)
+    {
+        constexpr double a    = static_cast<double>(kWindowS / kSeconds); // an 8 s one-pole a window
+        constexpr float  fall = kGateDb * kWindowS / kSeconds;           // the hold falls 20 dB in 8 s
+        // IN on its own gate (IN can silence what comes after it)
+        const float in_db = 10.0f * std::log10(w.in_power > 1e-18f ? w.in_power : 1e-18f);
+        in_loud_          = std::fmax(in_db, in_loud_ - fall);
+        if(!w.glitch && w.in_power > 1e-12f && in_db >= in_loud_ - kGateDb)
+        {
+            in_pow_ += (static_cast<double>(w.in_power) - in_pow_) * a;
+            in_w_ += (1.0 - in_w_) * a;
+        }
+        const float db = 10.0f * std::log10(w.lim_power > 1e-18f ? w.lim_power : 1e-18f);
+        loud_          = std::fmax(db, loud_ - fall);
+        if(w.glitch || w.lim_power <= 1e-12f || db < loud_ - kGateDb)
+            return;
+        prog_ = true;
+        lim_.Push(w.lim_peak, w.lim_power);
+        out_.Push(w.out_peak, w.out_power);
+        wid_mid_ += (static_cast<double>(w.wid_mid) - wid_mid_) * a;
+        wid_side_ += (static_cast<double>(w.wid_side) - wid_side_) * a;
+        for(int b = 0; b < 3; ++b)
+            gr_[b] += (static_cast<double>(w.gr[b]) - gr_[b]) * a;
+        w_ += (1.0 - w_) * a; // what the one-poles have seen: their means are x / w_
+    }
+
+    // The output's peak to loudness over the windows kept (dB), as the target's PLR reads.
+    float MeasuredPlr() const
+    {
+        const int n = out_.Count();
+        if(n == 0)
+            return 0.0f;
+        double sum = 0.0, top = -1e9;
+        for(int i = 0; i < n; ++i)
+        {
+            sum += std::pow(10.0, static_cast<double>(out_.PowerDb(i)) / 10.0);
+            top = std::fmax(top, static_cast<double>(out_.PeakDb(i)));
+        }
+        return static_cast<float>(top - 10.0 * std::log10(sum / n + 1e-30));
+    }
+    float GrDb(int b) const { return w_ > 0.0 ? static_cast<float>(gr_[b] / w_) : 0.0f; }
+    float SideOverMid() const { return wid_mid_ > 1e-15 ? static_cast<float>(wid_side_ / wid_mid_) : 0.0f; }
+    float InLoudDb() const
+    {
+        return in_w_ > 0.0 && in_pow_ > 0.0 ? static_cast<float>(10.0 * std::log10(in_pow_ / in_w_)) : -200.0f;
+    }
+
+    // The targets now (each held while its control moves and 3 s after: TargetHold).
+    void Solve(const SolveIn& in, Targets& out)
+    {
+        const bool prog = prog_;
+        prog_           = false;
+        float      fresh[kNumTargets] = {};
+        bool       has[kNumTargets]   = {}, reach[kNumTargets];
+        for(bool& r : reach)
+            r = true;
+        const Target* t = in.target;
+        if(t != nullptr && t->valid && w_ > 0.0)
+        {
+            if(in.live != nullptr)
+                Tone(*t, in, fresh, has, reach);
+            const float slope = in.ratio > 1.01f ? 1.0f - 1.0f / in.ratio : 0.0f;
+            if(slope > 0.0f)
+            {
+                // COMP (P11): the drive that brings the mid band's average reduction to the
+                // target's; BALANCE: the low-high difference, the same way (each dB of drive
+                // over the threshold takes 1 - 1/RATIO dB off)
+                const float c = in.comp_drive + (t->GrDb(1) - GrDb(1)) / slope;
+                const float d = (t->GrDb(2) - t->GrDb(0)) - (GrDb(2) - GrDb(0));
+                const float b = in.balance + d / slope;
+                fresh[kTargetComp]    = Clamp(c, 0.0f, kCompMax, reach[kTargetComp]);
+                fresh[kTargetBalance] = Clamp(b, -kBalanceMax, kBalanceMax, reach[kTargetBalance]);
+                has[kTargetComp] = has[kTargetBalance] = true;
+            }
+            if(in.limit && lim_.Count() > 0)
+            {
+                const DriveTarget d = SolveLimitDrive(lim_, t->PlrDb(), MeasuredPlr(), in.lim_drive, in.ceiling_db,
+                                                      in.lim_release_ms, kLimitMax);
+                last_limit_  = d.drive;
+                limit_reach_ = d.reachable;
+            }
+            fresh[kTargetLimit] = last_limit_;
+            reach[kTargetLimit] = limit_reach_;
+            has[kTargetLimit]   = lim_.Count() > 0;
+            fresh[kTargetWidth] = WidthTarget(t->SideMid(), SideOverMid());
+            has[kTargetWidth]   = wid_mid_ > 0.0;
+        }
+        if(in_w_ > 0.0)
+        {
+            fresh[kTargetIn] = InputGainTarget(InLoudDb());
+            has[kTargetIn]   = true;
+        }
+        for(int i = 0; i < kNumTargets; ++i)
+        {
+            hold_[i].Tick(in.now_ms, in.moving[i], prog, fresh[i]);
+            out.t[i].value     = hold_[i].Value();
+            out.t[i].has       = has[i];
+            out.t[i].measuring = hold_[i].Measuring();
+            out.t[i].reachable = reach[i];
+        }
+    }
+
+  private:
+    static float Clamp(float v, float lo, float hi, bool& reach)
+    {
+        reach = v >= lo && v <= hi;
+        return v < lo ? lo : v > hi ? hi : v;
+    }
+
+    // The tone targets: the target's spectrum level-matched to the live average (over
+    // 100 Hz-5 kHz), the difference fitted on TILT, then LOW and HIGH, then MID.
+    void Tone(const Target& t, const SolveIn& in, float* fresh, bool* has, bool* reach) const
+    {
+        constexpr int kCols = ScopeData::kColumns;
+        bool          valid[kCols];
+        double        off = 0.0;
+        int           n   = 0;
+        for(int c = 0; c < kCols; ++c)
+        {
+            valid[c] = in.live[c] > ScopeData::kFloorDb + 1.0f && t.Db(c) > ScopeData::kFloorDb + 1.0f;
+            if(valid[c] && InNormBand(c))
+            {
+                off += static_cast<double>(in.live[c] - t.Db(c));
+                ++n;
+            }
+        }
+        if(n == 0)
+            return;
+        off /= n;
+        float diff[kCols];
+        for(int c = 0; c < kCols; ++c)
+            diff[c] = static_cast<float>(static_cast<double>(t.Db(c)) + off - static_cast<double>(in.live[c]));
+        const ToneGains g  = FitTone(diff, valid, in.bands, in.gains, 18.0);
+        const double    v[4] = {g.low, g.mid, g.high, g.tilt};
+        const int       id[4] = {kTargetLow, kTargetMid, kTargetHigh, kTargetTilt};
+        for(int k = 0; k < 4; ++k)
+        {
+            fresh[id[k]] = Clamp(static_cast<float>(v[k]), -kToneRange, kToneRange, reach[id[k]]);
+            has[id[k]]   = true;
+        }
+    }
+
+    LimiterWindows lim_, out_; // 12.8 KB: the firmware keeps a Rolling in D2
+    double         in_pow_, in_w_, wid_mid_, wid_side_, gr_[3], w_;
+    float          loud_, in_loud_, last_limit_;
+    bool           prog_, limit_reach_;
+    TargetHold     hold_[kNumTargets];
 };
 
 } // namespace pollen::core::match

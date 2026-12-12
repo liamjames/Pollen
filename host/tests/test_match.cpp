@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/match.h"
+#include "core/engine_map.h"
 #include "dsp/master/limiter.h"
 #include "test.h"
 
@@ -243,4 +244,254 @@ TEST(match_target_holds_while_the_knob_moves)
     for(int k = 0; k < 20; ++k)
         h.Tick(t += 250, false, false, 2.0f);
     CHECK(h.Measuring() && h.Value() == 9.0f);
+}
+
+// ------------------------------------------------------------------------------- rolling
+
+namespace
+{
+// A target with flat tone at a level, a crest, a side-to-mid ratio and the bands' reduction.
+core::Target FlatTarget(float plr, float side_mid, float gr0, float gr1, float gr2)
+{
+    core::Target t;
+    t.valid       = true;
+    t.trace.level = -300;
+    t.plr         = core::target::Tenths(plr);
+    t.side_mid    = uint16_t(side_mid * 10000.0f);
+    t.gr[0]       = core::target::Tenths(gr0);
+    t.gr[1]       = core::target::Tenths(gr1);
+    t.gr[2]       = core::target::Tenths(gr2);
+    return t;
+}
+
+// A steady window: power p (mid share mid_frac), the limiter's input the same, gain reduction gr.
+m::Window Steady(float p, float side_over_mid, float g0, float g1, float g2)
+{
+    m::Window w;
+    const float mid = p / (1.0f + side_over_mid), side = p - mid;
+    w.in_power = w.lim_power = w.out_power = p;
+    w.in_mid = w.out_mid = w.wid_mid = mid;
+    w.in_side = w.out_side = w.wid_side = side;
+    w.in_peak = w.lim_peak = w.out_peak = std::sqrt(p) * 4.0f; // a 12 dB crest
+    w.gr[0] = g0;
+    w.gr[1] = g1;
+    w.gr[2] = g2;
+    return w;
+}
+} // namespace
+
+TEST(match_window_sum_makes_5ms_means)
+{
+    m::WindowSum s;
+    m::Window    w;
+    float        gr[3] = {1.0f, 2.0f, 3.0f};
+    int          got   = 0;
+    for(int b = 0; b < 10; ++b)
+    {
+        EngineSums e;
+        e.n        = 48;
+        e.in_power = 48.0f * (b < 5 ? 0.5f : 1.5f);
+        e.out_peak = 0.1f * float(b % 5 + 1);
+        gr[1]      = b < 5 ? 2.0f : 4.0f;
+        if(s.Add(e, gr, b == 2, w))
+        {
+            ++got;
+            CHECK(std::fabs(w.in_power - (got == 1 ? 0.5f : 1.5f)) < 1e-6f);
+            CHECK(std::fabs(w.gr[1] - (got == 1 ? 2.0f : 4.0f)) < 1e-6f && std::fabs(w.gr[2] - 3.0f) < 1e-6f);
+            CHECK(std::fabs(w.out_peak - 0.5f) < 1e-6f);
+            CHECK(w.glitch == (got == 1));
+        }
+    }
+    CHECK(got == 2);
+}
+
+TEST(match_rolling_solves_comp_balance_width_and_in)
+{
+    static m::Rolling r;
+    r.Clear();
+    const core::Target t = FlatTarget(10.0f, 0.4f, 2.0f, 5.0f, 6.0f);
+    m::SolveIn         in;
+    in.target     = &t;
+    in.comp_drive = 3.0f;
+    in.ratio      = 4.0f;
+    in.width      = 1.0f;
+    m::Targets out;
+    uint32_t   now = 1;
+    // 6 s of -24 dB programme: side 0.1 of the mid, the bands taking 3, 2, 3 dB off.
+    for(int k = 0; k < 1200; ++k)
+    {
+        r.Push(Steady(std::pow(10.0f, -2.4f), 0.1f, 3.0f, 2.0f, 3.0f));
+        if(k % 50 == 49)
+        {
+            in.now_ms = now += 250;
+            r.Solve(in, out);
+        }
+    }
+    METRIC("match_rolling comp %.2f bal %.2f width %.2f in %.2f measuring %d", out[m::kTargetComp].value,
+           out[m::kTargetBalance].value, out[m::kTargetWidth].value, out[m::kTargetIn].value,
+           out[m::kTargetComp].measuring ? 1 : 0);
+    // COMP: 3 dB more reduction in the mid band at 0.75 dB a dB of drive: 4 dB more drive.
+    CHECK(std::fabs(out[m::kTargetComp].value - 7.0f) < 0.05f && out[m::kTargetComp].has);
+    // BALANCE: the target's high - low is 4 dB, the chain's 0: 5.33 dB toward the highs.
+    CHECK(std::fabs(out[m::kTargetBalance].value - 4.0f / 0.75f) < 0.05f);
+    CHECK(std::fabs(out[m::kTargetWidth].value - 2.0f) < 0.01f); // sqrt(0.4 / 0.1)
+    CHECK(std::fabs(out[m::kTargetIn].value - 6.0f) < 0.05f);
+    CHECK(!out[m::kTargetComp].measuring && out[m::kTargetComp].reachable);
+    // No tone targets without the analyser's average of the output.
+    CHECK(!out[m::kTargetLow].has && !out[m::kTargetTilt].has);
+    // Asking for more than the range: the end, flagged.
+    in.comp_drive = 34.0f;
+    in.moving[m::kTargetComp] = false;
+    for(int k = 0; k < 4; ++k)
+    {
+        in.now_ms = now += 250;
+        r.Push(Steady(std::pow(10.0f, -2.4f), 0.1f, 3.0f, 2.0f, 3.0f));
+        r.Solve(in, out);
+    }
+    CHECK(out[m::kTargetComp].value == m::Rolling::kCompMax && !out[m::kTargetComp].reachable);
+}
+
+TEST(match_rolling_gates_quiet_and_glitched_windows)
+{
+    static m::Rolling r;
+    r.Clear();
+    const core::Target t = FlatTarget(10.0f, 0.1f, 0.0f, 3.0f, 0.0f);
+    m::SolveIn         in;
+    in.target = &t;
+    m::Targets out;
+    // Loud programme with 2 dB of reduction, then a 30 dB quieter tail and glitched
+    // windows with 10 dB: neither may move the averages.
+    for(int k = 0; k < 800; ++k)
+        r.Push(Steady(0.01f, 0.1f, 0.0f, 2.0f, 0.0f));
+    for(int k = 0; k < 800; ++k)
+    {
+        r.Push(Steady(0.00001f, 0.1f, 0.0f, 10.0f, 0.0f));
+        m::Window g = Steady(0.01f, 1.0f, 0.0f, 10.0f, 0.0f);
+        g.glitch    = true;
+        r.Push(g);
+    }
+    METRIC("match_rolling_gate mid gr %.2f dB side/mid %.3f in %.1f dB", r.GrDb(1), r.SideOverMid(), r.InLoudDb());
+    CHECK(std::fabs(r.GrDb(1) - 2.0f) < 0.01f);
+    CHECK(std::fabs(r.SideOverMid() - 0.1f) < 1e-3f);
+    CHECK(std::fabs(r.InLoudDb() + 20.0f) < 0.01f);
+    // Silence from the start: nothing measured, no target shown.
+    r.Clear();
+    for(int k = 0; k < 400; ++k)
+        r.Push(m::Window{});
+    in.now_ms = 1000;
+    r.Solve(in, out);
+    CHECK(!out[m::kTargetComp].has && !out[m::kTargetLimit].has && !out[m::kTargetIn].has);
+}
+
+TEST(match_rolling_tone_targets_from_the_spectrum)
+{
+    // The live output is the target's (flat) spectrum through a +4 dB tilt, 6 dB louder:
+    // TILT's target is -4 from where it is (0), the others stay near 0.
+    static m::Rolling r;
+    r.Clear();
+    core::Target t = FlatTarget(10.0f, 0.1f, 0, 0, 0);
+    m::ToneBands b;
+    m::ToneGains tilt;
+    tilt.tilt = 4.0;
+    float live[kCols];
+    for(int c = 0; c < kCols; ++c)
+        live[c] = t.Db(c) + 6.0f + float(m::ToneDb(b, tilt, core::ScopeColumnHz(c)));
+    m::SolveIn in;
+    in.target = &t;
+    in.live   = live;
+    in.bands  = b;
+    m::Targets out;
+    uint32_t   now = 1;
+    for(int k = 0; k < 1000; ++k)
+    {
+        r.Push(Steady(0.01f, 0.1f, 0, 0, 0));
+        if(k % 50 == 49)
+        {
+            in.now_ms = now += 250;
+            r.Solve(in, out);
+        }
+    }
+    METRIC("match_rolling_tone tilt %.2f low %.2f mid %.2f high %.2f", out[m::kTargetTilt].value,
+           out[m::kTargetLow].value, out[m::kTargetMid].value, out[m::kTargetHigh].value);
+    CHECK(std::fabs(out[m::kTargetTilt].value + 4.0f) < 0.3f);
+    CHECK(std::fabs(out[m::kTargetLow].value) < 0.5f && std::fabs(out[m::kTargetHigh].value) < 0.5f);
+    CHECK(std::fabs(out[m::kTargetMid].value) < 0.5f);
+    // With the tilt already in place (the knob at +4 while the same was measured) the target
+    // is where the knob is less the difference: 0.
+    in.gains.tilt = 4.0;
+    for(int k = 0; k < 400; ++k)
+    {
+        r.Push(Steady(0.01f, 0.1f, 0, 0, 0));
+        if(k % 50 == 49)
+        {
+            in.now_ms = now += 250;
+            r.Solve(in, out);
+        }
+    }
+    CHECK(std::fabs(out[m::kTargetTilt].value) < 0.3f);
+}
+
+TEST(match_rolling_through_the_engine)
+{
+    // A take of the drums through the chain with LIMIT at 10 dB is the target; the same
+    // drums with LIMIT at 2 dB: LIMIT's target comes out near 10 (or where the limiter
+    // stops getting closer), WIDTH's near 100%.
+    std::vector<float> l0, r0;
+    Drums(l0, r0, 12.0, 7);
+    pollen::core::ParamSet ps;
+    ps.Defaults();
+    auto run = [&](float drive, m::Rolling* roll, core::TargetTaker* take, float* plr_out) {
+        static Engine e;
+        e.Init();
+        ps.SetPhysical(core::ParamId::kLimDrive, drive);
+        e.Set(core::ToEngine(ps));
+        e.Snap();
+        EngineMeters   em;
+        m::WindowSum   ws;
+        m::Window      w;
+        std::vector<float> ol(l0.size()), orr(r0.size());
+        for(size_t i = 0; i + 48 <= l0.size(); i += 48)
+        {
+            const float* in[2]  = {&l0[i], &r0[i]};
+            float*       out[2] = {&ol[i], &orr[i]};
+            e.Process(in, out, 48, em);
+            if(i < 48000 || !ws.Add(em.sums, em.band_gr_db, false, w))
+                continue;
+            if(roll)
+                roll->Push(w);
+            if(take)
+            {
+                take->Window(w.out_peak, w.out_power, w.out_side, w.out_mid);
+                take->Gr(w.gr);
+            }
+        }
+        *plr_out = float(Plr(ol, orr, 48000));
+    };
+    core::TargetTaker take;
+    take.Start();
+    float plr10 = 0.0f, plr2 = 0.0f;
+    run(10.0f, nullptr, &take, &plr10);
+    float flat[kCols];
+    for(float& v : flat)
+        v = -40.0f;
+    take.Frame(flat);
+    const core::Target t = take.Finish();
+    static m::Rolling  r;
+    r.Clear();
+    run(2.0f, &r, nullptr, &plr2);
+    m::SolveIn in;
+    in.target     = &t;
+    in.lim_drive  = 2.0f;
+    in.ceiling_db = ps.Physical(core::ParamId::kCeiling);
+    in.now_ms     = 5000;
+    m::Targets out;
+    r.Solve(in, out);
+    METRIC("match_rolling_engine target plr %.1f (rendered %.1f), at 2 dB %.1f (measured %.1f): LIMIT target %.1f "
+           "reachable %d, WIDTH %.2f",
+           t.PlrDb(), plr10, plr2, r.MeasuredPlr(), out[m::kTargetLimit].value,
+           out[m::kTargetLimit].reachable ? 1 : 0, out[m::kTargetWidth].value);
+    CHECK(out[m::kTargetLimit].has);
+    CHECK(std::fabs(out[m::kTargetLimit].value - 10.0f) < 2.0f || !out[m::kTargetLimit].reachable);
+    CHECK(out[m::kTargetLimit].value > 4.0f);
+    CHECK(std::fabs(out[m::kTargetWidth].value - 1.0f) < 0.05f);
 }

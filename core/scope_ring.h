@@ -58,4 +58,42 @@ class ScopeRing
     std::atomic<uint32_t> write_{0}, read_{0}, dropped_{0};
 };
 
+// The same idea for whole items (the rolling targets' 5 ms windows): the callback pushes
+// one at a time, the main loop pops them; a full ring drops the new one.
+template <class T, int N>
+class ItemRing
+{
+    static_assert(N > 0 && (N & (N - 1)) == 0, "a power of two");
+
+  public:
+    ItemRing() {}
+
+    bool Push(const T& x)
+    {
+        const uint32_t w = write_.load(std::memory_order_relaxed);
+        if(w - read_.load(std::memory_order_acquire) >= static_cast<uint32_t>(N))
+        {
+            dropped_.store(dropped_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+            return false;
+        }
+        buf_[w & (N - 1)] = x;
+        write_.store(w + 1, std::memory_order_release);
+        return true;
+    }
+    bool Pop(T& out)
+    {
+        const uint32_t r = read_.load(std::memory_order_relaxed);
+        if(write_.load(std::memory_order_acquire) == r)
+            return false;
+        out = buf_[r & (N - 1)];
+        read_.store(r + 1, std::memory_order_release);
+        return true;
+    }
+    uint32_t Dropped() const { return dropped_.load(std::memory_order_relaxed); }
+
+  private:
+    T                     buf_[N];
+    std::atomic<uint32_t> write_{0}, read_{0}, dropped_{0};
+};
+
 } // namespace pollen::core
