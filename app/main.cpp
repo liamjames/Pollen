@@ -4,8 +4,9 @@
 //   1. Bring up the board, and see whether the left encoder is held (safe boot).
 //   2. core::PowerUp: the saved state, SYSTEM -> BOOT, safe boot (core/boot.h).
 //   3. The store gets that state before the first block; the audio then fades in.
-//   4. The boot screen for about 1 s (until the left encoder is let go, after a safe boot),
-//      then the page that was saved.
+//   4. The splash (ui/splash.h, 3.6 s at 30 frames a second) while the audio fades in; any
+//      encoder turn or press ends it early. After a safe boot it runs on until the left
+//      encoder is let go. Then the page that was saved, with the boot notice if there is one.
 //
 // The main loop: encoder turns and presses -> ui::InputModel -> ui::Ui; meters and knobs
 // every 33 ms, a frame as often as the page needs (Ui::FrameMs: 33 or 100 ms); brightness; autosave 3 s after the last edit.
@@ -31,8 +32,7 @@ namespace
     using core::ParamId;
     using daisy::System;
 
-    constexpr uint32_t kBootScreenMs = 1000;
-    constexpr uint32_t kFrameMs      = 33;
+    constexpr uint32_t kFrameMs = 33;
 
     QspiFlash                 flash;
     core::Storage<QspiFlash>  storage(flash);
@@ -116,6 +116,38 @@ namespace
         }
         return hw.encoder[kali::ENC_LEFT].Pressed();
     }
+    // The power-up splash, a frame every 33 ms (only the changed screen pages are sent).
+    // Any encoder turn or press ends it at once; after a safe boot, the left encoder's hold
+    // isn't a press, and the splash runs on until it's let go. The turns and presses are
+    // dropped, and a press is waited out so its release isn't a click on the first page.
+    // The encoders are debounced in the audio callback, which is running by now.
+    void Splash(bool safe)
+    {
+        auto&          left    = hw.encoder[kali::ENC_LEFT];
+        auto&          right   = hw.encoder[kali::ENC_RIGHT];
+        bool           left_up = !safe; // a press of the left counts once it has been up
+        const uint32_t start   = System::GetNow();
+        uint32_t       drawn   = start - kFrameMs;
+        for(;;)
+        {
+            const uint32_t now = System::GetNow();
+            left_up            = left_up || !left.Pressed();
+            const bool turned  = hw.TakeEncoderTurns(kali::ENC_LEFT) != 0 || hw.TakeEncoderTurns(kali::ENC_RIGHT) != 0;
+            const bool pressed = right.Pressed() || (left_up && left.Pressed());
+            if(turned || pressed || (now - start >= ui::splash::kDurationMs && left_up))
+                break;
+            if(now - drawn >= kFrameMs)
+            {
+                drawn = now;
+                ui::Ui::DrawBoot(canvas, now - start);
+                ShowFrame(canvas);
+            }
+        }
+        while(left.Pressed() || right.Pressed()) {}
+        hw.TakeEncoderTurns(kali::ENC_LEFT);
+        hw.TakeEncoderTurns(kali::ENC_RIGHT);
+    }
+
 #ifdef POLLEN_DIAG
     // Bring-up: each power-up stage shows a letter for 1.5 s. A is sent a byte at a time
     // (kali-blank's way), B as whole pages (Pollen's burst transport), the rest a byte at a
@@ -333,13 +365,7 @@ int main()
     ui::Ui& ui         = ui_main;
     int32_t brightness = store.Get(ParamId::kBrightness);
     SetBrightness(brightness);
-    ui.DrawBoot(canvas, core::BootText(boot.from));
-    ShowFrame(canvas);
-    const uint32_t boot_at = System::GetNow();
-    while(System::GetNow() - boot_at < kBootScreenMs || (safe && hw.encoder[kali::ENC_LEFT].Pressed())) {}
-    // Turns and presses during the boot screen are dropped.
-    hw.TakeEncoderTurns(kali::ENC_LEFT);
-    hw.TakeEncoderTurns(kali::ENC_RIGHT);
+    Splash(safe);
     if(boot.notice != nullptr)
         ui.Notice(boot.notice, System::GetNow());
 

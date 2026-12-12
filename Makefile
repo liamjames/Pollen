@@ -77,7 +77,7 @@ screens: $(BUILD)/screens
 
 $(BUILD)/screens: host/screens.cpp $(HEADERS)
 	@mkdir -p $(BUILD)
-	$(CXX) $(TOOL_FLAGS) -o $@ host/screens.cpp -lm
+	$(CXX) $(TOOL_FLAGS) '-DPOLLEN_VERSION="0.1"' -o $@ host/screens.cpp -lm # the mock-ups' version
 
 cpu-host: $(BUILD)/cpu_host
 	$(BUILD)/cpu_host

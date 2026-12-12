@@ -110,7 +110,7 @@ jobs:
       - name: Compare with the mock-ups that share their data
         run: |
           pip install --quiet pillow
-          python3 tools/compare_screens.py build/screens docs/ux comp comp-char comp-all sat-off preset-load preset-save touch-knob eq-plot eq-plot-off sat-tape sat-xfmr sat-tube limit-hist knobs scope-overlay scope-diff scope-avg scope-edit home-scope clock tabs-comp
+          python3 tools/compare_screens.py build/screens docs/ux comp comp-char comp-all sat-off preset-load preset-save touch-knob eq-plot eq-plot-off sat-tape sat-xfmr sat-tube limit-hist knobs scope-overlay scope-diff scope-avg scope-edit home-scope clock tabs-comp boot
 
       - name: Upload the screens
         if: always()
@@ -127,6 +127,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          fetch-depth: 0 # the tags, for the version on the splash (app/Makefile: 0.1+ past v0.1)
 
       - name: Cache the Arm toolchain
         id: toolchain
@@ -163,7 +164,7 @@ jobs:
       - name: Build, with the 450 KB check
         run: |
           set -o pipefail
-          # a tag v0.1 builds as version 0.1; anything else keeps the default in ui/ui.h
+          # a tag v0.1 builds as version 0.1; anything else as the newest tag + the commits since it, 0.1+12 (app/Makefile)
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export POLLEN_VERSION="${GITHUB_REF_NAME#v}"; fi
           make -j"$(nproc)" firmware 2>&1 | tee build.log
 
