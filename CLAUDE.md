@@ -26,6 +26,7 @@ Eurorack firmware for the dsp.coffee Kali (Daisy Patch SM, STM32H750, 48 kHz). R
 - `make host-test` (add `CXX=clang++` for clang): tests with ASan + UBSan, plus the strict compile of the DSP headers.
 - `make arm-check`: DSP headers built with arm-none-eabi-g++ for the Cortex-M7. Locally the toolchain may be at `/home/user/deps/xpack-arm-none-eabi-gcc-14.2.1-1.1/bin`.
 - `make renders`: synthetic corpus (`tools/make_corpus.py`, numpy + scipy) through every preset (the character presets and the factory F1-F8) to `build/renders/`; `build/host/render IN.wav OUT.wav --preset fet key=value ...` for anything else.
+- `make glitch-renders`: the corpus's drums and mix through every glitch type (M6), chain bypassed, to `build/renders/glitch/`; `render ... --bpm 128 --trig 2.0,4.5 --type roll --grid 1/16` etc. for anything else.
 - `make cpu-emu` (needs `pip install unicorn pyelftools`): instructions per block on a Cortex-M7 in Unicorn; `make cpu-host` times the blocks on this computer.
 - `make arm-test` (needs `qemu-system-arm`): the engine built as the firmware builds it, run on QEMU's Cortex-M7 (mps2-an500, with the double FPU Unicorn lacks) against the host's figures. Use it first when the module and the host disagree.
 - `python3 tools/ux_mock.py`: UX mock-ups to `docs/ux/` (needs the libDaisy submodule).

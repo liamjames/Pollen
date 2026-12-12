@@ -7,6 +7,7 @@
 #   make render                  build/host/render: WAV in -> Pollen -> WAV out (render --list for presets)
 #   make screens                 every page drawn by the real ui/ code -> build/screens/*.png
 #   make renders                 the listening corpus (tools/make_corpus.py) through every preset -> build/renders
+#   make glitch-renders          the corpus's drums and mix through every glitch type (M6) -> build/renders/glitch
 #   make cpu-host                time each block on this computer (a sanity check, not the module)
 #   make cpu-emu                 count instructions per block on a Cortex-M7 in Unicorn (pip install unicorn)
 #   make arm-test                the engine built as the firmware builds it, run on an emulated Cortex-M7
@@ -29,7 +30,7 @@ TEST_SRC  := $(filter-out host/tests/strict_check.cpp,$(TEST_SRC))
 HEADERS   := $(wildcard dsp/*.h dsp/*/*.h core/*.h ui/*.h host/tests/*.h host/*.h)
 
 
-.PHONY: host-test strict arm-check arm-test render renders screens cpu-host cpu-emu firmware libdaisy flash clean
+.PHONY: host-test strict arm-check arm-test render renders glitch-renders screens cpu-host cpu-emu firmware libdaisy flash clean
 
 host-test: $(BUILD)/tests strict
 	$(BUILD)/tests
@@ -70,6 +71,20 @@ renders: $(BUILD)/render
 	@mkdir -p build/renders
 	@for f in $(CORPUS)/*.wav; do b=$$(basename $$f .wav); \
 	  for p in $(PRESETS); do $(BUILD)/render $$f build/renders/$$b-$$p.wav --preset $$p --pcm24 || exit 1; done; done
+
+GLITCH_TYPES := repeat roll reverse stop start pitch skip grain chop crush
+
+# CHANCE 50% on every beat (LENGTH 1/4), GRID 1/16, VARIATION 50%, at the corpus's 108 BPM;
+# ROLL over 2 bars from 1/8 (so it halves), STOP and START a beat long. The chain is
+# bypassed, so what's heard is the glitch; the same seed puts the glitches in the same
+# places for every type.
+glitch-renders: $(BUILD)/render
+	python3 tools/make_corpus.py $(CORPUS)
+	@mkdir -p build/renders/glitch
+	@for f in drums mix; do for t in $(GLITCH_TYPES); do \
+	  case $$t in roll) x="--length 2BAR --grid 1/8 --chance 100";; stop|start) x="--grid 1/4";; *) x="";; esac; \
+	  $(BUILD)/render $(CORPUS)/$$f.wav build/renders/glitch/$$f-$$t.wav --preset bypass --pcm24 \
+	    --bpm 108 --chance 50 --length 1/4 --grid 1/16 --var 50 --type $$t $$x || exit 1; done; done
 
 screens: $(BUILD)/screens
 	@mkdir -p build/screens
