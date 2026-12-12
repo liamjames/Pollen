@@ -1,6 +1,6 @@
 # Target-first UX: the whole module
 
-A plan, not built. It widens [MATCH.md](MATCH.md) (approved 2026-12-12) from the knobs to every page and menu. The user (2026-12-12):
+**Approved (the user, 2026-12-12): P1-P10 as recommended.** Not built yet; it is M7 part 1. It widens [MATCH.md](MATCH.md) (approved 2026-12-12) from the knobs to every page and menu. The user (2026-12-12):
 
 > This should be a design philosophy for the module mastering chain, as fiddling with granular settings is impossible live on such a tiny screen. Presets include a reference spectrum and multi-band RMS target. POLLEN listens to input and calculates rolling targets for limiter, multi band compressor, EQ (low/high shelf, low, med, high bands, tilt). Knobs (apart from glitch) are designed to quickly match input audio to output, but put control in the hands of the user. Shift options can be used for secondary effects. Menu settings are for creative options (e.g. compression type, attack and release, saturation type) but not for anything that would need fine-tuning during a performance.
 
@@ -191,7 +191,7 @@ All of it is **M7, part 1** in place of MATCH alone (after PRs 9 and 10 and M4's
 
 ## Decisions
 
-| ID | Question | Recommended |
+| ID | Question | Decided (the user, 2026-12-12) |
 |---|---|---|
 | P1 | SHIFT = hold the left encoder, its press doing nothing else: block on/off becomes each block page's first item, HOME is SHIFT + a left turn? | Yes (the user's condition, 2026-12-12) |
 | P2 | Presets carry their target; R1-R4 retire; PRESETS gets TAKE (ALL / SOUND / TARGET); F1-F8 carry their reference's target? | Yes |
