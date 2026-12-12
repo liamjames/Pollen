@@ -210,6 +210,8 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 **Goal:** the glitch and beat-repeat half, offline first, then on the module.
 
+**Status:** started 2026-12-12 ([notes/M6.md](notes/M6.md)): the recorder, the two spliced voices playing REPEAT, MOMENT and ONE SHOT, QUANTISE and CHANCE, offline. Repeat lengths sample-accurate, splices click-free from SMOOTH 1 ms, CHANCE within 0.6% of the setting over 10,000 lines, bounded and always ending over 20 simulated minutes. Next: the other nine types.
+
 **Deliverables:**
 
 - Recorder (30 s, SDRAM), RepeatScheduler, two crossfaded Voices.
