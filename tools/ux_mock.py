@@ -430,7 +430,7 @@ EQ_ITEMS = ["EQ", "HPF", "HPF SLOPE", "LOW GAIN", "LOW FREQ", "MID GAIN", "MID F
             "TILT"]
 
 
-def eq(sel=2, name="BELL FREQ", value="1.0K", spectrum_on=True, on=True):
+def eq(sel=2, name="MID FREQ", value="1.0K", spectrum_on=True, on=True):
     """EQ: a plot page. The output spectrum against the target, the EQ's response on top, a handle per band
     (the one being edited filled, with its line), the compressor's crossover splits dashed."""
     s = Screen()
