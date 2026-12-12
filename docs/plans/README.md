@@ -11,7 +11,7 @@ Preparation for the milestones still to build, written while M4 waits for its ch
 | [SPLASH.md](SPLASH.md) | The power-up splash animation (built 2026-12-11) | [splash.gif](../ux/splash.gif), [splash-sheet.png](../ux/splash-sheet.png) |
 | [NAV.md](NAV.md) | The page tab strip (decided and built 2026-12-11) | [nav-options.png](../ux/plan/nav-options.png) |
 | [MATCH.md](MATCH.md) | The reference as a target on each knob; simpler capture; knob map (approved 2026-12-12, K1 becomes LOW; first part of M7) | [all-match.png](../ux/plan/match/all-match.png) (12) |
-| [TARGETS.md](TARGETS.md) | Target-first UX for the whole module: presets carry targets, rolling targets, SHIFT layer, creative-only menus with DETAIL, the new ring (proposed 2026-12-12 with the user's knob map, decisions P1-P9) | [all-targets.png](../ux/plan/targets/all-targets.png) (14) |
+| [TARGETS.md](TARGETS.md) | Target-first UX for the whole module: presets carry targets, rolling targets, SHIFT layer, creative-only menus with DETAIL, the new ring (proposed 2026-12-12 with the user's knob map, decisions P1-P9) | [all-targets.png](../ux/plan/targets/all-targets.png) (16) |
 
 ## The proposed screens
 

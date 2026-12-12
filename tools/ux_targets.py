@@ -23,7 +23,7 @@ ROOT = ux.ROOT
 
 
 def shift_badge(s, x=80, y1=8):
-    """SHIFT while an encoder is held: outlined 4x6 (inverted 4x6 is unreadable), before the pips."""
+    """SHIFT while the left encoder is held: outlined 4x6 (inverted 4x6 is unreadable), before the pips."""
     s.rect(x, 0, x + 25, y1)
     s.text(x + 3, 2 if y1 == 8 else 1, "SHIFT", F4)
 
@@ -47,6 +47,12 @@ def touch_plain(tag, name, value, unit, line1, line2, pos, tgt=None, centred=Fal
     if tgt is not None:
         um.target_tick(s, tgt, state, now=pos)
     return s
+
+
+def touch_low():
+    """K3: LOW, the low shelf, centred on its BASE, the target below it."""
+    return touch_plain("K3", "LOW", "+3.0", "dB", "P3 -1.5DB", "DOWN 4.5DB", 0.5 + 3.0 / 36, 0.5 - 1.5 / 36,
+                       centred=True)
 
 
 def touch_mid():
@@ -77,9 +83,9 @@ def touch_shift_tilt():
 
 
 def touch_shift_grid():
-    """Holding an encoder, K3 moves GRID (glitch): the bar cut at the grid values, no target."""
+    """Holding the left encoder, K1 moves GRID (glitch): the bar cut at the grid values, no target."""
     s = Screen()
-    x = s.inv_text(0, 0, "K3", F6)
+    x = s.inv_text(0, 0, "K1", F6)
     s.text(x + 3, 1, "GRID", F6, right=78)
     shift_badge(s)
     beat_pips(s, 1)
@@ -141,7 +147,7 @@ def home_match8():
 
 
 def home_shift():
-    """HOME while an encoder is held: SHIFT in place of the preset name, so the layer is never a guess."""
+    """HOME while the left encoder is held: SHIFT in place of the preset name, so the layer is never a guess."""
     s = ux.home()
     s.rect(76, 0, 104, 7, fill=True, on=False)
     shift_badge(s, 78, y1=7)
@@ -239,6 +245,17 @@ def match_target():
     return s
 
 
+def sat_on_item():
+    """Block on/off is each block page's first item now (the left press is SHIFT): SAT, ON."""
+    s = ux.sat_panel("TAPE")
+    s.rect(0, 0, 77, 31, fill=True, on=False)
+    s.rect(78, 0, 127, 9, fill=True, on=False)
+    header(s, "SAT", "SAT", beat=0)
+    focus_value(s, "ON", "")
+    footer(s, 0, 3, "TYPE TAPE")
+    return s
+
+
 def system_detail():
     """SYSTEM -> DETAIL: OFF shows each page's creative settings only; ON shows every setting, as today."""
     s = Screen()
@@ -256,17 +273,19 @@ def system_detail():
 SCREENS = [
     ("touch-in", "Mini L: IN (silent to +12 dB), with the level target", touch_in),
     ("touch-variation", "K2: VARIATION (by type)", touch_variation),
+    ("touch-low", "K3: LOW shelf, with its target", touch_low),
     ("touch-mid", "K4: MID (bell gain), with its target", touch_mid),
     ("touch-high", "K5: HIGH shelf, on target", touch_high),
     ("touch-shift-tilt", "SHIFT + K5: TILT, with its target", touch_shift_tilt),
     ("touch-shift-width", "SHIFT + K8: WIDTH (new), with its target", touch_width),
-    ("touch-shift-grid", "SHIFT + K3: GLITCH GRID (no target)", touch_shift_grid),
-    ("home-shift", "HOME while an encoder is held: SHIFT", home_shift),
+    ("touch-shift-grid", "SHIFT + K1: GLITCH GRID (no target)", touch_shift_grid),
+    ("home-shift", "HOME while the left encoder is held: SHIFT", home_shift),
     ("home-match8", "HOME, MATCH view: all eight targets", home_match8),
     ("tone", "TONE (EQ), DETAIL off: frequencies only; dotted = the targets' curve", tone_page),
     ("comp-creative", "COMP, DETAIL off: 6 creative items", comp_creative),
     ("preset-take", "PRESETS: TAKE (ALL / SOUND / TARGET)", preset_take),
     ("match-target", "MATCH page: the target in use", match_target),
+    ("sat-on", "SAT: block on/off as the first item", sat_on_item),
     ("system-detail", "SYSTEM: DETAIL (OFF = creative settings only)", system_detail),
 ]
 

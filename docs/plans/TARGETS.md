@@ -4,9 +4,9 @@ A plan, not built. It widens [MATCH.md](MATCH.md) (approved 2026-12-12) from the
 
 > This should be a design philosophy for the module mastering chain, as fiddling with granular settings is impossible live on such a tiny screen. Presets include a reference spectrum and multi-band RMS target. POLLEN listens to input and calculates rolling targets for limiter, multi band compressor, EQ (low/high shelf, low, med, high bands, tilt). Knobs (apart from glitch) are designed to quickly match input audio to output, but put control in the hands of the user. Shift options can be used for secondary effects. Menu settings are for creative options (e.g. compression type, attack and release, saturation type) but not for anything that would need fine-tuning during a performance.
 
-Revised the same day with the user's knob map (below: glitches held on the button, no CHANCE knob; K2 VARIATION, K3 TYPE; K4 and K5 EQ; mini L the input level).
+Revised the same day with the user's knob map (below: glitches held on the button, no CHANCE knob; K1 TYPE, K2 VARIATION; K3, K4 and K5 the EQ together; mini L the input level) and SHIFT on the **left encoder**, whose press then does nothing else (block on/off and the jump to HOME move).
 
-Screens: [all-targets.png](../ux/plan/targets/all-targets.png) (14, `python3 tools/ux_targets.py`), plus MATCH.md's 12 ([all-match.png](../ux/plan/match/all-match.png)).
+Screens: [all-targets.png](../ux/plan/targets/all-targets.png) (16, `python3 tools/ux_targets.py`), plus MATCH.md's 12 ([all-match.png](../ux/plan/match/all-match.png)).
 
 ![Target-first screens](../ux/plan/targets/all-targets.png)
 
@@ -21,16 +21,16 @@ Screens: [all-targets.png](../ux/plan/targets/all-targets.png) (14, `python3 too
 
 ## Targets and the knobs
 
-The knob map is the user's (2026-12-12, after MATCH): "Instead of chance, glitches should be momentary by holding the top button. K2 should control glitch variation which would vary by type, K3 can remain glitch type. K4 and K5 can be used for EQ, freeing up mini L to control input volume (full right should be +12 dB, full left silent)."
+The knob map is the user's (2026-12-12, after MATCH): "Instead of chance, glitches should be momentary by holding the top button. K2 should control glitch variation which would vary by type, K3 can remain glitch type. K4 and K5 can be used for EQ, freeing up mini L to control input volume (full right should be +12 dB, full left silent)." Then: "Swap K1 and K3 in your plan so all EQ settings are together." So the glitch is on K1-K2 and the EQ on K3-K5.
 
 Nine rolling targets. How each is found is in MATCH.md (Which knobs a reference can predict). The tone targets are fitted in order, so each knob has one job and the targets stay steady: TILT on the broad slope (200 Hz-5 kHz), then the two shelves on what's left at the ends, then MID on what's left in the middle.
 
-| Control | Turn | Target | Hold an encoder + turn (SHIFT) | Target |
+| Control | Turn | Target | Hold the left encoder + turn (SHIFT) | Target |
 |---|---|---|---|---|
 | **FREEZE button** | **Glitch while held** (momentary, waits for QUANTISE); its gate jack the same | | | |
-| **K1** | **LOW** (low shelf, centred on BASE) | Low band against the mid | **HPF** (a sub-cut sweep, OFF to 300 Hz) | none |
+| **K1** | **TYPE** | (glitch) | **GRID** | (glitch) |
 | **K2** | **VARIATION**: what it does depends on the type (UX.md's per-type table) | (glitch) | **DECAY / PITCH** (was K5: DECAY to full over the first half, then PITCH down) | (glitch) |
-| **K3** | **TYPE** | (glitch) | **GRID** | (glitch) |
+| **K3** | **LOW** (low shelf, centred on BASE) | Low band against the mid | **HPF** (a sub-cut sweep, OFF to 300 Hz) | none |
 | **K4** | **MID** (bell gain at MID FREQ, centred on BASE) | Mid band against its neighbours | **MID FREQ** (a sweep of the bell, 100 Hz-8 kHz) | none |
 | **K5** | **HIGH** (high shelf, centred on BASE) | High band against the mid | **TILT** | The broad slope |
 | **K6** | **COMP** (drive into all bands) | Loudness range | **BALANCE**: drive tilted between the low and high bands (mid as the pivot) | Low band's loudness range against the high band's |
@@ -41,18 +41,29 @@ Nine rolling targets. How each is found is in MATCH.md (Which knobs a reference 
 
 - **Glitches:** the button is the trigger, held for as long as you want the glitch (MOMENT, the default since M6). CHANCE leaves the knobs, and so does ONE SHOT's need for a knob. CHANCE, TRIGGER (ONE SHOT) and LENGTH stay on the GLITCH page with DETAIL on (CHANCE at 0 by default), so F8 LIVE's auto-glitch can still be built; drop them entirely if you'd rather (P8).
 - **IN on mini L:** silent below 2% of the travel (under the knob's noise), then -48 dB to +12 dB in even dB steps, unity at 80% (about two o'clock). IN TRIM's BASE stays in SYSTEM with DETAIL on, as an offset for a very hot or quiet source, 0 by default. This replaces MATCH.md's SET LEVEL: the mini's target tick shows the level, and the hand sets it. The input gate still keys before it (fix list F3).
-- **EQ on three big knobs** (LOW, MID, HIGH, DJ-style, each with a target and CV) is what the three-band RMS target needs; TILT moves to SHIFT + K5, where it still has its target. The shifts on K1 and K4 are the performance sweeps (HPF, MID FREQ): secondary effects, no targets.
-- **GRID** gets a knob at last (SHIFT + K3); D7 / G3 kept it page-only for want of one.
+- **EQ on three neighbouring big knobs** (K3 LOW, K4 MID, K5 HIGH, DJ-style, each with a target and CV) is what the three-band RMS target needs; TILT moves to SHIFT + K5, where it still has its target. The shifts on K3 and K4 are the performance sweeps (HPF, MID FREQ): secondary effects, no targets.
+- **GRID** gets a knob at last (SHIFT + K1, under TYPE); D7 / G3 kept it page-only for want of one.
 
 **WIDTH** is the one new piece of DSP: a mid/side gain on the side signal before the limiter (smoothed, about 20 instructions a sample, under 0.1% of the CPU). A reference's side energy is something the scope already measures (CHANNEL SIDE), and width drifting is one of the things a small PA mix and a club mix differ in.
 
-### SHIFT
+### SHIFT on the left encoder
 
-- **Hold either encoder** and turn a knob: the knob moves its shift parameter. Header: `SHIFT`, outlined, while the encoder is held (on HOME it takes the preset name's place). The touch view shows the shift parameter, with its target if it has one.
-- If a knob moved while the encoder was down, letting go does nothing (no click, no 0.8 s hold action). Otherwise the encoder works exactly as now.
-- **No jumps either way.** While SHIFT is held, the primary parameter stays where it was, and the knob moves the shift parameter by as much as it travels (relative, from its BASE). On release the primary's BASE takes up the knob's move, so the primary carries on from the value it had (it keeps its value; its BASE has shifted). MATCH resets BASEs anyway.
+The user (2026-12-12): hold an encoder as shift "if (and only if) that encoder press isn't needed for a menu function. Left menu click currently used to disable chain, this should be moved." So the **left encoder's press is SHIFT and nothing else**:
+
+| Left encoder | Today | Proposed |
+|---|---|---|
+| Turn | Change page | Change page (as now) |
+| Click | Block on/off (GLITCH, EQ, COMP, SAT, LIMIT); elsewhere back to the first item | **Nothing.** Block on/off is the **first item** on each block page (`ON` / `OFF`, the parameters already exist: `kGlitchOn`, `kEqOn` ...), reached with a right click and a turn, so a stray press can't drop a block mid-set. BYPASS (all of Pollen) stays on SYSTEM |
+| Hold | Back to HOME (after 0.8 s) | **SHIFT** for as long as it is held, from the moment it goes down. Back to HOME is now **SHIFT + a left turn** (either way, one detent) |
+| Held + knob | | The knob's shift parameter |
+
+The right encoder is unchanged: turn edits, click moves to the next item, hold resets (on MATCH: freeze).
+
+- While the left encoder is down, the header shows `SHIFT`, outlined (on HOME it takes the preset name's place), at once, with no 0.8 s wait. The touch view shows the shift parameter, with its target if it has one.
+- **No jumps either way.** While SHIFT is held, the primary parameter stays where it was, and the knob moves the shift parameter by as much as it travels (relative, from its BASE). On release the primary's BASE takes up the knob's move, so the primary carries on from the value it had. MATCH resets BASEs anyway.
 - CV on a knob's jack always drives the primary parameter.
-- Why not a panel button: each shares its input with its jack, and the hardware can't tell a press from a gate (HARDWARE.md). FREEZE is now the glitch, held; SYNC with a clock patched would merge into the clock and break the lock, which is when you're performing. The encoders are the only buttons that are always free (decision P1).
+- Safe boot still holds the left encoder at power-up (before the UI runs, so it doesn't clash).
+- Why not a panel button: each shares its input with its jack, and the hardware can't tell a press from a gate (HARDWARE.md). FREEZE is now the glitch, held; SYNC with a clock patched would merge into the clock and break the lock.
 
 ## Presets carry their target
 
@@ -97,6 +108,7 @@ DETAIL **off** (the default) shows the creative items; **on** shows everything, 
 | CV, MIDI, KNOBS | As planned (rig pages) | |
 | SYSTEM | BYPASS, **DETAIL**, GATE, BRIGHTNESS, SAVER, BOOT, INIT ALL | IN TRIM BASE (an offset under mini L), DEBUG PAGE |
 
+- **Block pages start with ON** (GLITCH, TONE, COMP, SAT, LIMIT): the block's on/off, which the left click used to do. Counted in addition to the lists above.
 - **MAKEUP gets an AUTO value** at the bottom of its range, and AUTO is the default: each band's makeup follows its own average gain reduction (slow, 3 s), so compressing harder doesn't drop a band and the band balance stays with the EQ knobs. It's the OUT DELAY AUTO pattern (`flag::kAutoAtMin`). A number is still there with DETAIL on. The compressor rule holds: the same on every character, and nothing is overridden behind the user's back (P6).
 - **BAND = ALL** stays on COMP. With fewer items it's quicker: CHARACTER, RATIO, ATTACK and RELEASE for all three bands are four turns.
 - **Nothing is removed.** DETAIL hides items; it doesn't reset them. Presets keep every value.
@@ -117,9 +129,10 @@ DETAIL **off** (the default) shows the creative items; **on** shows everything, 
 |---|---|
 | UX.md: presets hold the sound, not the scope's references | Presets hold the sound and its target (scope *settings* still stay out) |
 | R6: genre targets in SCOPE's slots | In the presets; R1-R4 retired |
-| G3 / D7: GRID page-only, no knob | GRID on SHIFT + K3 |
-| M6 knobs: K2 CHANCE, K4 VARIATION, K5 DECAY / PITCH | K2 VARIATION, DECAY / PITCH on SHIFT + K2, CHANCE page-only (DETAIL); glitches held on the button |
-| MATCH.md T1: K1 LOW, IN TRIM to SYSTEM with SET LEVEL; TILT on mini L | K1 LOW, K4 MID, K5 HIGH, TILT on SHIFT + K5; IN on mini L (silent to +12 dB) with a level target; SET LEVEL dropped |
+| G3 / D7: GRID page-only, no knob | GRID on SHIFT + K1 |
+| UX.md: left click switches a block, left hold goes HOME | Left press is SHIFT only; block on/off is each block page's first item; SHIFT + left turn goes HOME |
+| M6 knobs: K2 CHANCE, K3 TYPE, K4 VARIATION, K5 DECAY / PITCH | K1 TYPE, K2 VARIATION, DECAY / PITCH on SHIFT + K2, CHANCE page-only (DETAIL); glitches held on the button |
+| MATCH.md T1: K1 LOW, IN TRIM to SYSTEM with SET LEVEL; TILT on mini L | K3 LOW, K4 MID, K5 HIGH, TILT on SHIFT + K5; IN on mini L (silent to +12 dB) with a level target; SET LEVEL dropped |
 | MATCH.md T2: HOME MATCH with four rows | Eight targets in two columns |
 | MATCH.md T4: REF with R1-R4 and curves | TARGET (the preset's), curves via TAKE |
 | UX.md page ring | MATCH and TONE renamed; PRESETS after the sound pages |
@@ -133,9 +146,9 @@ All of it is **M7, part 1** in place of MATCH alone (after PRs 9 and 10 and M4's
 | 0 | M4's module checks | The module |
 | 1 | Targets: measurement, `core/match.h`, all eight solvers (tone fit in order, LIMIT, COMP and BALANCE, WIDTH), the target record | Host: MATCH.md's predictor checks, plus HIGH, MID and WIDTH within 0.5 dB on the corpus |
 | 2 | Presets v2 (sound + target), TAKE, R1-R4 retired (their contents offered as user presets on first boot), factory targets as placeholders until M9 | Host: round trip, power-cut tests as for presets today |
-| 3 | The knob map (K2 VARIATION, K4 MID, K5 HIGH, mini L IN), SHIFT (either encoder), the eight shift parameters, BASE take-up, WIDTH (DSP, click test) | Host: no jump on shift or release (`run::ClickResidual`), encoder actions suppressed after a shifted turn |
+| 3 | The knob map (K1 TYPE, K2 VARIATION, K3 LOW, K4 MID, K5 HIGH, mini L IN), SHIFT on the left encoder (its click and hold retired, block on/off as each page's first item, SHIFT + left turn to HOME), the eight shift parameters, BASE take-up, WIDTH (DSP, click test) | Host: no jump on shift or release (`run::ClickResidual`); a left press changes nothing on its own |
 | 4 | Pages: DETAIL, the creative lists, MAKEUP AUTO, the ring order and names, TONE's targets' curve, HOME MATCH (8), MATCH page | `make screens` against the mock-ups |
-| 5 | Docs: UX.md, SCOPE.md, the manual (PR 10's chapters), LABELS.md (new stickers for K1, K2, K4, K5, mini L and the shift legend), the MIDI default map | |
+| 5 | Docs: UX.md (controls table), SCOPE.md, the manual (PR 10's chapters), LABELS.md (new stickers for K1-K5, mini L, the shift legend and the left encoder's `SHIFT`), the MIDI default map | |
 | 6 | The match drill on the module (MATCH.md), now with all eight targets | The module |
 
 **Done when** (replacing MATCH's line in ROADMAP M7): the match drill brings every band within ±1 dB, PLR within 1 dB and width within 10% in under a minute from HOME; DETAIL off leaves no page with more than 9 items; SHIFT never moves a parameter that isn't the shifted one; old presets load (with no target: `NO TARGET` until one is captured or taken).
@@ -144,7 +157,7 @@ All of it is **M7, part 1** in place of MATCH alone (after PRs 9 and 10 and M4's
 
 | ID | Question | Recommended |
 |---|---|---|
-| P1 | SHIFT = hold either encoder (the panel buttons share their jacks, so SYNC would break a patched clock)? | Yes |
+| P1 | SHIFT = hold the left encoder, its press doing nothing else: block on/off becomes each block page's first item, HOME is SHIFT + a left turn? | Yes (the user's condition, 2026-12-12) |
 | P2 | Presets carry their target; R1-R4 retire; PRESETS gets TAKE (ALL / SOUND / TARGET); F1-F8 carry their reference's target? | Yes |
 | P3 | DETAIL in SYSTEM, off by default: pages show creative items only, every setting stays reachable? | Yes |
 | P4 | The shift layer as in the table: HPF, DECAY / PITCH, GRID, MID FREQ, TILT, BALANCE, SAT MIX, WIDTH (new DSP); none on the minis? | Yes |
