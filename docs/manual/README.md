@@ -1,6 +1,6 @@
 # Pollen user manual
 
-Pollen is firmware for the dsp.coffee **Kali** Eurorack module. It turns the Kali into a glitch and beat-repeat engine followed by a mastering chain (EQ, a three-band compressor, saturation and a limiter), with a spectrum scope to compare your mix against a reference.
+Pollen is firmware for the dsp.coffee **Kali** Eurorack module. It turns the Kali into a glitch and beat-repeat engine followed by a mastering chain (EQ, a three-band compressor, saturation and a limiter), that listens to your mix and shows each knob where it would have to go to match a target.
 
 ![The power-up screen](img/boot.png)
 
@@ -9,11 +9,11 @@ Pollen is firmware for the dsp.coffee **Kali** Eurorack module. It turns the Kal
 1. [Meet Pollen](01-meet-pollen.md): what it does, the signal path, what's on the panel
 2. [Install](02-install.md): stickers, flashing, first power-up
 3. [First patch](03-first-patch.md): sound through in five steps
-4. [Playing it](04-playing.md): encoders, pages, knobs, the touch view, three turns
-5. [The pages](05-pages.md): every page and every setting, in ring order
+4. [Playing it](04-playing.md): encoders, pages, knobs, SHIFT, targets, three turns
+5. [The pages](05-pages.md): every page and every setting, in ring order, MATCH among them
 6. [Clock](06-clock.md): patching a clock, taps, HOLD, Clock L
-7. [Glitch](07-glitch.md): the ten types, triggers, CHANCE, QUANTISE
-8. [Presets and the saved state](08-presets.md): what a preset holds, power-up, safe boot
+7. [Glitch](07-glitch.md): holding FREEZE, the ten types, VARIATION, GLT QUANT
+8. [Presets and the saved state](08-presets.md): the sound and its target, TAKE, power-up, safe boot
 9. [CV and MIDI](09-cv-midi.md): the outputs now, routing and MIDI from v0.5
 10. [In a set](10-in-a-set.md): short recipes
 11. [Updating and troubleshooting](11-updating-troubleshooting.md)
@@ -31,8 +31,8 @@ The manual writes the three kinds of thing you deal with in three ways:
 | Written as | Means | Example |
 |---|---|---|
 | `THRESH` | A word on the screen: a page tag, an item, a value | `CMP`, `RATIO`, `4:1` |
-| **K7 SAT** | A label on the panel (the sticker; the stock label is in [Install](02-install.md#stickers)) | **K1 IN TRIM**, **OUT L**, **FREEZE** |
-| **PAGE turn**, **VALUE hold** | An encoder gesture. **PAGE** is the left encoder (where you are), **VALUE** the right one (what you change) | **PAGE hold** goes back to HOME |
+| **K7 SAT** | A label on the panel (the sticker; the stock label is in [Install](02-install.md#stickers)) | **K3 LOW**, **OUT L**, **FREEZE** |
+| **PAGE turn**, **VALUE hold** | An encoder gesture. **PAGE** is the left encoder (where you are; held, SHIFT), **VALUE** the right one (what you change) | **VALUE hold** resets an item |
 
 Anything you can't undo asks for three turns of **VALUE**: `-` `>` `>>` `GO`.
 

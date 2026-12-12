@@ -1448,10 +1448,10 @@ TEST(ui_detail_off_shows_the_creative_settings)
         const char* names; // the parameters listed, in order ("" for an action)
     };
     const Want want[] = {
-        {core::Page::kEq, "EQ,HPF,LOW FREQ,MID FREQ,MID Q,HIGH FREQ"},
-        {core::Page::kComp, "COMP,,CHAR,RATIO,ATTACK,RELEASE,STEREO"},
-        {core::Page::kSat, "SAT,TYPE,MIX"},
-        {core::Page::kLimit, "LIMIT,LOOKAHEAD,RELEASE,REL MODE"},
+        {core::Page::kEq, "BLOCK,HPF,LOW FREQ,MID FREQ,MID Q,HIGH FREQ"},
+        {core::Page::kComp, "BLOCK,,CHAR,RATIO,ATTACK,RELEASE,STEREO"},
+        {core::Page::kSat, "BLOCK,TYPE,MIX"},
+        {core::Page::kLimit, "BLOCK,LOOKAHEAD,RELEASE,REL MODE"},
         {core::Page::kClock, "CLK OUT,INT BPM,DOWNBEAT,GLT QUANT"},
         {core::Page::kSystem, "BYPASS,DETAIL,GATE,BRIGHTNESS,SAVER,BOOT,,"},
         {core::Page::kKnobs, "TYPE,VARIATION,KNOB POP,DECAY,GLT FILTER"}, // the mastering BASEs are MATCH's

@@ -45,13 +45,15 @@ CHAPTERS = ["01-meet-pollen.md", "02-install.md", "03-first-patch.md", "04-playi
 # ---- the parameter table --------------------------------------------------------------------
 UNITS = {0: "", 1: "dB", 2: "Hz", 3: "ms", 4: "%", 5: "", 6: "min", 7: "s", 8: "dB/oct", 9: "dB/s",
          10: "BPM", 11: "beats"}
-F_KNOB, F_PRESET, F_BAND = 1, 8, 64
-PAGE_NUM = {"HOME": 1, "MATCH": 2, "GLITCH": 3, "CLOCK": 4, "EQ": 5, "COMP": 6, "SAT": 7, "LIMIT": 8,
+F_KNOB, F_PRESET, F_BAND, F_DETAIL = 1, 8, 64, 512
+PAGE_NUM = {"HOME": 1, "MATCH": 2, "CLOCK": 4, "TONE": 5, "COMP": 6, "SAT": 7, "LIMIT": 8,
             "CV": 9, "KNOBS": 10, "PRESETS": 11, "SYSTEM": 12, "DEBUG": 13}
-KNOB_OF = {("IN TRIM", 12): "K1", ("CHANCE", 3): "K2", ("TYPE", 3): "K3", ("VARIATION", 3): "K4",
-           ("DECAY", 3): "K5", ("COMP", 10): "K6", ("DRIVE", 7): "K7", ("LIMIT", 8): "K8",
-           ("TILT", 5): "ML", ("OUTPUT", 10): "MR"}
-BLOCKS = ("GLITCH", "EQ", "COMP", "SAT", "LIMIT")
+# Which control moves a setting (core/engine_map.h kKnobSlots): the knob, or SHIFT (hold PAGE) + the knob.
+KNOB_OF = {("LOW GAIN", 5): "K3", ("MID GAIN", 5): "K4", ("HIGH GAIN", 5): "K5", ("COMP", 10): "K6",
+           ("DRIVE", 7): "K7", ("WIDTH", 10): "K8", ("IN TRIM", 12): "ML", ("LIMIT", 8): "MR",
+           ("GRID", 4): "⇧K1", ("DECAY", 10): "⇧K2", ("HPF", 5): "⇧K3", ("MID FREQ", 5): "⇧K4",
+           ("TILT", 5): "⇧K5", ("BALANCE", 6): "⇧K6", ("MIX", 7): "⇧K7", ("GLT FILTER", 10): "⇧K8"}
+BLOCKS = ("TONE", "COMP", "SAT", "LIMIT")
 
 
 def load_params():
@@ -79,19 +81,18 @@ def page_params(page):
     """The parameters listed on `page`, in VALUE-click order, one per band setting."""
     seen, out = set(), []
     for p in sorted((p for p in P if p["page"] == PAGE_NUM[page]), key=lambda p: (p["order"], p["id"])):
-        if page in BLOCKS and p["order"] == 0 and p["names"] == ["OFF", "ON"]:
-            continue  # the block's own switch: PAGE click
         if p["name"] in seen:
             continue
         seen.add(p["name"])
         out.append(dict(name=p["name"], rng=rng(p), dflt=p["def"], knob=KNOB_OF.get((p["name"], p["page"]), ""),
-                        band=bool(p["flags"] & F_BAND), order=p["order"], preset=bool(p["flags"] & F_PRESET)))
+                        band=bool(p["flags"] & F_BAND), order=p["order"], preset=bool(p["flags"] & F_PRESET),
+                        detail=bool(p["flags"] & F_DETAIL)))
     return out
 
 
 # ---- the pages, in ring order: what the quick reference and the checks know about them ------------
-def item(name, r, d="", m7=False, order=99.0):
-    return dict(name=name, rng=r, dflt=d, knob="", band=False, order=order, m7=m7)
+def item(name, r, d="", m7=False, order=99.0, detail=False):
+    return dict(name=name, rng=r, dflt=d, knob="", band=False, order=order, m7=m7, detail=detail)
 
 
 def pages():
@@ -104,9 +105,9 @@ def pages():
         return its
 
     return [
-        dict(name="HOME", tag="HOM", img="home.png", what="Tempo, grid, preset, gain reduction, levels, glitch box.",
+        dict(name="HOME", tag="HOM", img="home-match.png", what="Tempo, preset, glitch box; METERS, BIG or the targets (MATCH).",
              items=[], enc=[("VALUE", "turn", "view: METERS / BIG / MATCH")]),
-        dict(name="MATCH", tag="MAT", img="scope-overlay.png", what="The target: a take, MATCH, the spectrum against it.",
+        dict(name="MATCH", tag="MAT", img="scope-overlay.png", what="The target: take one, MATCH to it, its spectrum against yours.",
              items=with_items("MATCH", [item("TARGET", "read only", order=-3),
                                         item("CAPTURE", "turn right: OUT, left: IN", order=-2),
                                         item("MATCH", "three turns", order=-1)]),
@@ -114,8 +115,8 @@ def pages():
         dict(name="CLOCK", tag="CLK", img="clock.png", what="Clock in on SYNC, taps, Clock L out.",
              items=with_items("CLOCK", [item("SOURCE", "AUTO / SYNC / MIDI", "AUTO", m7=True, order=-1)],
                               patch={"DOWNBEAT": dict(dflt="0 (not saved)")})),
-        dict(name="EQ", tag="EQ", img="eq-scope.png", what="HPF, low shelf, bell, high shelf over the live spectrum.",
-             items=with_items("EQ"), sound=True, block=True),
+        dict(name="TONE", tag="TON", img="eq-targets.png", what="HPF, shelves, mid bell, tilt over the spectrum and the target.",
+             items=with_items("TONE"), sound=True, block=True),
         dict(name="COMP", tag="CMP", img="comp.png", what="Three bands, each VCA / FET / OPTO.",
              items=with_items("COMP", [item("BAND", "LO / MD / HI / ALL, for CHAR … MUTE", "MD", order=0.5)]),
              sound=True, block=True),
@@ -123,20 +124,20 @@ def pages():
              items=with_items("SAT"), sound=True, block=True),
         dict(name="LIMIT", tag="LIM", img="limit-hist.png", what="Lookahead limiter; CEILING lands on 0 dBFS.",
              items=with_items("LIMIT"), sound=True, block=True),
+        dict(name="PRESETS", tag="PRE", img="preset-take.png", what="Load and save the sound and its target.",
+             items=[item("SLOT", "F1-F8 factory, U1-U16 user", order=0), item("TAKE", "ALL / SOUND / TARGET", "ALL", order=0.5),
+                    item("LOAD", "three turns", order=1),
+                    item("SAVE", "three turns, user slots only", order=2)]),
         dict(name="CV", tag="CV", img="cv-out.png", status="v0.5", what="Routes the six CV outs and two clock outs.",
              items=[item("OUT", "1-6, CL, CR", "1", True, 0),
                     item("SOURCE", "OFF, GR LO/MD/HI/LIM, DIFF L/M/H, ENV, RANDOM, IN/OUT LVL, BEAT, BAR", "", True, 1),
                     item("POLARITY", "+ / − / ±", "", True, 2), item("OFFSET", "−5 … +5 V", "0", True, 3)]),
-        dict(name="KNOBS", tag="KNB", img="knobs.png", what="Every knob's BASE in one place; KNOB POP.",
-             items=[item("K1 … K8, ML, MR", "each knob's BASE", order=-1)] + with_items("KNOBS")),
         dict(name="MIDI", tag="MID", img="midi.png", status="v0.5", what="CC learn and program change on the TRS jack.",
              items=[item("CHANNEL", "1-16 / OMNI", "1", True, 0), item("LEARN", "OFF / ON", "OFF", True, 1),
                     item("CLEAR LEARN", "three turns", "", True, 2), item("PROG CHANGE", "OFF / ON", "ON", True, 3)]),
-        dict(name="PRESETS", tag="PRE", img="preset-load.png", what="Load and save the sound.",
-             items=[item("SLOT", "F1-F8 factory, U1-U16 user", order=0), item("TAKE", "ALL / SOUND / TARGET", "ALL", order=0.5),
-                    item("LOAD", "three turns", order=1),
-                    item("SAVE", "three turns, user slots only", order=2)]),
-        dict(name="SYSTEM", tag="SYS", img="system.png", what="Bypass, trim, gate, screen, power-up.",
+        dict(name="KNOBS", tag="KNB", img="knobs.png", what="Every knob's BASE in one place; KNOB POP.",
+             items=[item("K1 … K8, ML, MR", "each knob's BASE", order=-1)] + with_items("KNOBS")),
+        dict(name="SYSTEM", tag="SYS", img="system.png", what="Bypass, DETAIL, gate, screen, power-up.",
              items=with_items("SYSTEM", [item("INIT ALL", "three turns", order=5.5), item("VERSION", "read only", order=5.6)])),
         dict(name="DEBUG", tag="DBG", img="debug.png", what="CPU per stage, frame time. Only with DEBUG PAGE ON.",
              items=[], enc=[("VALUE", "hold", "clear the peaks")]),
@@ -203,16 +204,16 @@ def head(title, extra_css=""):
 
 
 # ---- the quick reference ---------------------------------------------------------------------------
-KNOBS = [("K1", "META 1", "IN TRIM", "0 … +24 dB on SYSTEM's BASE"),
-         ("K2", "META 2", "CHANCE", "0 … 100%: auto-glitch, once per LENGTH"),
-         ("K3", "LFO RATE", "TYPE", "scans the ten types from the BASE"),
-         ("K4", "L TIME", "VARIATION", "each type's own amount"),
-         ("K5", "R TIME", "DECAY / PITCH", "DECAY to 100%, then PITCH to −12 st"),
-         ("K6", "CUTOFF", "COMP", "0 … 36 dB into all three bands"),
-         ("K7", "FEEDBACK", "SAT", "DRIVE 0 … 48 dB"),
-         ("K8", "MIX", "LIMIT", "0 … 30 dB into the limiter"),
-         ("ML", "LFO ADJ", "TILT", "−12 … +12 dB, centre flat · no CV"),
-         ("MR", "DELAY ADJ", "OUTPUT", "fully right = 0 dB, left = silent · no CV")]
+KNOBS = [("K1", "META 1", "TYPE", "the ten glitch types, then RANDOM · ⇧ GRID"),
+         ("K2", "META 2", "VARIATION", "the type's one amount · ⇧ DECAY, then PITCH"),
+         ("K3", "LFO RATE", "LOW", "low shelf ±12 dB, centred · ⇧ HPF"),
+         ("K4", "L TIME", "MID", "mid bell ±12 dB, centred · ⇧ MID FREQ"),
+         ("K5", "R TIME", "HIGH", "high shelf ±12 dB, centred · ⇧ TILT"),
+         ("K6", "CUTOFF", "COMP", "0 … 36 dB into all three bands · ⇧ BALANCE"),
+         ("K7", "FEEDBACK", "SAT", "DRIVE 0 … 48 dB · ⇧ MIX"),
+         ("K8", "MIX", "WIDTH", "0 … 200%, centred · ⇧ the glitch's filter"),
+         ("ML", "LFO ADJ", "IN", "silent, −48 … +12 dB, unity at 80% · no CV"),
+         ("MR", "DELAY ADJ", "LIMIT", "0 … 30 dB into the limiter · no CV")]
 OUTS = [("CV 1", "LFO 1", "GR LO", "gain reduction, low band", "v0.5"),
         ("CV 2", "LFO 2", "GR MID", "gain reduction, mid band", "v0.5"),
         ("CV 3", "LFO 3", "GR HI", "gain reduction, high band", "v0.5"),
@@ -221,9 +222,9 @@ OUTS = [("CV 1", "LFO 1", "GR LO", "gain reduction, low band", "v0.5"),
         ("CV 6", "LFO 6", "RANDOM", "new value each glitch, 0 … +5 V", ""),
         ("CL", "L TIME out", "CLOCK OUT", "CLK OUT division, 0 / +5 V", ""),
         ("CR", "R TIME out", "GLITCH GATE", "high while a glitch plays", "")]
-FLOW = [("IN L/R", None), ("IN TRIM", "K1"), ("GATE", ""), ("GLITCH", "K2-K5"), ("EQ", "ML tilt"), ("COMP", "K6"),
-        ("SAT", "K7"), ("LIMIT", "K8"), ("OUTPUT", "MR"), ("OUT L/R", None)]
-COLS = [["HOME", "MATCH", "CLOCK"], ["EQ", "COMP", "SAT"], ["LIMIT", "PRESETS", "CV"],
+FLOW = [("IN L/R", None), ("IN", "ML"), ("GATE", ""), ("GLITCH", "K1 K2 FRZ"), ("TONE", "K3-K5"), ("COMP", "K6"),
+        ("SAT", "K7"), ("WIDTH", "K8"), ("LIMIT", "MR"), ("OUT L/R", None)]
+COLS = [["HOME", "MATCH", "CLOCK"], ["TONE", "COMP", "SAT"], ["LIMIT", "PRESETS", "CV"],
         ["MIDI", "KNOBS", "SYSTEM", "DEBUG"]]
 
 
@@ -254,7 +255,8 @@ def item_rows(its):
     r = []
     for x in its:
         k = f'<b class="kn">{x["knob"]}</b>' if x["knob"] else ""
-        r.append(f'<tr{" class=m7" if x.get("m7") else ""}><td class="s">{e(x["name"])}{k}</td>'
+        cls = " class=m7" if x.get("m7") else (" class=dt" if x.get("detail") else "")
+        r.append(f'<tr{cls}><td class="s">{e(x["name"])}{k}</td>'
                  f'<td>{e(x["rng"])}</td><td class="d">{e(str(x["dflt"]))}</td></tr>')
     return "".join(r)
 
@@ -263,7 +265,7 @@ def page_card(pg):
     tag = f'<span class="tag{" off" if pg.get("status") else ""}">{pg["tag"]}</span>'
     bd = ('<span class="bd snd">in presets</span>' if pg.get("sound") else "") + \
          (f'<span class="bd m">{pg["status"]}</span>' if pg.get("status") else "")
-    encs = ([("PAGE", "click", "block on / off")] if pg.get("block") else []) + list(pg.get("enc", []))
+    encs = list(pg.get("enc", []))
     chips = "".join(f'<div class="pe">{ges(a, b)} {t}</div>' for a, b, t in encs)
     table = f'<table>{item_rows(pg["items"])}</table>' if pg["items"] else ""
     return (f'<section class="pc"><header>{tag}<h4>{pg["name"]}</h4>{bd}</header><p>{e(pg["what"])}</p>{chips}'
@@ -280,40 +282,41 @@ def quick_reference(version):
 {flow()}
 <div class="qa">
 <section><h5>Big knobs and their CV jacks</h5><table class="io">{io_rows(KNOBS[:8])}</table>
-<p class="nb">A knob <b>adds</b> to its setting's BASE (set on the page or on KNOBS). All knobs fully left = exactly the saved sound. Each CV jack runs through its knob: with a cable in, 0 … +5 V sweeps the knob's range, scaled by the knob; negative CV counts as 0.</p>
+<p class="nb">A knob <b>adds</b> to its setting's BASE (KNOBS; MATCH sets them). LOW, MID, HIGH and WIDTH are centred: knob in the middle = the BASE. <b>⇧</b> = hold <b>PAGE</b> and turn: the knob's second setting, from where it was, with no jump either way. Turning shows the <b>target</b>: <i>UP</i> / <i>DOWN</i>, <i>MATCH</i>. Each CV jack runs through its knob and drives the first setting.</p>
 <h5>Small knobs</h5><table class="io">{io_rows(KNOBS[8:])}</table></section>
 <section><h5>Encoders</h5><div class="encs">
-{enc_box("L", "PAGE", "left encoder · where you are", [("turn", "next / previous page"), ("click", "block on / off on GLT EQ CMP SAT LIM, else the first item"), ("hold", "back to HOME, from anywhere")])}
+{enc_box("L", "PAGE", "left encoder · where you are", [("turn", "next / previous page"), ("hold", "SHIFT (⇧) while down: the knobs' second settings"), ("hold", "⇧ + a PAGE turn: back to HOME")])}
 {enc_box("R", "VALUE", "right encoder · what you change", [("turn", "change the value · HOME: view · MATCH: edit line"), ("click", "next item on the page (wraps)"), ("hold", "back to default · MATCH: freeze")])}
 </div>
 <p class="nb">Choices wrap, numbers stop at their ends. One detent is always the finest step.</p>
 <h5>Buttons and their gate jacks</h5>
 <table class="io"><tr><td class="k">SYNC</td><td><span class="stk">CLOCK / TAP</span><small>SYNC</small></td><td>clock in (PPQN on CLOCK) · the button taps tempo when nothing is patched</td></tr>
-<tr><td class="k">FRZ</td><td><span class="stk">GLITCH</span><small>FREEZE</small></td><td>trigger: MOMENT repeats while held, 1 SHOT plays LENGTH</td></tr></table>
+<tr><td class="k">FRZ</td><td><span class="stk">GLITCH</span><small>FREEZE</small></td><td>hold: the glitch plays from the next GLT QUANT point until you let go</td></tr></table>
 <p class="nb">Button and jack are one input: a press and a gate do the same thing.</p>
 <h5>Three turns for anything you can't undo</h5>
-<div class="three"><span>−</span><span>&gt;</span><span>&gt;&gt;</span><span class="go">GO</span><em>LOAD · SAVE · CAPTURE · INIT ALL · CLEAR LEARN</em></div>
+<div class="three"><span>−</span><span>&gt;</span><span>&gt;&gt;</span><span class="go">GO</span><em>LOAD · SAVE · MATCH · CAPTURE over a target · INIT ALL</em></div>
 <h5>Power-up</h5>
 <ul class="pu"><li>Last state returns, audio fades in over 100 ms. Any encoder skips the 3.6 s splash.</li>
 <li><b>Hold PAGE while powering up</b>: safe boot from defaults (nothing erased).</li>
+<li>SYSTEM → DETAIL ON lists every setting on the pages (·D on side B); OFF, the ones you'd choose live.</li>
 <li>Firmware update: RESET + BOOT on the Patch SM, at the back. There is no menu route.</li></ul></section>
 <section><h5>Outputs</h5><table class="io">{io_rows(OUTS)}</table>
 <h5>Audio</h5>
 <table class="io"><tr><td class="k">IN</td><td><span class="stk">IN L · IN R</span></td><td>IN R normalled to IN L: mono in, both sides</td></tr>
-<tr><td class="k">OUT</td><td><span class="stk">OUT L · OUT R</span></td><td>after the limiter and OUTPUT</td></tr>
+<tr><td class="k">OUT</td><td><span class="stk">OUT L · OUT R</span></td><td>after the limiter: peaks at the ceiling, made up to 0 dBFS</td></tr>
 <tr><td class="k">MIDI</td><td><span class="stk">TRS</span> <i class="ms">v0.5</i></td><td>CC learn, program change, clock</td></tr></table>
 <h5>On the screen</h5>
 <ul class="pu"><li><b>Tag filled</b> = block on, <b>outlined</b> = off.</li>
 <li><b>Pips</b> top right: the beat in the bar. Outlined = locking.</li>
 <li><b>Small square</b> left of the pips: a glitch is playing.</li>
-<li>A turned knob shows itself for 1.2 s (KNOB POP).</li></ul>
-<img src="img/touch-knob.png" alt="Touch view" class="mini"></section></div>
+<li>A turned knob shows itself and its target for 1.2 s (KNOB POP).</li></ul>
+<img src="img/touch-low.png" alt="Touch view with a target" class="mini"></section></div>
 <footer class="qf"><span><i class="ms">v0.5</i> CV routing and MIDI, planned</span><span>github.com/liamjames/pollen · docs/manual</span></footer>
 </div></div>'''
     side_b = f'''<div class="sheet" id="sheetB"><div class="sh">
 <header class="qh b"><div><h3>Quick reference · every page</h3>
-<p>Pollen {e(version)} · side B of 2 · pages in ring order · <b class="kn">K7</b> moved by a knob · <b>bold</b> = default</p></div>{ring}</header>
-<div class="ekey"><div class="L"><span class="eb">L</span><b>PAGE</b> {ICON["turn"]}turn: page {ICON["click"]}click: block on / off {ICON["hold"]}hold: HOME</div>
+<p>Pollen {e(version)} · side B of 2 · pages in ring order · <b class="kn">K7</b> moved by a knob, <b class="kn">⇧K5</b> with SHIFT · ·D listed with DETAIL on · <b>bold</b> = default</p></div>{ring}</header>
+<div class="ekey"><div class="L"><span class="eb">L</span><b>PAGE</b> {ICON["turn"]}turn: page {ICON["hold"]}hold: SHIFT · ⇧ + turn: HOME</div>
 <div class="R"><span class="eb">R</span><b>VALUE</b> {ICON["turn"]}turn: value {ICON["click"]}click: next item {ICON["hold"]}hold: default</div></div>
 <div class="qb">{"".join('<div class="col">' + "".join(page_card(by[n]) for n in c) + "</div>" for c in COLS)}</div>
 </div></div>'''
@@ -330,12 +333,14 @@ def appendix():
         its = [x for x in pg["items"]]
         if not its:
             continue
-        lines += [f"### {pg['name']}", "", "| Item | Range | Default | Knob | In presets |", "|---|---|---|---|---|"]
+        lines += [f"### {pg['name']}", "", "| Item | Range | Default | Knob | Listed | In presets |",
+                  "|---|---|---|---|---|---|"]
         for x in its:
             pre = "yes" if x.get("preset") else ""
             note = " (v0.5)" if x.get("m7") else ""
             band = " (per band)" if x.get("band") else ""
-            lines.append(f"| `{x['name']}`{band}{note} | {x['rng']} | {x['dflt']} | {x['knob']} | {pre} |")
+            shown = "DETAIL" if x.get("detail") else ""
+            lines.append(f"| `{x['name']}`{band}{note} | {x['rng']} | {x['dflt']} | {x['knob']} | {shown} | {pre} |")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -351,7 +356,7 @@ def images_used():
     for c in CHAPTERS + ["README.md"]:
         text = re.sub(r"`[^`]*`", "", (DOCS / c).read_text())  # not the examples in code spans
         used |= set(re.findall(r"\(img/([\w\-.]+\.png)\)", text))
-    return used | {pg["img"] for pg in pages()} | {"boot.png", "touch-knob.png"}
+    return used | {pg["img"] for pg in pages()} | {"boot.png", "touch-low.png"}
 
 
 def source_of(name):

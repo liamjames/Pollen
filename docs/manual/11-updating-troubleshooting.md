@@ -8,21 +8,21 @@
 4. Upload `Pollen.bin` to `0x90040000` with `dfu-util` or the Daisy Web Programmer ([FLASHING.md](../FLASHING.md), step 2).
 5. Unplug USB, power the rack. The splash shows the new version.
 
-Your settings, presets and reference slots are kept. Pollen has no menu route into the updater, so it can't be entered by accident in a set.
+Your settings and presets (with their targets) are kept. Pollen has no menu route into the updater, so it can't be entered by accident in a set.
 
 ## Troubleshooting
 
 ### No sound
 
-- **OUTPUT** (right small knob) fully left is silent. Turn it fully right.
+- **IN** (left small knob) fully left is silent. Turn it to about two o'clock (unity).
 - SYSTEM → `BYPASS` passes the input straight through: if there's still no sound, the problem is before or after Pollen.
 - Do the IN meters on HOME move? If not, check the cable into **IN L**.
-- The input gate silences anything below SYSTEM → `GATE` (-70 dBFS by default). A very quiet source may need more **K1 IN TRIM**, or set `GATE` to `OFF`.
+- The input gate silences anything below SYSTEM → `GATE` (-70 dBFS by default). A very quiet source may need more **IN**, or set `GATE` to `OFF`.
 - Is a block's `MUTE` or `SOLO` on (COMP, per band)?
 
 ### Hiss or buzz with the knobs up and nothing playing
 
-With high **K1 IN TRIM**, **K6**, **K7** and **K8** together, Pollen adds a lot of gain, and lifts the floor of the input with it, including a faint buzz from the screen. The input gate (`GATE` on SYSTEM) silences the input when nothing is playing. With a source patched in, or in BYPASS, it isn't audible.
+With high **IN**, **K6**, **K7** and **LIMIT** together, Pollen adds a lot of gain, and lifts the floor of the input with it, including a faint buzz from the screen. The input gate (`GATE` on SYSTEM) silences the input when nothing is playing. With a source patched in, or in BYPASS, it isn't audible.
 
 ### The knobs all read fully clockwise
 
@@ -37,13 +37,20 @@ Is there a cable in its CV jack? With a cable in, the knob scales the CV instead
 - Is the clock patched into **SYNC**, and does HOME read `BPM`? `INT` means Pollen is on its own tempo.
 - Is `PPQN` on CLOCK the clock's rate? At the wrong PPQN the tempo is out by a factor.
 - Beat 1 on the wrong beat: use CLOCK → `DOWNBEAT`.
-- Set GLITCH → `QUANTISE` to `GRID`, `BEAT` or `BAR`.
+- Set CLOCK → `GLT QUANT` to `GRID`, `BEAT` or `BAR`.
 
 ### The settings are wrong at power-up
 
 - `SETTINGS RESET` at power-up means the saved state couldn't be read, so Pollen started from defaults. Your presets are separate and should still be there.
 - Check SYSTEM → `BOOT`: a preset there replaces the sound at every power-up.
 - To start from defaults once, hold **PAGE** while powering up (safe boot). To start over for good, SYSTEM → `INIT ALL`.
+
+### A knob's target says `MEASURING`, or nothing
+
+- `MEASURING` lasts until Pollen has heard 3 seconds of music since the knob or the target last changed. Quiet passages (20 dB under the loudest of the last 8 seconds) and glitches don't count.
+- The tone targets (LOW, MID, HIGH, TILT) need MATCH's `SOURCE` at `OUT` and `CHANNEL` at `MONO`, the defaults.
+- No target at all: the preset has none (factory presets don't yet). Take one on MATCH, or load one with PRESETS → `TAKE` `TARGET`.
+- `BASE -6.5DB` instead of `UP` or `DOWN` means the knob can't reach the target from where its BASE is: give MATCH three turns, or set the BASE on KNOBS.
 
 ### `CPU: TRUE PEAK OFF`
 

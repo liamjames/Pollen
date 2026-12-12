@@ -427,7 +427,7 @@ def eq_mag(f):
 
 EQ_BANDS = [("HPF", 30), ("LOW", 120), ("BELL", 1000), ("HIGH", 10000)]
 XOVERS = (150, 2500)
-EQ_ITEMS = ["EQ", "HPF", "HPF SLOPE", "LOW GAIN", "LOW FREQ", "MID GAIN", "MID FREQ", "MID Q", "HIGH GAIN", "HIGH FREQ",
+EQ_ITEMS = ["BLOCK", "HPF", "HPF SLOPE", "LOW GAIN", "LOW FREQ", "MID GAIN", "MID FREQ", "MID Q", "HIGH GAIN", "HIGH FREQ",
             "TILT"]
 
 
