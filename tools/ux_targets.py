@@ -100,18 +100,13 @@ def touch_shift_grid():
 
 
 def touch_width():
-    """SHIFT + K8: WIDTH (side level against mid), with a target from the reference's side energy."""
-    s = Screen()
-    x = s.inv_text(0, 0, "K8", F6)
-    s.text(x + 3, 1, "WIDTH", F6, right=78)
-    shift_badge(s)
-    beat_pips(s, 1)
-    focus_value(s, "110", "%")
-    s.text(82, 12, "P3 95%", F4)
-    s.text(82, 19, "DOWN 15%", F4)
-    um.touch_bar(s, 0.55)
-    um.target_tick(s, 0.475, now=0.55)
-    return s
+    """K8: WIDTH (side against mid), with a target from the reference's side energy, and CV."""
+    return touch_plain("K8", "WIDTH", "110", "%", "P3 95%", "DOWN 15%", 0.55, 0.475)
+
+
+def touch_limit_mini():
+    """Mini R: LIMIT (drive into the limiter), with its crest target. OUTPUT no longer needs a knob."""
+    return touch_plain("MR", "LIMIT", "9.0", "dB", "P3 13.5DB", "UP 4.5DB", 0.30, 0.45)
 
 
 # ------------------------------------------------------------------------------------------- HOME
@@ -277,7 +272,8 @@ SCREENS = [
     ("touch-mid", "K4: MID (bell gain), with its target", touch_mid),
     ("touch-high", "K5: HIGH shelf, on target", touch_high),
     ("touch-shift-tilt", "SHIFT + K5: TILT, with its target", touch_shift_tilt),
-    ("touch-shift-width", "SHIFT + K8: WIDTH (new), with its target", touch_width),
+    ("touch-width", "K8: WIDTH (new), with its target", touch_width),
+    ("touch-limit-mr", "Mini R: LIMIT, with its target", touch_limit_mini),
     ("touch-shift-grid", "SHIFT + K1: GLITCH GRID (no target)", touch_shift_grid),
     ("home-shift", "HOME while the left encoder is held: SHIFT", home_shift),
     ("home-match8", "HOME, MATCH view: all eight targets", home_match8),
