@@ -119,6 +119,20 @@ jobs:
           name: screens
           path: build/screens/*.png
 
+      - name: Check the manual against the code (ranges, defaults, screens, appendix)
+        run: |
+          pip install --quiet markdown
+          make manual-check
+
+      - name: Build the manual and quick reference (HTML)
+        run: make manual
+
+      - name: Upload the manual
+        uses: actions/upload-artifact@v7
+        with:
+          name: manual
+          path: build/manual/
+
   firmware:
     name: Firmware (BOOT_SRAM)
     runs-on: ubuntu-24.04

@@ -1,0 +1,58 @@
+# Updating and troubleshooting
+
+## Updating
+
+1. Download the new `Pollen.bin` from the [releases page](https://github.com/liamjames/pollen/releases).
+2. With rack power **off**, plug USB into the Patch SM at the back of the module.
+3. Press **RESET**, then **BOOT** within 2 seconds. The bootloader's LED pulses and it waits.
+4. Upload `Pollen.bin` to `0x90040000` with `dfu-util` or the Daisy Web Programmer ([FLASHING.md](../FLASHING.md), step 2).
+5. Unplug USB, power the rack. The splash shows the new version.
+
+Your settings, presets and reference slots are kept. Pollen has no menu route into the updater, so it can't be entered by accident in a set.
+
+## Troubleshooting
+
+### No sound
+
+- **OUTPUT** (right small knob) fully left is silent. Turn it fully right.
+- SYSTEM → `BYPASS` passes the input straight through: if there's still no sound, the problem is before or after Pollen.
+- Do the IN meters on HOME move? If not, check the cable into **IN L**.
+- The input gate silences anything below SYSTEM → `GATE` (-70 dBFS by default). A very quiet source may need more **K1 IN TRIM**, or set `GATE` to `OFF`.
+- Is a block's `MUTE` or `SOLO` on (COMP, per band)?
+
+### Hiss or buzz with the knobs up and nothing playing
+
+With high **K1 IN TRIM**, **K6**, **K7** and **K8** together, Pollen adds a lot of gain, and lifts the floor of the input with it, including a faint buzz from the screen. The input gate (`GATE` on SYSTEM) silences the input when nothing is playing. With a source patched in, or in BYPASS, it isn't audible.
+
+### The knobs all read fully clockwise
+
+The knobs and CV inputs need rack power. On USB power alone, every knob reads fully clockwise.
+
+### A knob seems to do too little, or nothing
+
+Is there a cable in its CV jack? With a cable in, the knob scales the CV instead of setting the value, and negative CV counts as zero.
+
+### Glitches don't line up with the music
+
+- Is the clock patched into **SYNC**, and does HOME read `BPM`? `INT` means Pollen is on its own tempo.
+- Is `PPQN` on CLOCK the clock's rate? At the wrong PPQN the tempo is out by a factor.
+- Beat 1 on the wrong beat: use CLOCK → `DOWNBEAT`.
+- Set GLITCH → `QUANTISE` to `GRID`, `BEAT` or `BAR`.
+
+### The settings are wrong at power-up
+
+- `SETTINGS RESET` at power-up means the saved state couldn't be read, so Pollen started from defaults. Your presets are separate and should still be there.
+- Check SYSTEM → `BOOT`: a preset there replaces the sound at every power-up.
+- To start from defaults once, hold **PAGE** while powering up (safe boot). To start over for good, SYSTEM → `INIT ALL`.
+
+### `CPU: TRUE PEAK OFF`
+
+The processor ran hot for a while, so Pollen turned the limiter's true-peak detection off for the session to keep the audio clean. Set LIMIT → `TRUE PEAK` again to turn it back on. SYSTEM → `DEBUG PAGE` shows which stage is working hardest.
+
+### The module doesn't start after an update
+
+Pollen starts about 2 seconds after power-up. If it doesn't, enter the bootloader (**RESET**, then **BOOT**) and upload again with `dfu-util`, which names the address explicitly. [FLASHING.md](../FLASHING.md) has more.
+
+### Reporting a problem
+
+Open an issue on [GitHub](https://github.com/liamjames/pollen/issues) with the version from SYSTEM → `VERSION`, what you did, and what you expected. A photo of the DEBUG page helps with anything to do with load.
