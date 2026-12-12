@@ -30,19 +30,50 @@ def shift_badge(s, x=80, y1=8):
 
 # ------------------------------------------------------------------------------------------- touch views
 
-def touch_shift_high():
-    """Holding an encoder, K1 moves HIGH (the high shelf), with its own target."""
+def touch_plain(tag, name, value, unit, line1, line2, pos, tgt=None, centred=False, shift=False, state="SET"):
     s = Screen()
-    x = s.inv_text(0, 0, "K1", F6)
-    s.text(x + 3, 1, "HIGH", F6, right=78)
-    shift_badge(s)
+    x = s.inv_text(0, 0, tag, F6)
+    s.text(x + 3, 1, name, F6, right=78 if shift else 104)
+    if shift:
+        shift_badge(s)
     beat_pips(s, 1)
-    focus_value(s, "+1.0", "dB")
-    s.text(82, 12, "P3 +3.0DB", F4)
-    s.text(82, 19, "UP 2.0DB", F4)
-    um.touch_bar(s, 0.5 + 1.0 / 36, centred=True)
-    um.target_tick(s, 0.5 + 3.0 / 36, now=0.5 + 1.0 / 36)
+    focus_value(s, value, unit)
+    s.text(82, 11 if line2 == "MATCH" else 12, line1, F4)
+    if line2 == "MATCH":
+        um.match_badge(s)
+    elif line2:
+        s.text(82, 19, line2, F4)
+    um.touch_bar(s, pos, centred=centred)
+    if tgt is not None:
+        um.target_tick(s, tgt, state, now=pos)
     return s
+
+
+def touch_mid():
+    """K4: MID, the bell's gain at MID FREQ, centred on its BASE."""
+    return touch_plain("K4", "MID", "-2.0", "dB", "P3 +1.0DB", "UP 3.0DB", 0.5 - 2.0 / 36, 0.5 + 1.0 / 36, centred=True)
+
+
+def touch_high():
+    """K5: HIGH, the high shelf, centred on its BASE, on target."""
+    return touch_plain("K5", "HIGH", "+3.0", "dB", "P3 +3.2DB", "MATCH", 0.5 + 3.0 / 36, 0.5 + 3.2 / 36, centred=True)
+
+
+def touch_in():
+    """Mini L: IN, the input level. Fully left silent, fully right +12 dB; the target is the level the
+    presets expect (what SET LEVEL would have set)."""
+    return touch_plain("ML", "IN", "+4.5", "dB", "TGT +6.0DB", "UP 1.5DB", 0.885, 0.905)
+
+
+def touch_variation():
+    """K2: VARIATION, what it does depends on the type playing (or chosen)."""
+    return touch_plain("K2", "VARIATION", "60", "%", "KNOB 60%", "ROLL FASTER", 0.6)
+
+
+def touch_shift_tilt():
+    """SHIFT + K5: TILT, with its target."""
+    return touch_plain("K5", "TILT", "-1.0", "dB", "P3 +0.5DB", "UP 1.5DB", 0.5 - 1.0 / 24, 0.5 + 0.5 / 24,
+                       centred=True, shift=True)
 
 
 def touch_shift_grid():
@@ -215,7 +246,7 @@ def system_detail():
     focus_value(s, "OFF", "")
     s.text(40, 13, "CREATIVE", F4, right=77)
     s.text(40, 19, "ONLY", F4, right=77)
-    footer(s, 1, 12, "SET LEVEL -")
+    footer(s, 1, 11, "GATE -70DB")
     panel(s)
     s.text(82, 12, "CPU 58%", F4)
     s.text(82, 19, "PEAK 65%", F4)
@@ -223,7 +254,11 @@ def system_detail():
 
 
 SCREENS = [
-    ("touch-shift-high", "SHIFT + K1: HIGH shelf, with its target", touch_shift_high),
+    ("touch-in", "Mini L: IN (silent to +12 dB), with the level target", touch_in),
+    ("touch-variation", "K2: VARIATION (by type)", touch_variation),
+    ("touch-mid", "K4: MID (bell gain), with its target", touch_mid),
+    ("touch-high", "K5: HIGH shelf, on target", touch_high),
+    ("touch-shift-tilt", "SHIFT + K5: TILT, with its target", touch_shift_tilt),
     ("touch-shift-width", "SHIFT + K8: WIDTH (new), with its target", touch_width),
     ("touch-shift-grid", "SHIFT + K3: GLITCH GRID (no target)", touch_shift_grid),
     ("home-shift", "HOME while an encoder is held: SHIFT", home_shift),

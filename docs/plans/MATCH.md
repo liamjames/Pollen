@@ -1,6 +1,6 @@
 # MATCH: the reference as a target on each knob
 
-**Approved (the user, 2026-12-12): the plan as recommended, K1 becomes LOW (T1-T6 below).** Not built yet: it waits until PRs 9 and 10 are dealt with, then starts M7. **Widened by [TARGETS.md](TARGETS.md)** (the whole module): where the two differ (R1-R4, REF, HOME's four rows, IN TRIM's place), TARGETS.md is the newer proposal. The user (2026-12-12): the scope and reference workflow is "extremely fiddly"; replace it with something simpler and partly automatic, where **moving a knob shows a target value for that knob, taken from the reference**, so the reference can be matched quickly mid-set. Knob functions may change if the findings call for it.
+**Approved (the user, 2026-12-12): the plan as recommended, K1 becomes LOW (T1-T6 below).** Not built yet: it waits until PRs 9 and 10 are dealt with, then starts M7. **Widened by [TARGETS.md](TARGETS.md)** (the whole module): where the two differ (R1-R4, REF, HOME's four rows, IN TRIM and SET LEVEL, TILT's place, the user's revised knob map), TARGETS.md is the newer proposal. The user (2026-12-12): the scope and reference workflow is "extremely fiddly"; replace it with something simpler and partly automatic, where **moving a knob shows a target value for that knob, taken from the reference**, so the reference can be matched quickly mid-set. Knob functions may change if the findings call for it.
 
 Screens: [all-match.png](../ux/plan/match/all-match.png), drawn by `python3 tools/ux_match.py` with `ux_mock.py`'s pixel-accurate rules.
 
