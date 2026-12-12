@@ -226,3 +226,22 @@ float StrictCheckMatch(const float* diff, const bool* valid, float peak, float p
     h.Tick(now, moving, true, d.drive);
     return static_cast<float>(g.tilt) + h.Value() + m::WidthTarget(0.2f, 0.3f) + m::InputGainTarget(-20.0f);
 }
+
+#include "core/target.h"
+
+int StrictCheckTarget(const float* raw, float peak, float power)
+{
+    static pollen::core::TargetTaker tk;
+    tk.Window(peak, power, 0.1f * power, power);
+    tk.Frame(raw);
+    const float gr[3] = {1.0f, 2.0f, 3.0f};
+    tk.Gr(gr);
+    const pollen::core::Target t = tk.Finish();
+    uint8_t v[pollen::core::target::kPairs][4];
+    pollen::core::target::Pack(t, v);
+    pollen::core::target::Reader r;
+    for(int k = 0; k < pollen::core::target::kPairs; ++k)
+        r.Take(static_cast<uint16_t>(pollen::core::target::kId0 + k), v[k]);
+    pollen::core::Target back;
+    return r.Done(back) ? back.plr : 0;
+}

@@ -7,7 +7,9 @@
 //   14     reference traces (M4)
 //   15     spare: the journal that makes a preset write safe against a power cut
 //
-// Record: a 20-byte header, then (id, value) pairs, 8 bytes each.
+// Record: a 20-byte header, then (id, value) pairs, 8 bytes each. A preset or the settings
+// may end with a target's pairs (core/target.h: ids from 0x7F00), which firmware from
+// before M7 skips as unknown ids.
 //   magic 'POLN' | version u16 | kind u8 | slot u8 | sequence u32 | count u16 |
 //   origin u8 | 0 | CRC-32 of the header (CRC field zero) and the pairs
 // Unknown ids are skipped and missing ones keep their defaults, so adding a parameter
@@ -29,6 +31,7 @@
 #include <cstdint>
 #include <cstring>
 #include "core/params.h"
+#include "core/target.h"
 
 namespace pollen::core
 {
@@ -50,7 +53,8 @@ constexpr int      kRefStride     = 1024; // R1-R4 at 0, 1024, 2048, 3072
 constexpr int      kRefColumns    = 128;
 constexpr int      kRefPairs      = 17;   // the payload in 8-byte units: level i16, 0 i16, 0 u32, 128 shape bytes
 
-static_assert(kHeaderBytes + kNumParams * kPairBytes <= kHalf - 8, "a preset record fits half a sector");
+static_assert(kHeaderBytes + (kNumParams + target::kPairs) * kPairBytes <= kHalf - 8,
+              "a preset record and its target fit half a sector");
 
 enum class RecordKind : uint8_t
 {
@@ -102,11 +106,13 @@ struct RecordInfo
 };
 
 // Writes a record of every parameter the kind holds; returns its size in bytes.
+// With a valid `target`, its pairs follow the parameters'.
 inline int Encode(const ParamSet& p, RecordKind kind, uint8_t slot, uint32_t sequence, uint8_t origin, uint8_t* out,
-                  int capacity)
+                  int capacity, const Target* tgt = nullptr)
 {
     const uint16_t mask  = rec::MaskFor(kind);
-    int            count = 0;
+    const bool     with  = tgt && tgt->valid;
+    int            count = with ? target::kPairs : 0;
     for(int i = 0; i < kNumParams; ++i)
         count += (Def(i).flags & mask) ? 1 : 0;
     const int bytes = kHeaderBytes + count * kPairBytes;
@@ -130,6 +136,17 @@ inline int Encode(const ParamSet& p, RecordKind kind, uint8_t slot, uint32_t seq
             rec::Put32(q + 4, static_cast<uint32_t>(p.raw[i]));
             q += kPairBytes;
         }
+    if(with)
+    {
+        uint8_t v[target::kPairs][4];
+        target::Pack(*tgt, v);
+        for(int k = 0; k < target::kPairs; ++k, q += kPairBytes)
+        {
+            rec::Put16(q, static_cast<uint16_t>(target::kId0 + k));
+            rec::Put16(q + 2, 0);
+            std::memcpy(q + 4, v[k], 4);
+        }
+    }
     rec::Put32(out + 16, Crc32(out, bytes));
     return bytes;
 }
@@ -158,17 +175,26 @@ inline bool Check(const uint8_t* in, int capacity, RecordInfo& info)
     return info.kind == RecordKind::kSettings || info.kind == RecordKind::kPreset || info.kind == RecordKind::kReference;
 }
 
-// Applies a checked record's values to `p` (clamped), only those its kind may hold.
-inline void Decode(const uint8_t* in, const RecordInfo& info, ParamSet& p)
+// Applies a checked record's values to `p` (clamped), only those its kind may hold. With
+// `target`: the record's target, or an invalid one (NO TARGET) if it has none.
+inline void Decode(const uint8_t* in, const RecordInfo& info, ParamSet& p, Target* tgt = nullptr)
 {
     const uint16_t mask  = rec::MaskFor(info.kind);
     const int      count = (info.bytes - kHeaderBytes) / kPairBytes;
+    target::Reader tr;
     for(int k = 0; k < count; ++k)
     {
         const uint8_t* q  = in + kHeaderBytes + k * kPairBytes;
         const int      id = rec::Get16(q);
         if(id < kNumParams && (Def(id).flags & mask))
             p.Set(static_cast<ParamId>(id), static_cast<int32_t>(rec::Get32(q + 4)));
+        else
+            tr.Take(static_cast<uint16_t>(id), q + 4);
+    }
+    if(tgt)
+    {
+        *tgt = Target();
+        tr.Done(*tgt);
     }
 }
 
@@ -198,8 +224,10 @@ class Storage
 
     // At power-up: finish an interrupted preset write, then read the newest settings
     // record into `out` (from defaults), else defaults.
-    BootState Boot(ParamSet& out)
+    BootState Boot(ParamSet& out, Target* tgt = nullptr)
     {
+        if(tgt)
+            *tgt = Target();
         RecoverJournal();
         out.Defaults();
         newest_ = -1;
@@ -224,15 +252,15 @@ class Storage
             return any_written ? BootState::kReset : BootState::kBlank;
         RecordInfo info;
         Check(flash_.Read(newest_), kSector, info);
-        Decode(flash_.Read(newest_), info, out);
+        Decode(flash_.Read(newest_), info, out, tgt);
         return BootState::kRestored;
     }
 
     // Writes the state to the next ring sector. False if the flash refused (the
     // previous record stays the newest).
-    bool SaveSettings(const ParamSet& p)
+    bool SaveSettings(const ParamSet& p, const Target* tgt = nullptr)
     {
-        const int len = Encode(p, RecordKind::kSettings, 0, seq_ + 1, 0, buf_, kSector);
+        const int len = Encode(p, RecordKind::kSettings, 0, seq_ + 1, 0, buf_, kSector, tgt);
         const int s   = (newest_ + 1) % kRingSectors;
         if(len == 0 || !flash_.Erase(s) || !flash_.Write(s, 0, buf_, len))
             return false;
@@ -242,7 +270,7 @@ class Storage
     }
 
     // User slots 0-15 (U1-U16). `origin`: the factory preset it started from, 0 for INIT.
-    bool SavePreset(int slot, const ParamSet& p, uint8_t origin)
+    bool SavePreset(int slot, const ParamSet& p, uint8_t origin, const Target* tgt = nullptr)
     {
         if(slot < 0 || slot >= kUserSlots)
             return false;
@@ -250,7 +278,7 @@ class Storage
         std::memcpy(buf_, flash_.Read(target), kSector);
         std::memset(buf_ + half, 0xFF, kHalf);
         std::memset(buf_ + kFooterAt, 0xFF, kSector - kFooterAt);
-        if(Encode(p, RecordKind::kPreset, static_cast<uint8_t>(slot), 0, origin, buf_ + half, kHalf - 8) == 0)
+        if(Encode(p, RecordKind::kPreset, static_cast<uint8_t>(slot), 0, origin, buf_ + half, kHalf - 8, tgt) == 0)
             return false;
         return JournalWrite(target);
     }
@@ -307,13 +335,14 @@ class Storage
 
     // Loads a user preset over `p`: the sound from the preset (missing values at their
     // defaults), everything else as it was. False (and `p` untouched) if the slot is empty.
-    bool LoadPreset(int slot, ParamSet& p) const
+    // With `target`: the preset's target (invalid: the preset has none).
+    bool LoadPreset(int slot, ParamSet& p, Target* tgt = nullptr) const
     {
         RecordInfo info;
         if(!PresetInfo(slot, info))
             return false;
         PresetDefaults(p);
-        Decode(flash_.Read(kPresetSector0 + slot / 2) + (slot % 2) * kHalf, info, p);
+        Decode(flash_.Read(kPresetSector0 + slot / 2) + (slot % 2) * kHalf, info, p, tgt);
         return true;
     }
 
