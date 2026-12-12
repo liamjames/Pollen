@@ -34,6 +34,7 @@
 #include "dsp/master/limiter.h"
 #include "dsp/master/multiband.h"
 #include "dsp/master/saturator.h"
+#include "dsp/master/width.h"
 #include "dsp/util/math.h"
 #include "dsp/util/smooth.h"
 #include "dsp/master/gate.h"
@@ -51,6 +52,7 @@ struct EngineParams
     dsp::MultibandSettings comp;
     dsp::SaturatorSettings sat;
     dsp::LimiterSettings   limiter;
+    float                  width = 1.0f; // WIDTH (K8): the side's gain, 0-2, before the limiter
     bool                   bypass         = false; // the whole of Pollen
     bool                   glitch_bypass  = false;
     bool                   eq_bypass      = false;
@@ -189,6 +191,7 @@ class Engine
         eq_.Init(sample_rate);
         comp_.Init(sample_rate);
         sat_.Init(sample_rate);
+        width_.Init(sample_rate);
         lim_.Init(sample_rate);
         dry_.Init(sample_rate);
         lim_dry_.Init(sample_rate);
@@ -212,6 +215,7 @@ class Engine
         comp_.SetTarget(p.comp);
         sat_.Set(p.sat);
         lim_.Set(p.limiter);
+        width_.Set(p.width);
         bypass_.target = p.bypass;
         eq_x_.target   = p.eq_bypass;
         comp_x_.target = p.comp_bypass;
@@ -226,6 +230,7 @@ class Engine
         comp_.Snap();
         sat_.Snap();
         lim_.Snap();
+        width_.Snap();
         trim_.Snap(trim_t_);
         out_.Snap(out_t_);
         for(engine::Xfade* x : {&bypass_, &glt_x_, &eq_x_, &comp_x_, &sat_x_, &lim_x_})
@@ -433,6 +438,7 @@ class Engine
         sat_pos_ += static_cast<uint32_t>(n);
         sat_.Process(l, r, n);
         Blend(sat_x_, l, r, d_[0], d_[1], n);
+        width_.Process(l, r, n);
         Lap(m, kStageSat, t);
 
         // Limiter: its bypass is its input, delayed by its latency (which can move)
@@ -504,6 +510,7 @@ class Engine
     dsp::Eq             eq_;
     dsp::Multiband      comp_;
     dsp::Saturator      sat_;
+    dsp::Width          width_;
     dsp::Limiter        lim_;
     engine::FadedDelay  dry_, lim_dry_;
     engine::Xfade       bypass_, glt_x_, eq_x_, comp_x_, sat_x_, lim_x_;
