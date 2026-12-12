@@ -20,21 +20,24 @@ struct CountingHost : ui::UiHost
 {
     int  init = 0, loaded = 0, saved = 0, peaks_reset = 0;
     void ResetCpuPeaks() override { ++peaks_reset; }
-    int  cap_slot = -1, cap_from = -1;
-    bool CaptureReference(int slot, int from) override
+    int  take = -1, takes = 0, take_what = -1;
+    bool take_kept = true, has_target = false;
+    bool Take(int source) override
     {
-        cap_slot = slot;
-        cap_from = from;
-        return true;
+        take = source;
+        ++takes;
+        return source != 0 || take_kept;
     }
+    bool PresetHasTarget(int) const override { return has_target; }
     int  used[25] = {}; // user slots in use: origin + 1
     bool full     = false;
     void InitAll() override { ++init; }
-    bool LoadPreset(int slot) override
+    bool LoadPreset(int slot, int what) override
     {
         if(full)
             return false;
-        loaded = slot;
+        loaded    = slot;
+        take_what = what;
         return true;
     }
     bool SavePreset(int slot) override
@@ -49,6 +52,22 @@ struct CountingHost : ui::UiHost
         return used[slot] > 0;
     }
 };
+
+// True if `text` is drawn at (x, y) in `c`: every pixel of its cell as the font draws it.
+bool HasText(const ui::Canvas& c, int x, int y, const char* text, const ui::Font& f, bool inverse = false)
+{
+    ui::Canvas t;
+    if(inverse)
+        t.InvText(x, y, text, f);
+    else
+        t.Text(x, y, text, f);
+    const int w = ui::Canvas::Width(text, f);
+    for(int yy = y; yy < y + f.height; ++yy)
+        for(int xx = x; xx < x + w && xx < ui::kWidth; ++xx)
+            if(t.Get(xx, yy) != c.Get(xx, yy))
+                return false;
+    return true;
+}
 
 std::string Fmt(ParamId id, float v)
 {
@@ -341,14 +360,16 @@ TEST(ui_presets_load_and_save_take_three_turns)
     core::Meters m;
 
     go(Ev::kTurnLeft, 7); // HOME -> MATCH ... LIMIT -> PRESETS
-    CHECK(u.CurrentPage() == core::Page::kPresets && u.ItemCount(core::Page::kPresets) == 3);
+    CHECK(u.CurrentPage() == core::Page::kPresets && u.ItemCount(core::Page::kPresets) == 4);
     CHECK(u.CurrentItem().action == ui::Action::kSlot);
     go(Ev::kTurnRight, 2); // F1 -> F3: browsing changes nothing
     go(Ev::kTurnRight, -25); // and the list wraps: F3 back round to F2
     u.Draw(c, m, t);
     CHECK(h.loaded == 0);
 
-    // LOAD: three turns, then the host posts the preset
+    // LOAD: three turns, then the host posts the preset (TAKE ALL)
+    go(Ev::kClickRight);
+    CHECK(u.CurrentItem().action == ui::Action::kTakeWhat);
     go(Ev::kClickRight);
     CHECK(u.CurrentItem().action == ui::Action::kLoad);
     go(Ev::kTurnRight, 1);
@@ -356,7 +377,7 @@ TEST(ui_presets_load_and_save_take_three_turns)
     CHECK(h.loaded == 0 && u.ConfirmStep() == 2);
     u.Draw(c, m, t);
     go(Ev::kTurnRight, 1);
-    CHECK(h.loaded == 2 && u.ConfirmStep() == 0); // F2
+    CHECK(h.loaded == 2 && h.take_what == ui::UiHost::kTakeAll && u.ConfirmStep() == 0); // F2
 
     // SAVE onto a factory slot: refused
     go(Ev::kClickRight);
@@ -368,6 +389,7 @@ TEST(ui_presets_load_and_save_take_three_turns)
     go(Ev::kClickRight); // back to SLOT
     go(Ev::kTurnRight, 9); // F2 -> U3 (slot 11)
     go(Ev::kClickRight);
+    go(Ev::kClickRight);
     go(Ev::kTurnRight, 3);
     CHECK(h.loaded == 2); // nothing posted for an empty slot
     go(Ev::kClickRight);
@@ -378,12 +400,34 @@ TEST(ui_presets_load_and_save_take_three_turns)
     // now it loads, and a full command queue is reported rather than lost
     go(Ev::kClickRight);
     go(Ev::kClickRight);
+    go(Ev::kClickRight);
     h.full = true;
     go(Ev::kTurnRight, 3);
     CHECK(h.loaded == 2);
     h.full = false;
     go(Ev::kTurnRight, 3);
     CHECK(h.loaded == 11);
+
+    // TAKE TARGET: only from a preset that has one; SOUND keeps the target you have
+    go(Ev::kClickRight); // SAVE
+    go(Ev::kClickRight); // SLOT
+    go(Ev::kClickRight); // TAKE
+    go(Ev::kTurnRight, 2);
+    u.Draw(c, m, t);
+    go(Ev::kClickRight); // LOAD
+    h.loaded = 0;
+    go(Ev::kTurnRight, 3);
+    CHECK(h.loaded == 0); // U3 has no target: nothing loaded
+    h.has_target = true;
+    go(Ev::kTurnRight, 3);
+    CHECK(h.loaded == 11 && h.take_what == ui::UiHost::kTakeTarget);
+    go(Ev::kClickRight); // SAVE
+    go(Ev::kClickRight); // SLOT
+    go(Ev::kClickRight); // TAKE
+    go(Ev::kTurnRight, -1);
+    go(Ev::kClickRight);
+    go(Ev::kTurnRight, 3);
+    CHECK(h.take_what == ui::UiHost::kTakeSound);
 }
 
 TEST(ui_knob_watch_tells_a_hand_from_noise_and_cv)
@@ -709,7 +753,7 @@ TEST(ui_scope_page_draws_the_spectrum_with_tilt_and_range)
     uint32_t      t = 1000;
     u.Input({Ev::kTurnLeft, 1}, t += 10);
     CHECK(u.CurrentPage() == core::Page::kScope);
-    CHECK(u.ItemCount(core::Page::kScope) == 11); // with FROM and CAPTURE (the reference slots)
+    CHECK(u.ItemCount(core::Page::kScope) == 9); // TARGET, CAPTURE, MATCH, VIEW and five set-up items
     core::Meters m;
     ui::Canvas   c;
 
@@ -768,7 +812,7 @@ TEST(ui_scope_edit_line_freeze_and_band_differences)
     // a turn edits; 2 s later the header is back
     u.Input({Ev::kClickRight, 1}, t += 10);
     CHECK(u.Editing(t) && u.ItemIndex() == 0);
-    for(int i = 0; i < 6; ++i) // SLOT, FROM, CAPTURE, SOURCE, AVG TIME, TILT
+    for(int i = 0; i < 5; ++i) // CAPTURE, MATCH, VIEW, SOURCE, TILT
         u.Input({Ev::kClickRight, 1}, t += 10);
     CHECK(u.CurrentItem().id == ParamId::kScopeTilt);
     u.Input({Ev::kTurnRight, -1}, t += 10);
@@ -776,14 +820,14 @@ TEST(ui_scope_edit_line_freeze_and_band_differences)
     u.Draw(c, m, t);
     want.Text(0, 0, ">TILT", ui::kFont4x6);
     want.Text(24, 0, "4DB/OCT", ui::kFont4x6); // whole values drop the .0, as every dB value
-    want.Text(128 - 16, 0, "7/11", ui::kFont4x6);
+    want.Text(128 - 12, 0, "6/9", ui::kFont4x6);
     want.HLine(0, 127, 6);
     CHECK(SameRows(c, want, 0, 6));
     t += ui::Ui::kEditMs;
     CHECK(!u.Editing(t));
     u.Draw(c, m, t);
     want.Clear();
-    want.Text(0, 0, "R1 OVR", ui::kFont4x6);
+    want.Text(0, 0, "TGT OVR", ui::kFont4x6);
     CHECK(SameRows(c, want, 0, 6));
 
     // the band differences: live minus the reference over each compressor band's columns
@@ -797,11 +841,15 @@ TEST(ui_scope_edit_line_freeze_and_band_differences)
     }
     d.ref_valid[0] = true;
     d.frames       = 10;
-    s.Set(ParamId::kScopeNorm, 0); // as stored: NORMALISE is checked on its own
-    u.Scope(d);
+    u.Scope(d); // NORMALISE always: the target at the live level, so each band's difference less that
     u.Draw(c, m, t);
+    const float norm = core::NormOffset(d, 0, d.live);
+    char        diffs[48];
+    std::snprintf(diffs, sizeof(diffs), "TGT OVR  L%+.1f M%+.1f H%+.1f", double(1.5f - norm), double(-0.5f - norm),
+                  double(-2.0f - norm));
+    METRIC("MATCH header: %s (normalised by %.2f dB)", diffs, double(norm));
     want.Clear();
-    want.Text(0, 0, "R1 OVR  L+1.5 M-0.5 H-2.0", ui::kFont4x6);
+    want.Text(0, 0, diffs, ui::kFont4x6);
     CHECK(SameRows(c, want, 0, 5));
 
     // freeze: hold right; new frames don't move the traces; FROZEN in the header
@@ -898,53 +946,118 @@ TEST(ui_debug_page_shows_each_stage_and_resets_peaks)
     CHECK(!seen_off && seen_on && lit > 200 && h.peaks_reset == 1);
 }
 
-TEST(ui_scope_capture_takes_three_turns_and_the_eq_shows_the_target)
+TEST(ui_match_page_takes_matches_and_undoes)
 {
-    // SCOPE: FROM, then CAPTURE (three turns) asks the host to put FROM into SLOT; backing
-    // off cancels. The EQ plot then draws the slot's trace as its target.
+    // MATCH (TARGETS.md, What each page shows): TARGET, CAPTURE, MATCH, VIEW with DETAIL off.
+    // CAPTURE: one turn starts a take (right OUT, left IN), three over a target; a turn
+    // while it runs stops it. MATCH: three turns put each knob's BASE where the knob lands on
+    // its target; one turn back within 10 s undoes. The EQ plot draws the target's spectrum.
+    namespace mt = core::match;
     static core::ParamStore s;
     s.Defaults();
     CountingHost h;
     static ui::Ui u(s, h);
     uint32_t      t = 1000;
     auto          go = [&](Ev e, int steps = 0) { u.Input({e, steps}, t += 10); };
+    core::Meters  m;
+    for(int k = 0; k < core::kNumKnobs; ++k)
+        m.knob[k] = core::kNeutral[k];
+    m.knob[core::kK6]    = 0.25f; // COMP 9 dB on BASE 0
+    m.knob[core::kMiniR] = 0.1f;  // LIMIT 3 dB
+    m.knob[core::kK3]    = 0.6f;
+    u.Knobs(m.knob, t);
     go(Ev::kTurnLeft, 1);
-    CHECK(u.CurrentPage() == core::Page::kScope);
-    s.Set(ParamId::kScopeSlot, 2);  // R3
-    s.Set(ParamId::kScopeFrom, 2);  // WARM
-    for(int i = 0; i < 4; ++i)      // first click shows the line; SLOT, FROM, CAPTURE
-        go(Ev::kClickRight);
-    const bool on_capture = u.ConfirmStep() == 0 && h.cap_slot < 0;
-    go(Ev::kTurnRight, 2);
-    go(Ev::kTurnRight, -1); // backing off
-    go(Ev::kTurnRight, 1);
-    const bool not_yet = h.cap_slot < 0;
-    go(Ev::kTurnRight, 1);
-    METRIC("CAPTURE: three turns put FROM %d into slot %d (backing off cancels a step)", h.cap_from, h.cap_slot);
-    CHECK(on_capture && not_yet && h.cap_slot == 2 && h.cap_from == 2);
+    CHECK(u.CurrentPage() == core::Page::kScope && u.ItemCount(core::Page::kScope) == 4);
+    CHECK(u.CurrentItem().action == ui::Action::kTarget);
+    go(Ev::kClickRight); // the first click shows the line
+    go(Ev::kClickRight);
+    CHECK(u.CurrentItem().action == ui::Action::kCapture);
 
-    // the EQ target: a flat reference in R3 at -12 dB adds a dashed line on the plot
+    // no target yet: one turn right takes OUT
+    go(Ev::kTurnRight, 1);
+    CHECK(h.take == 2 && h.takes == 1);
+    ui::Canvas c;
+    u.Taking(2, 4.0f);
+    u.Draw(c, m, t);
+    CHECK(HasText(c, 0, 0, ">CAPTURE OUT 4S", ui::kFont4x6));
+    CHECK(c.Get(30, 6) && !c.Get(100, 6) && c.Get(101, 6)); // the rule: 4 s of 10 solid, the rest dotted
+    go(Ev::kTurnRight, -1); // a turn stops it
+    CHECK(h.take == 0 && h.takes == 2);
+    u.Taking(0, 0.0f);
+    // over a target: three turns, and the other way starts again
+    s.Set(ParamId::kUiTarget, core::kTargetTakeOut);
+    go(Ev::kTurnRight, -2);
+    go(Ev::kTurnRight, 1);
+    CHECK(h.takes == 2);
+    go(Ev::kTurnRight, 2);
+    CHECK(h.takes == 3 && h.take == 2);
+    u.Taking(0, 0.0f);
+
+    // MATCH: targets for COMP 6 dB, LIMIT 4.5 dB, LOW -1.5 dB, TILT +2; BALANCE measuring
+    mt::Targets tg;
+    tg.t[mt::kTargetComp]    = {6.0f, true, false, true};
+    tg.t[mt::kTargetLimit]   = {4.5f, true, false, true};
+    tg.t[mt::kTargetLow]     = {-1.5f, true, false, true};
+    tg.t[mt::kTargetTilt]    = {2.0f, true, false, true};
+    tg.t[mt::kTargetBalance] = {3.0f, true, true, true};
+    u.Targets(tg);
+    go(Ev::kClickRight);
+    CHECK(u.CurrentItem().action == ui::Action::kMatch);
+    const int32_t low0 = s.Get(ParamId::kLowGain);
+    go(Ev::kTurnRight, 2);
+    CHECK(s.Get(ParamId::kCompDrive) == 0);
+    go(Ev::kTurnRight, 1);
+    const int32_t comp = s.Get(ParamId::kCompDrive), lim = s.Get(ParamId::kLimDrive);
+    const int32_t low = s.Get(ParamId::kLowGain), tilt = s.Get(ParamId::kTilt), bal = s.Get(ParamId::kCompBalance);
+    METRIC("MATCH: COMP BASE %.1f, LIMIT BASE %.1f, LOW BASE %.1f, TILT %.1f, BALANCE %.1f (measuring: left)",
+           comp * 0.1, lim * 0.1, low * 0.1, tilt * 0.1, bal * 0.1);
+    CHECK(comp == -30 || comp == 0); // COMP's range starts at 0: 9 dB on the knob is past 6
+    CHECK(lim == 15 && tilt == 20 && bal == 0);
+    // LOW where the knob sits (0.6) lands on -1.5
+    CHECK(std::fabs(core::ToPhysical(ParamId::kLowGain, core::SlotRaw(core::kKnobSlots[core::kK3], low, 0.6f)) + 1.5f) < 0.06f);
+    go(Ev::kTurnRight, -1); // undo
+    CHECK(s.Get(ParamId::kLimDrive) == 0 && s.Get(ParamId::kTilt) == 0 && s.Get(ParamId::kLowGain) == low0);
+    go(Ev::kTurnRight, 3);
+    t += ui::Ui::kUndoMs + 10;
+    go(Ev::kTurnRight, -1); // too late to undo
+    CHECK(s.Get(ParamId::kLimDrive) == 15);
+
+    // the EQ plot draws the target's spectrum (slot 0), dashed
+    for(int k = 0; k < core::kNumKnobs; ++k)
+        m.knob[k] = core::kNeutral[k];
+    for(const ParamId id : {ParamId::kLowGain, ParamId::kTilt, ParamId::kLimDrive, ParamId::kCompDrive})
+        s.Set(id, core::Def(id).def);
     static core::ScopeData d;
-    for(int c = 0; c < core::ScopeData::kColumns; ++c)
-        d.ref[2][c] = 0;
-    d.ref_level[2] = -120;
-    d.ref_valid[2] = true;
-    s.Set(ParamId::kScopeNorm, 0);
+    for(int col = 0; col < core::ScopeData::kColumns; ++col)
+        d.ref[0][col] = 0;
+    d.ref_level[0] = -120;
+    d.ref_valid[0] = true;
     s.Set(ParamId::kScopeTilt, 0);
+    u.Targets(mt::Targets{});
     u.Scope(d);
     s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kEq));
-    core::Meters m;
-    ui::Canvas   with, without;
+    ui::Canvas with, without;
     u.Draw(with, m, t += 3000);
-    d.ref_valid[2] = false;
+    d.ref_valid[0] = false;
     u.Scope(d);
     u.Draw(without, m, t);
     int changed = 0;
     for(int y = 0; y < 32; ++y)
         for(int x = 0; x < 128; ++x)
             changed += with.Get(x, y) != without.Get(x, y) ? 1 : 0;
-    METRIC("EQ target: a flat reference changes %d pixels (dashed, 2 on 2 off: 64 expected)", changed);
+    METRIC("EQ target: a flat target spectrum changes %d pixels (dashed, 2 on 2 off: 64 expected)", changed);
     CHECK(changed == 64);
+    // and the targets' curve, dotted
+    tg = mt::Targets{};
+    tg.t[mt::kTargetTilt] = {6.0f, true, false, true};
+    u.Targets(tg);
+    u.Draw(with, m, t);
+    changed = 0;
+    for(int y = 0; y < 32; ++y)
+        for(int x = 0; x < 128; ++x)
+            changed += with.Get(x, y) != without.Get(x, y) ? 1 : 0;
+    METRIC("EQ targets' curve: TILT +6 dB dotted, %d pixels", changed);
+    CHECK(changed > 40);
 }
 
 TEST(ui_clock_pips_tempo_and_page)
@@ -1383,24 +1496,6 @@ TEST(ui_detail_off_shows_the_creative_settings)
     CHECK(u.ItemCount(core::Page::kComp) == 7 && u.ItemIndex() == 0);
 }
 
-namespace
-{
-// True if `text` is drawn at (x, y) in `c`: every pixel of its cell as the font draws it.
-bool HasText(const ui::Canvas& c, int x, int y, const char* text, const ui::Font& f, bool inverse = false)
-{
-    ui::Canvas t;
-    if(inverse)
-        t.InvText(x, y, text, f);
-    else
-        t.Text(x, y, text, f);
-    const int w = ui::Canvas::Width(text, f);
-    for(int yy = y; yy < y + f.height; ++yy)
-        for(int xx = x; xx < x + w && xx < ui::kWidth; ++xx)
-            if(t.Get(xx, yy) != c.Get(xx, yy))
-                return false;
-    return true;
-}
-} // namespace
 
 TEST(ui_touch_views_and_home_show_the_targets)
 {

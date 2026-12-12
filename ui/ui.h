@@ -54,18 +54,23 @@ class UiHost
     virtual void InitAll() = 0; // every parameter to its default (a Command)
 
     // PRESETS. Slots as kUiPreset numbers them: 1-8 F1-F8, 9-24 U1-U16.
-    // Posts the preset's sound as one Command; false if a user slot is empty or the
-    // queue is full.
-    virtual bool LoadPreset(int slot) = 0;
+    // Loads what TAKE says (kTakeAll: the sound and its target; kTakeSound: the sound, the
+    // target kept; kTakeTarget: the target, the sound kept); the sound as one Command.
+    // False if a user slot is empty or the queue is full.
+    static constexpr int kTakeAll = 0, kTakeSound = 1, kTakeTarget = 2;
+    virtual bool LoadPreset(int slot, int take) = 0;
+    // The preset in `slot` carries a target (TAKE TARGET needs one).
+    virtual bool PresetHasTarget(int slot) const { return slot < 0; }
     // Saves the current sound into user slot `slot` (9-24); false if the write failed.
     virtual bool SavePreset(int slot) = 0;
     // User slot `slot` (9-24): in use, and the factory preset it started from (1-8, 0 INIT).
     virtual bool UserSlot(int slot, int& origin) const = 0;
     // DEBUG: clears the CPU peaks (the callback's and each stage's) at the next block.
     virtual void ResetCpuPeaks() {}
-    // SCOPE: puts FROM (core::RefFrom) into reference slot 0-3 and stores it; false if
-    // there is nothing to capture yet or the flash refused.
-    virtual bool CaptureReference(int slot, int from) { return slot < 0 && from < 0; }
+    // MATCH -> CAPTURE: starts a take (1 IN, 2 OUT; false if it can't), or with 0 stops the
+    // one running: kept as the target if it ran 5 s or more (true), else dropped. A take
+    // that runs its 10 s becomes the target by itself (the host says so with a notice).
+    virtual bool Take(int source) { return source < 0; }
 
   protected:
     ~UiHost() = default;
@@ -76,11 +81,14 @@ enum class Action : uint8_t
     kParam,
     kBand,
     kInitAll,
-    kCapture, // SCOPE: three turns, FROM into SLOT
+    kCapture, // MATCH: a 10 s take of OUT (turn right) or IN (left); three turns over a target
     kVersion,
     kSlot, // PRESETS: browse F1-F8, U1-U16
     kLoad, // PRESETS: three turns
     kSave, // PRESETS: three turns, user slots only
+    kTarget,   // MATCH: whose target is in use (shown, not edited)
+    kMatch,    // MATCH: three turns set the BASEs onto the targets; one back within 10 s undoes
+    kTakeWhat, // PRESETS: what LOAD takes, ALL / SOUND / TARGET
 };
 
 struct Item
@@ -235,6 +243,7 @@ class Ui
     // hand does what KNOB POP says.
     void Knobs(const float (&pos)[core::Meters::kKnobs], uint32_t now)
     {
+        std::memcpy(knob_pos_, pos, sizeof(knob_pos_)); // for MATCH
         const int k = watch_.Update(now, pos);
         if(k < 0)
             return;
@@ -261,6 +270,15 @@ class Ui
     // the touch views' ticks, HOME's MATCH view, TONE's targets' curve.
     void Targets(const core::match::Targets& t) { targets_ = t; }
     const core::match::Targets& TargetsShown() const { return targets_; }
+    // A take running (MATCH -> CAPTURE): its source (0 none, 1 IN, 2 OUT) and how far in.
+    static constexpr float kTakeSeconds = 10.0f, kTakeMinSeconds = 5.0f;
+    void Taking(int source, float seconds)
+    {
+        take_src_ = source;
+        take_s_   = seconds;
+    }
+    // MATCH's undo: for this long after a MATCH, one turn back puts the BASEs back.
+    static constexpr uint32_t kUndoMs = 10000;
     // The page tab strip shows (UX.md, Navigation).
     bool Navigating(uint32_t now) const { return static_cast<int32_t>(nav_until_ - now) > 0; }
 
@@ -448,6 +466,12 @@ class Ui
                 items_[pi][n++] = {Action::kParam, block}; // ON first
             if(p == Page::kComp)
                 items_[pi][n++] = {Action::kBand, ParamId::kCount};
+            if(p == Page::kScope) // MATCH: where the target comes from, a take, MATCH; then VIEW
+            {
+                items_[pi][n++] = {Action::kTarget, ParamId::kCount};
+                items_[pi][n++] = {Action::kCapture, ParamId::kCount};
+                items_[pi][n++] = {Action::kMatch, ParamId::kCount};
+            }
             if(p == Page::kKnobs) // CV BASE: every knob's BASE, wherever its own page is
                 for(const int k : core::kKnobPanel)
                     if(detail_ || !(core::Def(core::kKnobSlots[k].id).flags & core::flag::kDetail))
@@ -468,12 +492,11 @@ class Ui
                        && core::Def(i - 1).order == d.order)
                         continue; // bands 1 and 2: shown through BAND
                     items_[pi][n++] = {Action::kParam, d.id};
-                    if(p == Page::kScope && d.id == ParamId::kScopeFrom)
-                        items_[pi][n++] = {Action::kCapture, ParamId::kCount}; // right after FROM
                 }
             if(p == Page::kPresets)
             {
                 items_[pi][n++] = {Action::kSlot, ParamId::kCount};
+                items_[pi][n++] = {Action::kTakeWhat, ParamId::kCount};
                 items_[pi][n++] = {Action::kLoad, ParamId::kCount};
                 items_[pi][n++] = {Action::kSave, ParamId::kCount};
             }
@@ -571,7 +594,7 @@ class Ui
 
         if(HasRef()) // the target: SCOPE's current slot, dashed 2 on 2 off, inverting what it crosses
         {
-            const int32_t slot  = store_.Get(ParamId::kScopeSlot);
+            const int32_t slot  = kTargetSlot;
             const float   range = store_.Physical(ParamId::kScopeRange);
             for(int col = 0; col < kWidth; ++col)
                 if((col / 2) % 2 == 0)
@@ -601,6 +624,31 @@ class Ui
                 b           = t;
             }
         };
+        { // the targets' curve, dotted: the gap to the solid curve is what LOW, MID, HIGH and TILT ask for
+          // (drawn first: the solid curve and its halo win where they meet)
+            namespace mt = core::match;
+            const mt::KnobTarget* t = targets_.t;
+            if(t[mt::kTargetLow].has || t[mt::kTargetMid].has || t[mt::kTargetHigh].has || t[mt::kTargetTilt].has)
+            {
+                dsp::EqSettings q = e.eq;
+                q.low_db  = t[mt::kTargetLow].has ? t[mt::kTargetLow].value : q.low_db;
+                q.bell_db = t[mt::kTargetMid].has ? t[mt::kTargetMid].value : q.bell_db;
+                q.high_db = t[mt::kTargetHigh].has ? t[mt::kTargetHigh].value : q.high_db;
+                q.tilt_db = t[mt::kTargetTilt].has ? t[mt::kTargetTilt].value : q.tilt_db;
+                for(int col = 1; col < kWidth; col += 2) // a dot every other column, cleared round
+                {
+                    const int y = DbRow(EqDb(q, ColumnHz(col)));
+                    if(y < kPlotY0 || y > kPlotY1)
+                        continue;
+                    for(int yy = y - 1; yy <= y + 1; ++yy)
+                        for(int xx = col - 1; xx <= col + 1; ++xx)
+                            if(yy >= kPlotY0 && yy <= kPlotY1)
+                                c.Set(xx, yy, false);
+                    c.Set(col, y);
+                }
+            }
+        }
+
         for(int col = 0; col < kWidth; ++col) // the halo
         {
             int a, b;
@@ -1072,10 +1120,17 @@ class Ui
                 {
                     int        origin = 0;
                     const bool empty  = slot_ > core::kFactoryPresets && !host_.UserSlot(slot_, origin);
+                    const char* slot_tag = core::names::kPresetSlot[slot_];
                     if(empty)
-                        Join(msg, sizeof(msg), core::names::kPresetSlot[slot_], "IS EMPTY", "");
-                    else if(host_.LoadPreset(slot_))
-                        Join(msg, sizeof(msg), tag, "LOADED", "");
+                        Join(msg, sizeof(msg), slot_tag, "IS EMPTY", "");
+                    else if(take_what_ == UiHost::kTakeTarget && !host_.PresetHasTarget(slot_))
+                        Join(msg, sizeof(msg), "NO TARGET IN", slot_tag, "");
+                    else if(host_.LoadPreset(slot_, take_what_))
+                        Join(msg, sizeof(msg), take_what_ == UiHost::kTakeAll ? tag : slot_tag,
+                             take_what_ == UiHost::kTakeSound    ? "SOUND"
+                             : take_what_ == UiHost::kTakeTarget ? "TARGET"
+                                                                 : "LOADED",
+                             "");
                     else
                         Join(msg, sizeof(msg), "BUSY: TRY AGAIN", "", "");
                 }
@@ -1092,23 +1147,59 @@ class Ui
             }
             case Action::kCapture:
             {
+                if(take_src_ != 0) // a take running: any turn stops it (kept from 5 s)
+                {
+                    const bool kept = host_.Take(0);
+                    take_src_       = 0;
+                    confirm_        = 0;
+                    Notice(kept ? "TARGET TAKEN" : "TAKE TOO SHORT", now);
+                    break;
+                }
+                if(confirm_ * steps < 0)
+                    confirm_ = 0; // the other way starts again
                 confirm_ += steps;
-                confirm_ = confirm_ < 0 ? 0 : confirm_ > 3 ? 3 : confirm_;
+                confirm_ = confirm_ < -3 ? -3 : confirm_ > 3 ? 3 : confirm_;
+                const int need = store_.Get(ParamId::kUiTarget) != 0 ? 3 : 1; // over a target: three turns
+                if((confirm_ < 0 ? -confirm_ : confirm_) < need)
+                    break;
+                const int src = confirm_ > 0 ? 2 : 1;
+                confirm_      = 0;
+                if(host_.Take(src))
+                {
+                    take_src_ = src;
+                    take_s_   = 0.0f;
+                }
+                else
+                    Notice("BUSY: TRY AGAIN", now);
+                break;
+            }
+            case Action::kMatch:
+            {
+                if(steps < 0)
+                {
+                    if(undo_n_ > 0 && static_cast<int32_t>(undo_until_ - now) > 0)
+                    {
+                        for(int i = undo_n_ - 1; i >= 0; --i)
+                            store_.Edit(undo_[i].id, undo_[i].raw);
+                        undo_n_ = 0;
+                        Notice("UNDONE", now);
+                    }
+                    confirm_ = 0;
+                    break;
+                }
+                confirm_ += steps;
+                confirm_ = confirm_ > 3 ? 3 : confirm_;
                 if(confirm_ < 3)
                     break;
                 confirm_ = 0;
-                const int32_t slot = store_.Get(ParamId::kScopeSlot), from = store_.Get(ParamId::kScopeFrom);
-                const char*   tag  = core::names::kScopeSlot[slot];
-                char          msg[24];
-                if(host_.CaptureReference(slot, from))
-                    Join(msg, sizeof(msg), tag, from == static_cast<int32_t>(core::RefFrom::kClear) ? "CLEARED" : "CAPTURED", "");
-                else if(from == static_cast<int32_t>(core::RefFrom::kAverage) && scope_.frames == 0)
-                    Join(msg, sizeof(msg), "NO SIGNAL YET", "", "");
+                if(store_.Get(ParamId::kUiTarget) == 0)
+                    Notice("NO TARGET", now);
                 else
-                    Join(msg, sizeof(msg), "SAVE FAILED", "", "");
-                Notice(msg, now);
+                    Notice(ApplyMatch(now) > 0 ? "MATCHED" : "STILL MEASURING", now);
                 break;
             }
+            case Action::kTakeWhat: take_what_ = ((take_what_ + steps) % 3 + 3) % 3; break;
+            case Action::kTarget: break;
             case Action::kInitAll:
                 confirm_ += steps;
                 confirm_ = confirm_ < 0 ? 0 : confirm_ > 3 ? 3 : confirm_;
@@ -1121,6 +1212,83 @@ class Ui
                 break;
             case Action::kVersion: break;
         }
+    }
+
+    // MATCH (TARGETS.md, Rolling targets; MATCH.md, Automation): each targeted control's
+    // BASE set so that the knob, where it sits, lands on its target; TILT and BALANCE (their
+    // BASE is the value) onto theirs. Not IN, whose ends are fixed. Targets still measuring
+    // are left. Keeps what it changed for the undo; returns how many it set.
+    int ApplyMatch(uint32_t now)
+    {
+        namespace mt = core::match;
+        struct M
+        {
+            int  target, knob;
+            bool shift;
+        };
+        static constexpr M kM[] = {{mt::kTargetLow, core::kK3, false},     {mt::kTargetMid, core::kK4, false},
+                                   {mt::kTargetHigh, core::kK5, false},    {mt::kTargetTilt, core::kK5, true},
+                                   {mt::kTargetComp, core::kK6, false},    {mt::kTargetBalance, core::kK6, true},
+                                   {mt::kTargetWidth, core::kK8, false},   {mt::kTargetLimit, core::kMiniR, false}};
+        undo_n_ = 0;
+        for(const M& x : kM)
+        {
+            const mt::KnobTarget& k = targets_.t[x.target];
+            if(!k.has || k.measuring)
+                continue;
+            const core::KnobSlot& s  = core::kKnobSlots[x.knob];
+            const ParamId         id = x.shift ? s.shift : s.id;
+            const core::ParamDef& d  = core::Def(id);
+            int32_t               b  = static_cast<int32_t>(std::lround(k.value / d.a));
+            if(!x.shift)
+                b -= static_cast<int32_t>(std::lround(static_cast<float>(d.knob_range) * (knob_pos_[x.knob] + s.offset)));
+            undo_[undo_n_++] = {id, store_.Get(id)};
+            store_.Edit(id, core::Clamp(id, b));
+        }
+        undo_until_ = now + kUndoMs;
+        return undo_n_;
+    }
+
+    // Whose target is in use: `F3 PUNCH`, `TAKE OUT`, `NONE`.
+    void TargetName(char* out, int cap) const
+    {
+        const int32_t t = store_.Get(ParamId::kUiTarget);
+        if(t >= 1 && t <= kSlots)
+            SlotLine(t, out, cap, true);
+        else
+            Join(out, cap, t == core::kTargetTakeIn ? "TAKE IN" : t == core::kTargetTakeOut ? "TAKE OUT" : "NONE", "", "");
+    }
+    // CAPTURE's line: `CAPTURE OUT 4S` while a take runs, `CAPTURE IN >>` on the way to
+    // three turns, else which way is which.
+    void CaptureLine(char* out, int cap) const
+    {
+        static const char* const kSrc[] = {"", "IN", "OUT"};
+        if(take_src_ != 0)
+        {
+            char sec[8];
+            char* p = fmt::Fixed(sec, static_cast<int32_t>(take_s_), 0, false);
+            *p++    = 'S';
+            *p      = '\0';
+            Join(out, cap, "CAPTURE", kSrc[take_src_], " ");
+            std::strncat(out, sec, static_cast<size_t>(cap) - std::strlen(out) - 1);
+            return;
+        }
+        if(confirm_ == 0)
+        {
+            Join(out, cap, "CAPTURE", "<IN OUT>", "");
+            return;
+        }
+        const int n = confirm_ < 0 ? -confirm_ : confirm_;
+        Join(out, cap, "CAPTURE", confirm_ > 0 ? "OUT" : "IN", "  ");
+        std::strncat(out, n == 2 ? "ONE MORE" : ConfirmText(n), static_cast<size_t>(cap) - std::strlen(out) - 1);
+    }
+    // A take's rule under the header: solid for what's done, dotted for what's to go.
+    void TakeRule(Canvas& c) const
+    {
+        const float f    = take_s_ / kTakeSeconds;
+        const int   done = static_cast<int>(std::lround((f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f) * 127.0f));
+        c.HLine(0, done, 6);
+        c.HLine(done + 2, kWidth - 1, 6, 2);
     }
 
     void ResetItem()
@@ -1159,7 +1327,21 @@ class Ui
         {
             case Action::kBand: Join(out, cap, "BAND", BandName(band_), ""); return;
             case Action::kInitAll: Join(out, cap, "INIT ALL", "", ""); return;
-            case Action::kCapture: Join(out, cap, "CAPTURE", ConfirmText(confirm_), ""); return;
+            case Action::kCapture: CaptureLine(out, cap); return;
+            case Action::kTarget:
+            {
+                char nm[20];
+                TargetName(nm, sizeof(nm));
+                Join(out, cap, "TARGET", nm, "");
+                return;
+            }
+            case Action::kMatch: Join(out, cap, "MATCH", ConfirmText(confirm_), ""); return;
+            case Action::kTakeWhat:
+            {
+                static const char* const kWhat[] = {"ALL", "SOUND", "TARGET"};
+                Join(out, cap, "TAKE", kWhat[take_what_], "");
+                return;
+            }
             case Action::kVersion: Join(out, cap, "VERSION", "", ""); return;
             case Action::kSlot: Join(out, cap, "SLOT", core::names::kPresetSlot[slot_], ""); return;
             case Action::kLoad: Join(out, cap, "LOAD", ConfirmText(0), ""); return;
@@ -1213,6 +1395,9 @@ class Ui
             case Action::kSlot: Join(name, sizeof(name), "SLOT", "", ""); break;
             case Action::kLoad: Join(name, sizeof(name), "LOAD", "", ""); break;
             case Action::kSave: Join(name, sizeof(name), "SAVE", "", ""); break;
+            case Action::kTarget: Join(name, sizeof(name), "TARGET", "", ""); break;
+            case Action::kMatch: Join(name, sizeof(name), "MATCH", "", ""); break;
+            case Action::kTakeWhat: Join(name, sizeof(name), "TAKE", "", ""); break;
         }
         Header(c, PageTag(p), name, on, PipState(), PipBeat(), glitch_.playing, PipBeats());
 
@@ -1270,7 +1455,16 @@ class Ui
                 c.Text(28, 19, "INIT ALL", kFont4x6, true, layout::kFocusRight);
                 break;
             }
-            case Action::kCapture: FocusValue(c, ConfirmText(confirm_), ""); break; // drawn on SCOPE's edit line
+            case Action::kCapture: // drawn on MATCH's edit line
+            case Action::kTarget:
+            case Action::kMatch: FocusValue(c, ConfirmText(confirm_), ""); break;
+            case Action::kTakeWhat:
+            {
+                // PRESETS -> TAKE: what LOAD brings
+                static const char* const kWhat[] = {"ALL", "SOUND", "TARGET"};
+                FocusValue(c, kWhat[take_what_], ""); // LOAD's notice says what it took
+                break;
+            }
         }
 
         char next[40];
@@ -1677,6 +1871,8 @@ class Ui
     // ---- SCOPE (UX.md, SCOPE) ----
 
     static constexpr int kScopeY0 = 7, kScopeY1 = 31;
+    // The target's spectrum is the scope's reference slot 0 (the firmware puts it there).
+    static constexpr int kTargetSlot = 0;
 
     // The trace's level at column col with SCOPE's TILT about 1 kHz.
     float Tilted(float db, int col) const { return db + store_.Physical(ParamId::kScopeTilt) * oct_[col]; }
@@ -1684,7 +1880,7 @@ class Ui
     // With NORMALISE on, level-matched to the live trace over 100 Hz-5 kHz (SCOPE.md).
     float RefDb(int slot, int col) const
     {
-        return core::RefDb(scope_, slot, col) + (store_.Get(ParamId::kScopeNorm) ? norm_[slot] : 0.0f);
+        return core::RefDb(scope_, slot, col) + norm_[slot]; // NORMALISE, always (MATCH.md)
     }
     // dB to a row: 0 dB at y0, -range at y1.
     static int LevelRow(float db, float range, int y0, int y1)
@@ -1692,7 +1888,7 @@ class Ui
         const int y = y0 + static_cast<int>(std::lround(-db / range * static_cast<float>(y1 - y0)));
         return y < y0 ? y0 : y > y1 ? y1 : y;
     }
-    bool HasRef() const { return scope_.ref_valid[store_.Get(ParamId::kScopeSlot)]; }
+    bool HasRef() const { return scope_.ref_valid[kTargetSlot]; }
 
     // The live trace minus the reference, averaged over each compressor band's columns:
     // `L+1.5 M-0.5 H-2.0`. Empty without a reference or a frame.
@@ -1701,9 +1897,9 @@ class Ui
         out[0] = '\0';
         if(!HasRef() || scope_.frames == 0)
             return;
-        const int slot = store_.Get(ParamId::kScopeSlot);
+        const int slot = kTargetSlot;
         float     diff[3];
-        core::BandDiffs(scope_, slot, scope_.live, store_.Get(ParamId::kScopeNorm) ? norm_[slot] : 0.0f,
+        core::BandDiffs(scope_, slot, scope_.live, norm_[slot],
                         store_.Physical(ParamId::kXoverLo), store_.Physical(ParamId::kXoverHi), diff);
         static const char kTag[3] = {'L', 'M', 'H'};
         char*             p       = out;
@@ -1761,45 +1957,34 @@ class Ui
     void DrawScopeHeader(Canvas& c, uint32_t now) const
     {
         char line[40];
-        if(Editing(now) && CurrentItem().action == Action::kCapture)
+        if(Editing(now))
         {
-            // `>CAPTURE AVG>R2  >>` (three turns), `ONE MORE` at the second
-            const int32_t slot = store_.Get(ParamId::kScopeSlot), from = store_.Get(ParamId::kScopeFrom);
-            char          what[16], idx[8];
-            Join(what, sizeof(what), core::names::kScopeFrom[from], "", ">");
-            std::strncat(what, core::names::kScopeSlot[slot], sizeof(what) - std::strlen(what) - 1);
-            Join(line, sizeof(line), ">CAPTURE", what, "  ");
-            std::strncat(line, confirm_ == 2 ? "ONE MORE" : ConfirmText(confirm_), sizeof(line) - std::strlen(line) - 1);
+            // `>NAME VALUE`, or the action's line (`>CAPTURE OUT  >>`), and n/N
+            char idx[8];
+            line[0] = '>';
+            ItemSummary(CurrentItem(), line + 1, static_cast<int>(sizeof(line)) - 1);
             c.Text(0, 0, line, kFont4x6);
             char* p = fmt::Fixed(idx, ItemIndex() + 1, 0, false);
             *p++    = '/';
             fmt::Fixed(p, count_[Index(Page::kScope)], 0, false);
             c.Text(kWidth - Canvas::Width(idx, kFont4x6), 0, idx, kFont4x6);
-            c.HLine(0, kWidth - 1, 6);
+            if(take_src_ != 0)
+                TakeRule(c);
+            else
+                c.HLine(0, kWidth - 1, 6);
             return;
         }
-        if(Editing(now))
+        if(take_src_ != 0) // a take: what and how long, the rule filling
         {
-            const Item    it = CurrentItem();
-            const int32_t raw = store_.Get(it.id);
-            char          v[kValueChars], idx[8];
-            Join(line, sizeof(line), ">", "", core::Def(it.id).name);
-            const int x = c.Text(0, 0, line, kFont4x6) + 4; // the value one space after the name
-            FormatValue(it.id, raw, v);
-            Join(line, sizeof(line), v, "", UnitText(it.id, raw, false));
-            c.Text(x, 0, line, kFont4x6);
-            char* p = fmt::Fixed(idx, ItemIndex() + 1, 0, false);
-            *p++    = '/';
-            fmt::Fixed(p, count_[Index(Page::kScope)], 0, false);
-            c.Text(kWidth - Canvas::Width(idx, kFont4x6), 0, idx, kFont4x6);
-            c.HLine(0, kWidth - 1, 6);
+            CaptureLine(line, sizeof(line));
+            c.Text(0, 0, line, kFont4x6);
+            TakeRule(c);
             return;
         }
         static const char* const kView[] = {"OVR", "DIFF", "AVG"};
         char                     diffs[24];
         BandDiffs(diffs, sizeof(diffs));
-        Join(line, sizeof(line), core::names::kScopeSlot[store_.Get(ParamId::kScopeSlot)],
-             kView[store_.Get(ParamId::kScopeView)], *diffs ? "  " : "");
+        Join(line, sizeof(line), "TGT", kView[store_.Get(ParamId::kScopeView)], *diffs ? "  " : "");
         std::strncat(line, diffs, sizeof(line) - std::strlen(line) - 1);
         c.Text(0, 0, line, kFont4x6);
         if(frozen_)
@@ -1818,7 +2003,7 @@ class Ui
     void DrawScope(Canvas& c, uint32_t now) const
     {
         const int32_t view  = store_.Get(ParamId::kScopeView);
-        const int32_t slot  = store_.Get(ParamId::kScopeSlot);
+        const int32_t slot  = kTargetSlot;
         const float   range = store_.Physical(ParamId::kScopeRange);
         const bool    ref = HasRef(), trace = scope_.frames > 0;
         if(view == 1)
@@ -1848,7 +2033,7 @@ class Ui
         if(!ref && view == 1)
         {
             char line[16];
-            Join(line, sizeof(line), core::names::kScopeSlot[slot], "EMPTY", "");
+            Join(line, sizeof(line), "NO TARGET", "", "");
             const int w = Canvas::Width(line, kFont4x6);
             c.Rect(62 - w / 2, 14, 66 + w / 2, 22, true, false);
             c.Text(64 - w / 2, 16, line, kFont4x6);
@@ -2000,6 +2185,18 @@ class Ui
 
     core::ClockView  clock_;        // the clock, as the meters last brought it
     core::match::Targets targets_;  // the rolling targets, as the main loop last solved them
+    float            knob_pos_[core::Meters::kKnobs] = {}; // as Knobs() last brought them
+    int              take_src_ = 0;     // a take running: 1 IN, 2 OUT
+    float            take_s_   = 0.0f;  // its seconds so far
+    int              take_what_ = 0;    // PRESETS -> TAKE: UiHost::kTakeAll / kTakeSound / kTakeTarget
+    struct Undo
+    {
+        ParamId id;
+        int32_t raw;
+    };
+    Undo             undo_[8] = {};
+    int              undo_n_  = 0;
+    uint32_t         undo_until_ = 0;
     core::GlitchView glitch_;       // the glitch, likewise
     uint8_t         pip_beat_ = 0; // the beat the pips show (held in HOLD)
     core::ParamStore& store_;

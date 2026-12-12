@@ -305,14 +305,31 @@ def sc_trace(s, tr, octs, y0=SC_Y0, y1=SC_Y1):
         s.vline(c, a, b)
 
 
+def sc_norm(live, ref):
+    """NORMALISE (always on since M7, MATCH.md): the target moved to the live level over 100 Hz-5 kHz
+    (core::NormOffset)."""
+    sm, n = 0.0, 0
+    for c in range(W):
+        if 100.0 <= sc_hz(c) <= 5000.0:
+            sm += f32(live[c] - f32(0.5 * ref[c]))
+            n += 1
+    return f32(sm / n)
+
+
+def sc_ref_db(ref, norm):
+    """The target's level at a column as the scope draws it: its trace plus NORMALISE's offset."""
+    return [f32(f32(0.5 * r) + norm) for r in ref]
+
+
 def sc_band_diffs(live, ref):
-    """Live minus the reference over each compressor band's columns (XOVER LO and HI at their defaults)."""
+    """Live minus the target over each compressor band's columns (XOVER LO and HI at their defaults)."""
     xo = (f32(log_param(86)), f32(log_param(192)))
+    rdb = sc_ref_db(ref, sc_norm(live, ref))
     sums, ns = [0.0, 0.0, 0.0], [0, 0, 0]
     for c in range(W):
         hz = sc_hz(c)
         b = 0 if hz < xo[0] else 1 if hz < xo[1] else 2
-        sums[b] = f32(sums[b] + f32(live[c] - 0.5 * ref[c]))
+        sums[b] = sums[b] + f32(live[c] - rdb[c])
         ns[b] += 1
     out = []
     for tag, sm, n in zip("LMH", sums, ns):
@@ -322,19 +339,21 @@ def sc_band_diffs(live, ref):
 
 
 def scope(mode="OVERLAY", head=True):
-    """SCOPE as built in M4: R2 holds a reference; TILT 4.5 dB/oct, RANGE 36 dB; the crossovers tick the top."""
+    """MATCH (was SCOPE, M4): the target's spectrum normalised to the live level; TILT 4.5 dB/oct, RANGE 36 dB;
+    the crossovers tick the top."""
     s = Screen()
     live, avg, ref, octs = sc_data()
+    rdb = sc_ref_db(ref, sc_norm(live, ref))
     if mode == "DIFF":  # live minus reference about a dotted centre line, +-RANGE/4
         mid, half = (SC_Y0 + SC_Y1) // 2, (SC_Y1 - SC_Y0) // 2
         s.hline(0, W - 1, mid, step=2)
         for c in range(W):
-            d = f32(f32(live[c] - 0.5 * ref[c]) / f32(SC_RANGE * 0.25))
+            d = f32(f32(live[c] - rdb[c]) / f32(SC_RANGE * 0.25))
             n = lround(f32(min(max(d, -1.0), 1.0) * half))
             s.vline(c, mid - n if n > 0 else mid, mid if n > 0 else mid - n)
     else:  # the reference a 50% dither area, the trace over it
         for c in range(W):
-            for y in range(sc_row(sc_tilted(0.5 * ref[c], octs[c])), SC_Y1 + 1):
+            for y in range(sc_row(sc_tilted(rdb[c], octs[c])), SC_Y1 + 1):
                 if (c + y) % 2 == 0:
                     s.set(c, y)
         sc_trace(s, avg if mode == "AVG" else live, octs)
@@ -343,7 +362,7 @@ def scope(mode="OVERLAY", head=True):
         s.vline(c, SC_Y0, SC_Y0 + 1)
     if head:
         view = {"OVERLAY": "OVR", "DIFF": "DIFF", "AVG": "AVG"}[mode]
-        s.text(0, 0, "R2 " + view + "  " + sc_band_diffs(live, ref), F4)
+        s.text(0, 0, "TGT " + view + "  " + sc_band_diffs(live, ref), F4)
     return s
 
 
@@ -778,7 +797,7 @@ def preset_load():
     header(s, "PRE", "SLOT", beat=0)
     focus_value(s, "PUNCH", "")
     s.text(66, 13, "F3", F4, right=77)
-    footer(s, 0, 3, "LOAD -")
+    footer(s, 0, 4, "TAKE ALL")
     panel(s)
     preset_list(s, ["F2 GLUE", "F3 PUNCH", "F4 WARM"], 1)
     return s
@@ -790,7 +809,7 @@ def preset_save():
     focus_value(s, ">>", "")
     s.text(28, 13, "ONE MORE", F4)
     s.text(28, 19, "TURN: U3", F4)
-    footer(s, 2, 3, "SLOT U3")
+    footer(s, 3, 4, "SLOT U3")
     panel(s)
     preset_list(s, ["U2 GLUE+", "U3 -", "U4 -"], 1)
     return s
@@ -815,7 +834,7 @@ def scope_edit():
     s = scope("OVERLAY", head=False)
     s.text(0, 0, ">TILT", F4)
     s.text(24, 0, "4.5DB/OCT", F4)
-    s.text(128 - s.width("7/11", F4), 0, "7/11", F4)  # VIEW, SLOT, FROM, CAPTURE, SOURCE, AVG TIME, TILT ...
+    s.text(128 - s.width("6/9", F4), 0, "6/9", F4)  # TARGET, CAPTURE, MATCH, VIEW, SOURCE, TILT ...
     s.hline(0, 127, 6)  # solid rule: "editing", vs the plain header when not
     return s
 

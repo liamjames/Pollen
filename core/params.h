@@ -176,6 +176,7 @@ enum class ParamId : uint16_t
     kCompBalance, // SHIFT + K6: COMP's drive tilted between the low and high bands
     kGlitchTone,  // SHIFT + K8: the GLITCH FILTER, -100 (LP) .. 0 (off) .. +100 (HP)
     kDetail,      // SYSTEM: DETAIL, every setting on the pages (off: the creative ones)
+    kUiTarget,    // whose target is in use: 0 none, 1-24 a preset's (kUiPreset's numbers), 25 a take of IN, 26 of OUT
 
     kCount
 };
@@ -199,6 +200,9 @@ struct ParamDef
     uint16_t           flags;
     int32_t            knob_range; // kKnob: raw steps across the knob's travel
 };
+
+// kUiTarget's values past the presets' 1-24: the target came from a take (MATCH -> CAPTURE).
+constexpr int32_t kTargetTakeIn = 25, kTargetTakeOut = 26;
 
 namespace names
 {
@@ -357,13 +361,13 @@ namespace detail
         // SCOPE (SCOPE.md, Spectrum scope): the rig's, saved, never in a preset. Order 2 is
         // CAPTURE (a UI action).
         Enum(ParamId::kScopeView, "VIEW", names::kScopeView, 0, Page::kScope, 0, kSaved),
-        Enum(ParamId::kScopeSlot, "SLOT", names::kScopeSlot, 0, Page::kScope, 1, kSaved),
+        Enum(ParamId::kScopeSlot, "SLOT", names::kScopeSlot, 0, Page::kNone, 1, kSaved),
         Enum(ParamId::kScopeSource, "SOURCE", names::kScopeSrc, 0, Page::kScope, 3, kSaved | kDetail),
-        Lin(ParamId::kScopeAvg, "AVG TIME", 30, 100, 50, 0.1f, Unit::kSec, Page::kScope, 4, kSaved | kDetail),
+        Lin(ParamId::kScopeAvg, "AVG TIME", 30, 100, 50, 0.1f, Unit::kSec, Page::kNone, 4, kSaved | kDetail),
         Lin(ParamId::kScopeTilt, "TILT", 0, 9, 9, 0.5f, Unit::kDbOct, Page::kScope, 5, kSaved | kDetail),
         Lin(ParamId::kScopeRange, "RANGE", 2, 4, 3, 12.0f, Unit::kDb, Page::kScope, 6, kSaved | kDetail),
         Enum(ParamId::kScopeChannel, "CHANNEL", names::kScopeChan, 0, Page::kScope, 7, kSaved | kDetail),
-        Enum(ParamId::kScopeNorm, "NORMALISE", names::kOffOn, 1, Page::kScope, 8, kSaved | kDetail),
+        Enum(ParamId::kScopeNorm, "NORMALISE", names::kOffOn, 1, Page::kNone, 8, kSaved | kDetail),
         Lin(ParamId::kScopeFall, "FALL", 5, 60, 20, 1.0f, Unit::kDbSec, Page::kScope, 9, kSaved | kDetail),
 
         // The input gate (fix list F3): the rig's, saved, never in a preset. Shares IN TRIM's
@@ -372,7 +376,7 @@ namespace detail
         // ARCHITECTURE.md, Diagnostics: off by default; ON adds the DEBUG page to the ring.
         Enum(ParamId::kDebugPage, "DEBUG PAGE", names::kOffOn, 0, Page::kSystem, 5, kSaved | kDetail),
         // SCOPE: FROM, then CAPTURE (a UI action, three turns) puts it in SLOT.
-        Enum(ParamId::kScopeFrom, "FROM", names::kScopeFrom, 0, Page::kScope, 2, kSaved),
+        Enum(ParamId::kScopeFrom, "FROM", names::kScopeFrom, 0, Page::kNone, 2, kSaved),
 
         // CLOCK (M5, UX.md): the rig's, saved, never in a preset. PPQN of the clock on SYNC;
         // BAR LEN in beats (the pips, ROLL's bar, CLK OUT BAR); what Clock L carries
@@ -418,6 +422,7 @@ namespace detail
         Lin(ParamId::kGlitchTone, "GLT FILTER", -100, 100, 0, 0.01f, Unit::kPct, Page::kKnobs, 12, kSound),
         // DETAIL (TARGETS.md, P3): off, the pages show what you'd choose; on, everything
         Enum(ParamId::kDetail, "DETAIL", names::kOffOn, 0, Page::kSystem, 0, kSaved),
+        Lin(ParamId::kUiTarget, "TARGET", 0, kTargetTakeOut, 0, 1.0f, Unit::kNone, Page::kNone, 0, kSaved),
     };
 
     struct Table

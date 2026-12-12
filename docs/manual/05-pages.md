@@ -27,35 +27,33 @@ The other two views:
 ![HOME, MATCH view](img/home-match.png)
 *MATCH: how far each knob is from its target, the tone on the left (LOW, MID, HIGH, TILT), the dynamics and width on the right (COMP, BALANCE, LIMIT, WIDTH). `OK` when it's there, `--` with no target.*
 
-## SCOPE
+## MATCH
 
-Your mix's spectrum against a reference, from 20 Hz to 20 kHz. No tag; it uses the whole screen.
+*(from v0.5; was SCOPE)* Where the target comes from, and the one-shot MATCH. Your mix's spectrum against the target's, from 20 Hz to 20 kHz. No tag; it uses the whole screen.
 
-![SCOPE, overlay](img/scope-overlay.png)
-*OVERLAY: the reference as a dotted area, the live spectrum as a line. The header gives the slot, the view and the difference in each compressor band.*
+![MATCH, overlay](img/scope-overlay.png)
+*OVERLAY: the target's spectrum as a dotted area (at the live level), the live spectrum as a line. The header gives the view and the difference in each compressor band.*
 
-- **The header** shows the reference slot, the view, and how far each compressor band is from the reference in dB (`L+1.4 M-1.0 H-1.7`), which points straight at what to move.
-- **Editing.** **VALUE turn** or **VALUE click** puts an edit line in the header for 2 seconds (`>TILT 4.5DB/OCT  5/11`), while the plot keeps running. The first click only shows the line; after that, clicks move to the next item.
-- **VALUE hold** freezes the plot (`FROZEN`), and again lets it run. It doesn't reset the item here.
+- **The header** shows `TGT`, the view, and how far each compressor band is from the target in dB (`L+1.4 M-1.0 H-1.7`).
+- **Editing.** **VALUE turn** or **VALUE click** puts an edit line in the header for 2 seconds (`>TILT 4.5DB/OCT  6/9`), while the plot keeps running. The first click only shows the line; after that, clicks move to the next item.
+- **VALUE hold** freezes the plot (`FROZEN`), and again lets it run.
 
-![SCOPE, edit line](img/scope-edit.png)
+![MATCH, edit line](img/scope-edit.png)
 *The edit line, with its rule underneath while you edit.*
 
 | Item | Range | Default | What it does |
 |---|---|---|---|
-| `VIEW` | OVERLAY / DIFF / AVG | OVERLAY | OVERLAY: live over reference. DIFF: live minus reference around a centre line, so flat means matched. AVG: the long-term average in place of the live trace |
-| `SLOT` | R1 / R2 / R3 / R4 | R1 | Which of the four reference slots to compare against (and to capture into) |
-| `FROM` | AVG / FLAT / WARM / BRIGHT / CLEAR | AVG | What CAPTURE puts in the slot: the long-term average of SOURCE, a plain preset curve, or nothing (CLEAR empties it) |
-| `CAPTURE` | three turns: FROM → SLOT | | Stores FROM in SLOT. Kept through power cycles |
-| `SOURCE` | OUT / IN | OUT | What the scope listens to: Pollen's output, or its input before the chain (to capture a reference track) |
-| `AVG TIME` | 3 … 10 s | 5 | How long the average runs over |
-| `TILT` | 0 … 4.5 dB/oct | 4.5 | Slope added to the display so a balanced mix looks roughly flat. Applies to the reference too |
+| `TARGET` | read only | | Whose target is in use: a preset's (`F3 PUNCH`), a take (`TAKE OUT`), or `NONE` |
+| `CAPTURE` | turn right: OUT, left: IN | | A 10 s take of the output or the input becomes the target. One turn with no target, three over one; a turn while it runs stops it (kept from 5 s) |
+| `MATCH` | three turns | | Sets the BASE of LOW, MID, HIGH, TILT, COMP, BALANCE, WIDTH and LIMIT so each knob, where it sits, lands on its target. One turn back within 10 s undoes it |
+| `VIEW` | OVERLAY / DIFF / AVG | OVERLAY | OVERLAY: live over the target. DIFF: live minus the target around a centre line, so flat means matched. AVG: the long-term average in place of the live trace |
+| `SOURCE` | OUT / IN | OUT | What the scope listens to: Pollen's output, or its input before the chain |
+| `TILT` | 0 … 4.5 dB/oct | 4.5 | Slope added to the display so a balanced mix looks roughly flat. Applies to the target too |
 | `RANGE` | 24 … 48 dB | 36 | How many dB the plot's height covers |
-| `CHANNEL` | MONO / L / R / SIDE | MONO | MONO is L+R. SIDE against a reference shows the width drifting |
-| `NORMALISE` | OFF / ON | ON | Level-matches the reference to the live signal over 100 Hz-5 kHz, so you compare shape, not loudness |
+| `CHANNEL` | MONO / L / R / SIDE | MONO | MONO is L+R. SIDE against the target shows the width drifting |
 | `FALL` | 5 … 60 dB/s | 20 | How fast the trace falls back, like a meter |
 
-See [In a set](10-in-a-set.md#match-a-reference) for capturing and matching a reference.
+SOURCE, TILT, RANGE, CHANNEL and FALL are listed with `DETAIL` on. The target is always level-matched to the live signal over 100 Hz-5 kHz, so you compare shape, not loudness.
 
 ## GLITCH
 
@@ -249,6 +247,7 @@ Load and save the sound. Tag `PRE`. [Presets](08-presets.md) explains what a pre
 | Item | Range | Default | What it does |
 |---|---|---|---|
 | `SLOT` | F1-F8 factory, U1-U16 user | | Browse the slots. Nothing changes yet |
+| `TAKE` | ALL / SOUND / TARGET | ALL | *(from v0.5)* What LOAD brings: the preset's sound and target, only its sound (your target stays), or only its target (your sound stays) |
 | `LOAD` | three turns | | Loads SLOT: settings glide over 10 ms, switches crossfade |
 | `SAVE` | three turns, user slots only | | Saves the sound into SLOT, overwriting it. On a factory slot it says `USER SLOTS ONLY` |
 

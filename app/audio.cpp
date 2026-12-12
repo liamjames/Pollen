@@ -36,6 +36,7 @@ namespace
     core::KnobInputs     knobs_applied;   // the knob positions the engine last saw
     uint32_t             edits_seen   = 0;
     core::MeterPublisher publisher;
+    core::match::WindowSum match_sum; // the rolling targets' 5 ms windows (match.cpp)
     uint32_t             fade_left    = 0, fade_len = 1; // samples of fade-in to go
     float                cycles_block = 1.0f;            // CPU cycles in one block's time
 
@@ -102,6 +103,9 @@ namespace
         hw.SetClockOut(kali::CLOCK_R, m.glitch_playing);
         hw.SetCvOut(kali::CV_OUT_5, 5.0f * m.glitch_env);
         hw.SetCvOut(kali::CV_OUT_6, 5.0f * m.glitch_random);
+        core::match::Window w;
+        if(match_sum.Add(m.sums, m.band_gr_db, m.glitch_playing, w))
+            match_ring.Push(w); // full: the main loop is stalled, the window dropped
 
         if(fade_left > 0)
             for(size_t i = 0; i < size && fade_left > 0; ++i, --fade_left)
@@ -113,9 +117,11 @@ namespace
                 out[1][i] *= g;
             }
 
-        // SCOPE: OUT is what leaves the jacks, IN the converters
-        const bool    src_in = store.Get(core::ParamId::kScopeSource) == 1;
-        const int32_t ch     = store.Get(core::ParamId::kScopeChannel);
+        // SCOPE: OUT is what leaves the jacks, IN the converters; a take (MATCH -> CAPTURE)
+        // listens to its own source, in MONO
+        const int8_t  take   = take_source;
+        const bool    src_in = take != 0 ? take == 1 : store.Get(core::ParamId::kScopeSource) == 1;
+        const int32_t ch     = take != 0 ? 0 : store.Get(core::ParamId::kScopeChannel);
         float         mono[kMaxBlock];
         const int     n = static_cast<int>(size) < kMaxBlock ? static_cast<int>(size) : kMaxBlock;
         for(int i = 0; i < n; ++i)

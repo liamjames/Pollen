@@ -90,6 +90,13 @@ class ItemRing
         return true;
     }
     uint32_t Dropped() const { return dropped_.load(std::memory_order_relaxed); }
+    // Empty (before either side runs: not thread-safe).
+    void Clear()
+    {
+        write_.store(0, std::memory_order_relaxed);
+        read_.store(0, std::memory_order_relaxed);
+        dropped_.store(0, std::memory_order_relaxed);
+    }
 
   private:
     T                     buf_[N];

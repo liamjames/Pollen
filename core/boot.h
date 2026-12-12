@@ -35,10 +35,14 @@ struct BootResult
     const char* notice = nullptr; // shown over the first page after the splash, or none
 };
 
+// tgt (M7): the target that comes with the state, or with the BOOT preset (none for INIT,
+// a factory preset until M9 tunes theirs, or a safe boot); kUiTarget follows it.
 template <typename Flash>
-BootResult PowerUp(Storage<Flash>& storage, bool safe, ParamSet& out)
+BootResult PowerUp(Storage<Flash>& storage, bool safe, ParamSet& out, Target* tgt = nullptr)
 {
     BootResult r;
+    if(tgt)
+        *tgt = Target();
     if(safe)
     {
         out.Defaults();
@@ -46,7 +50,7 @@ BootResult PowerUp(Storage<Flash>& storage, bool safe, ParamSet& out)
         r.notice = "SAFE BOOT";
         return r;
     }
-    const BootState st = storage.Boot(out);
+    const BootState st = storage.Boot(out, tgt);
     if(st != BootState::kRestored)
     {
         r.from   = BootFrom::kDefaults;
@@ -57,10 +61,13 @@ BootResult PowerUp(Storage<Flash>& storage, bool safe, ParamSet& out)
     const int32_t boot  = out.Get(ParamId::kBoot);
     constexpr int kF1   = 2;                    // kBoot: LAST, INIT, F1-F8, U1-U16
     constexpr int kU1   = kF1 + kFactoryPresets;
-    auto          fresh = [&out](int32_t preset_slot) {
+    auto          fresh = [&out, tgt](int32_t preset_slot) {
         out.Set(ParamId::kUiPreset, preset_slot);
         out.Set(ParamId::kUiEdited, 0);
+        out.Set(ParamId::kUiTarget, tgt && tgt->valid ? preset_slot : 0);
     };
+    if(boot != 0 && tgt)
+        *tgt = Target(); // INIT, a factory preset (no targets until M9), or a user slot's own
     if(boot == 1)
     {
         PresetDefaults(out);
@@ -76,7 +83,7 @@ BootResult PowerUp(Storage<Flash>& storage, bool safe, ParamSet& out)
     else if(boot >= kU1)
     {
         const int slot = boot - kU1;
-        if(storage.LoadPreset(slot, out))
+        if(storage.LoadPreset(slot, out, tgt))
         {
             fresh(1 + kFactoryPresets + slot);
             r.from = BootFrom::kPreset;
@@ -85,10 +92,15 @@ BootResult PowerUp(Storage<Flash>& storage, bool safe, ParamSet& out)
         {
             r.from   = BootFrom::kPresetEmpty;
             r.notice = "BOOT SLOT EMPTY";
+            out.Set(ParamId::kUiTarget, 0);
         }
     }
     else
+    {
         r.from = BootFrom::kLast;
+        if(tgt && !tgt->valid)
+            out.Set(ParamId::kUiTarget, 0); // a target that didn't come through
+    }
     return r;
 }
 

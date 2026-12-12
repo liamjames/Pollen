@@ -13,6 +13,8 @@
 #pragma once
 #include <cstdint>
 #include "core/clock.h"
+#include "core/match.h"
+#include "core/target.h"
 #include "core/commands.h"
 #include "core/meters.h"
 #include "core/overload.h"
@@ -28,6 +30,13 @@ namespace pollen::ui
 {
 class Ui;
 }
+
+// Memory: DTCM (.bss) is full and the D2 SRAM's DMA region (.sram1_bss, 32 KB) nearly so.
+// POLLEN_D2_BSS puts an object in the rest of the D2 SRAM (RAM_D2, 0x30008000, which only
+// the linker script's .heap section maps; nothing here allocates). Cached like any SRAM;
+// keep it inside SRAM1 (the first 96 KB), which is clocked from reset like the DMA region,
+// so constructors can run there before main(). Not zeroed: constructors set what matters.
+#define POLLEN_D2_BSS __attribute__((section(".heap")))
 
 namespace pollen::app
 {
@@ -76,9 +85,8 @@ extern volatile uint32_t               callback_cycles;
 void                                   InitScope(float sample_rate);
 bool                                   RunScope(ui::Ui& ui);
 float                                  ScopeCpu(); // the analyser's share of the CPU, over the last second
-// Reference slots (M4): what CAPTURE takes (FROM: the average, or a preset curve; false
-// with no frame yet), and a slot's trace for the UI (RunScope sends it with the next call).
-bool ScopeCapture(int from, core::RefTrace& out);
+// A reference slot's trace for the UI (RunScope sends it with the next call). Since M7 only
+// slot 0 is used: the target's spectrum (match.cpp).
 void SetScopeReference(int slot, bool valid, const core::RefTrace& t);
 
 // clock.cpp (M5): ClockInit before the audio starts (it also arms the gate edge stamps and
@@ -90,6 +98,26 @@ void            ClockInit(float sample_rate, float cycles_per_sample);
 core::ClockView ClockBlock(int size, int latency, dsp::glitch::GridIn& grid,
                            dsp::glitch::GateIn& freeze); // latency: the engine's, in samples
 void            GateStampsInterrupt();
+
+// match.cpp (M7, docs/plans/TARGETS.md): the rolling targets and the target in use. The
+// callback pushes 5 ms windows (core::match::WindowSum) into match_ring; the main loop's
+// RunMatch keeps the last 8 s, solves the targets and hands them to the UI (`live`: the
+// analyser's average of the output, or null, ScopeAverageOut). A take (MATCH -> CAPTURE,
+// MatchTake 1 IN / 2 OUT, 0 stops it) points the scope at its source (take_source, read by
+// the callback) and gets its frames through MatchFrame. SetTarget makes a target current
+// (the scope's slot 0 shows it; kUiTarget says whose: `from`); BootTarget after power-up.
+constexpr int kMatchRing = 256; // 1.28 s of windows: the main loop never stalls that long (16 KB)
+using MatchRing = core::ItemRing<core::match::Window, kMatchRing>;
+extern MatchRing       match_ring;
+extern volatile int8_t take_source;
+void                   InitMatch();
+void                   RunMatch(ui::Ui& ui, uint32_t now, const core::Meters& m, const float* live);
+bool                   MatchTake(int source);
+void                   MatchFrame(const float* raw_db);
+core::Target&          CurrentTarget();
+void                   SetTarget(const core::Target& t, int32_t from);
+void                   BootTarget();
+const float*           ScopeAverageOut();
 
 // display.cpp
 void ShowFrame(const ui::Canvas& c); // skipped by the driver if nothing changed

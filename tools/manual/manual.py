@@ -46,7 +46,7 @@ CHAPTERS = ["01-meet-pollen.md", "02-install.md", "03-first-patch.md", "04-playi
 UNITS = {0: "", 1: "dB", 2: "Hz", 3: "ms", 4: "%", 5: "", 6: "min", 7: "s", 8: "dB/oct", 9: "dB/s",
          10: "BPM", 11: "beats"}
 F_KNOB, F_PRESET, F_BAND = 1, 8, 64
-PAGE_NUM = {"HOME": 1, "SCOPE": 2, "GLITCH": 3, "CLOCK": 4, "EQ": 5, "COMP": 6, "SAT": 7, "LIMIT": 8,
+PAGE_NUM = {"HOME": 1, "MATCH": 2, "GLITCH": 3, "CLOCK": 4, "EQ": 5, "COMP": 6, "SAT": 7, "LIMIT": 8,
             "CV": 9, "KNOBS": 10, "PRESETS": 11, "SYSTEM": 12, "DEBUG": 13}
 KNOB_OF = {("IN TRIM", 12): "K1", ("CHANCE", 3): "K2", ("TYPE", 3): "K3", ("VARIATION", 3): "K4",
            ("DECAY", 3): "K5", ("COMP", 10): "K6", ("DRIVE", 7): "K7", ("LIMIT", 8): "K8",
@@ -105,9 +105,11 @@ def pages():
 
     return [
         dict(name="HOME", tag="HOM", img="home.png", what="Tempo, grid, preset, gain reduction, levels, glitch box.",
-             items=[], enc=[("VALUE", "turn", "view: METERS / BIG / SCOPE")]),
-        dict(name="SCOPE", tag="SCP", img="scope-overlay.png", what="Spectrum against reference R1-R4.",
-             items=with_items("SCOPE", [item("CAPTURE", "three turns: FROM → SLOT", order=2.5)]),
+             items=[], enc=[("VALUE", "turn", "view: METERS / BIG / MATCH")]),
+        dict(name="MATCH", tag="MAT", img="scope-overlay.png", what="The target: a take, MATCH, the spectrum against it.",
+             items=with_items("MATCH", [item("TARGET", "read only", order=-3),
+                                        item("CAPTURE", "turn right: OUT, left: IN", order=-2),
+                                        item("MATCH", "three turns", order=-1)]),
              enc=[("VALUE", "turn", "edit line over the plot"), ("VALUE", "hold", "freeze")]),
         dict(name="CLOCK", tag="CLK", img="clock.png", what="Clock in on SYNC, taps, Clock L out.",
              items=with_items("CLOCK", [item("SOURCE", "AUTO / SYNC / MIDI", "AUTO", m7=True, order=-1)],
@@ -131,7 +133,8 @@ def pages():
              items=[item("CHANNEL", "1-16 / OMNI", "1", True, 0), item("LEARN", "OFF / ON", "OFF", True, 1),
                     item("CLEAR LEARN", "three turns", "", True, 2), item("PROG CHANGE", "OFF / ON", "ON", True, 3)]),
         dict(name="PRESETS", tag="PRE", img="preset-load.png", what="Load and save the sound.",
-             items=[item("SLOT", "F1-F8 factory, U1-U16 user", order=0), item("LOAD", "three turns", order=1),
+             items=[item("SLOT", "F1-F8 factory, U1-U16 user", order=0), item("TAKE", "ALL / SOUND / TARGET", "ALL", order=0.5),
+                    item("LOAD", "three turns", order=1),
                     item("SAVE", "three turns, user slots only", order=2)]),
         dict(name="SYSTEM", tag="SYS", img="system.png", what="Bypass, trim, gate, screen, power-up.",
              items=with_items("SYSTEM", [item("INIT ALL", "three turns", order=5.5), item("VERSION", "read only", order=5.6)])),
@@ -220,7 +223,7 @@ OUTS = [("CV 1", "LFO 1", "GR LO", "gain reduction, low band", "v0.5"),
         ("CR", "R TIME out", "GLITCH GATE", "high while a glitch plays", "")]
 FLOW = [("IN L/R", None), ("IN TRIM", "K1"), ("GATE", ""), ("GLITCH", "K2-K5"), ("EQ", "ML tilt"), ("COMP", "K6"),
         ("SAT", "K7"), ("LIMIT", "K8"), ("OUTPUT", "MR"), ("OUT L/R", None)]
-COLS = [["HOME", "SCOPE", "GLITCH"], ["CLOCK", "EQ", "COMP"], ["SAT", "LIMIT", "CV", "KNOBS"],
+COLS = [["HOME", "MATCH", "GLITCH"], ["CLOCK", "EQ", "COMP"], ["SAT", "LIMIT", "CV", "KNOBS"],
         ["MIDI", "PRESETS", "SYSTEM", "DEBUG"]]
 
 
@@ -281,7 +284,7 @@ def quick_reference(version):
 <h5>Small knobs</h5><table class="io">{io_rows(KNOBS[8:])}</table></section>
 <section><h5>Encoders</h5><div class="encs">
 {enc_box("L", "PAGE", "left encoder · where you are", [("turn", "next / previous page"), ("click", "block on / off on GLT EQ CMP SAT LIM, else the first item"), ("hold", "back to HOME, from anywhere")])}
-{enc_box("R", "VALUE", "right encoder · what you change", [("turn", "change the value · HOME: view · SCOPE: edit line"), ("click", "next item on the page (wraps)"), ("hold", "back to default · SCOPE: freeze")])}
+{enc_box("R", "VALUE", "right encoder · what you change", [("turn", "change the value · HOME: view · MATCH: edit line"), ("click", "next item on the page (wraps)"), ("hold", "back to default · MATCH: freeze")])}
 </div>
 <p class="nb">Choices wrap, numbers stop at their ends. One detent is always the finest step.</p>
 <h5>Buttons and their gate jacks</h5>

@@ -26,7 +26,7 @@ constexpr uint8_t kOn[3] = {236, 244, 255}, kOff[3] = {14, 16, 22}, kGap[3] = {6
 struct NullHost : ui::UiHost
 {
     void InitAll() override {}
-    bool LoadPreset(int) override { return true; }
+    bool LoadPreset(int, int) override { return true; }
     bool SavePreset(int) override { return true; }
     // U2 started from F2 GLUE; the other user slots are empty
     bool UserSlot(int slot, int& origin) const override
@@ -198,9 +198,9 @@ class Rig
             const double ref = 0.60 + 0.20 * std::exp(-std::pow((f - 0.2) / 0.12, 2)) - 0.10 * f;
             d.live[col]      = static_cast<float>((live - 1.0) * 36.0 - 4.5 * oct);
             d.avg[col]       = static_cast<float>((avg - 1.0) * 36.0 - 4.5 * oct);
-            d.ref[1][col]    = static_cast<int8_t>(std::lround(((ref - 1.0) * 36.0 - 4.5 * oct) * 2.0));
+            d.ref[0][col]    = static_cast<int8_t>(std::lround(((ref - 1.0) * 36.0 - 4.5 * oct) * 2.0));
         }
-        d.ref_valid[1] = on;
+        d.ref_valid[0] = on; // the target's spectrum: the scope's slot 0
         d.frames       = on ? 100 : 0;
         ui_.Scope(d);
     }
@@ -267,20 +267,35 @@ int main(int argc, char** argv)
     r.Targets(false);
     r.store_.Set(P::kTilt, 0);
     r.Do(Ev::kTurnRight, -2);
-    r.store_.Set(P::kScopeSlot, 1); // R2
-    r.store_.Set(P::kScopeNorm, 0); // the mock-ups' traces are absolute levels
     r.ScopeFrames(true);
 
     r.Page(core::Page::kScope);
     r.Wait(ui::Ui::kEditMs);
-    r.Shot("scope-overlay", "SCOPE, OVERLAY: R2 dithered, the live trace over it; band differences in the header");
+    r.Shot("scope-overlay", "MATCH, OVERLAY: the target dithered (at the live level), the live trace over it; band differences in the header");
     r.store_.Set(P::kScopeView, 1);
-    r.Shot("scope-diff", "SCOPE, DIFF: live minus R2, +-9 dB (RANGE / 4)");
+    r.Shot("scope-diff", "MATCH, DIFF: live minus the target, +-9 dB (RANGE / 4)");
     r.store_.Set(P::kScopeView, 2);
-    r.Shot("scope-avg", "SCOPE, AVG: the long-term average over R2");
+    r.Shot("scope-avg", "MATCH, AVG: the long-term average over the target");
     r.store_.Set(P::kScopeView, 0);
     r.Item(ui::Action::kParam, P::kScopeTilt);
-    r.Shot("scope-edit", "SCOPE: the edit line for 2 s after the right encoder moves; the plot runs on");
+    r.Shot("scope-edit", "MATCH: the edit line for 2 s after the right encoder moves; the plot runs on");
+    r.store_.Set(P::kUiTarget, 3);
+    r.Item(ui::Action::kTarget);
+    r.Shot("match-target", "MATCH: TARGET, whose target is in use (F3 PUNCH's, loaded with it)");
+    r.Item(ui::Action::kCapture);
+    r.Do(Ev::kTurnRight, 2);
+    r.Shot("match-capture-confirm", "MATCH: CAPTURE over a target takes three turns (right OUT, left IN)");
+    r.Do(Ev::kTurnRight, -2);
+    r.ui_.Taking(2, 4.0f);
+    r.Shot("match-capture", "MATCH: a 10 s take of OUT, 4 s in; the rule fills; a turn stops it (kept from 5 s)");
+    r.Wait(ui::Ui::kEditMs);
+    r.Shot("match-taking", "MATCH at rest during a take");
+    r.ui_.Taking(0, 0.0f);
+    r.Item(ui::Action::kMatch);
+    r.Do(Ev::kTurnRight, 2);
+    r.Shot("match-match", "MATCH: MATCH, two turns of three (sets every BASE onto its target; one back undoes for 10 s)");
+    r.Do(Ev::kTurnRight, -1);
+    r.store_.Set(P::kUiTarget, 0);
     r.Wait(ui::Ui::kEditMs);
     r.Do(Ev::kHoldRight);
     r.store_.Set(P::kScopeSource, 1);
@@ -332,6 +347,9 @@ int main(int argc, char** argv)
     r.Block();
     r.ScopeFrames(true);
     r.Shot("eq-scope", "EQ over SCOPE's live spectrum (25% dither)");
+    r.Targets(true);
+    r.Shot("eq-targets", "TONE with targets: the target's spectrum dashed, the curve LOW/MID/HIGH/TILT ask for dotted");
+    r.Targets(false);
     r.ScopeFrames(false);
 
     r.Page(core::Page::kSat);
@@ -372,6 +390,11 @@ int main(int argc, char** argv)
     r.Page(core::Page::kPresets);
     r.Item(ui::Action::kSlot);
     r.Shot("preset-load", "PRESETS: slot F3, the current preset");
+    r.Item(ui::Action::kTakeWhat);
+    r.Do(Ev::kTurnRight, 2);
+    r.Shot("preset-take", "PRESETS: TAKE TARGET, LOAD brings only the preset's target");
+    r.Do(Ev::kTurnRight, 1);
+    r.Item(ui::Action::kSlot);
     r.Turn(8); // F3 -> U3
     r.Item(ui::Action::kSave);
     r.Do(Ev::kTurnRight, 2);
