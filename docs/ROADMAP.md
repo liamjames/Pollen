@@ -210,6 +210,8 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 **Goal:** the glitch and beat-repeat half, offline first, then on the module.
 
+**Status:** started 2026-12-12 ([notes/M6.md](notes/M6.md)): the recorder, the two spliced voices playing REPEAT, MOMENT and ONE SHOT, QUANTISE and CHANCE, offline. Repeat lengths sample-accurate, splices click-free from SMOOTH 1 ms, CHANCE within 0.6% of the setting over 10,000 lines, bounded and always ending over 20 simulated minutes. All ten types since, with PITCH, FILTER, CRUSH, MIX MODE and RANDOM, each checked against its recipe. `render` takes a clock and triggers, and `make glitch-renders` puts the corpus through every type for the listening sign-off. The glitch is in the engine before the EQ (block bypass, the clock's grid and FREEZE's edges, meters for Clock R and CV 5/6), with its parameters and K2-K5's mapping; the chain holds the ceiling with glitches, and the emulator puts a heavy glitch at about 20k instructions a block (worst moving 79% emulated, about 71% expected on the module). The firmware wiring (FREEZE's edge stamps, Clock R, CV 5/6, the recorder in SDRAM) and the UI (the GLITCH page's panels, HOME's glitch box and WAIT bar, the K2-K5 touch views, KNOBS with ten knobs) are built and host-tested. Listening sign-off of every type's renders 2026-12-12. Next: the module checks.
+
 **Deliverables:**
 
 - Recorder (30 s, SDRAM), RepeatScheduler, two crossfaded Voices.

@@ -19,9 +19,19 @@
 
 namespace pollen::core
 {
+// The glitch (M6), for HOME's box, the headers' marker and the GLITCH panel.
+struct GlitchView
+{
+    bool     playing = false; // a glitch is on
+    bool     waiting = false; // a FREEZE press waits for QUANTISE's line
+    uint8_t  type    = 0;     // dsp::glitch::Type, the one playing
+    uint16_t repeat  = 0;     // 0: the slice passing, then each repeat
+    float    wait    = 0.0f;  // the press to the line, 0..1
+};
+
 struct Meters
 {
-    static constexpr int kKnobs = 6;
+    static constexpr int kKnobs = 10;
     float    in_peak[2]    = {};  // linear, before TRIM
     float    trim_peak[2]  = {};  // linear, after TRIM (HOME's IN meters)
     float    out_peak[2]   = {};  // linear
@@ -38,9 +48,11 @@ struct Meters
     uint32_t out_clips     = 0;    // blocks with an output sample over full scale (1.0 is the limiter's target)
     uint32_t hot_blocks    = 0;    // blocks over kCpuHot of the block time (the overload response)
     uint32_t warm_blocks   = 0;    // blocks over kCpuWarm
-    float    knob[kKnobs]  = {0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 1.0f}; // positions 0..1, core::kKnobSlots order (K1 K6 K7 K8,
-                                                                 // mini L at its centre, mini R fully up: the BASEs)
-    ClockView clock; // the clock tracker (M5): state, tempo, beat, the last edges
+    // knob positions 0..1, core::kKnobSlots order (K1 K6 K7 K8, mini L at its centre, mini R
+    // fully up, then K2-K5: the BASEs)
+    float    knob[kKnobs]  = {0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    ClockView  clock;  // the clock tracker (M5): state, tempo, beat, the last edges
+    GlitchView glitch; // M6
 };
 
 template <typename T>
@@ -118,6 +130,11 @@ class MeterPublisher
         for(int b = 0; b < 3; ++b)
             m_.band_gr_db[b] = e.band_gr_db[b];
         m_.limiter_gr_db   = e.limiter_gr_db;
+        m_.glitch.playing  = e.glitch_playing;
+        m_.glitch.waiting  = e.glitch_waiting;
+        m_.glitch.type     = e.glitch_type;
+        m_.glitch.repeat   = static_cast<uint16_t>(e.glitch_repeat > 9999u ? 9999u : e.glitch_repeat);
+        m_.glitch.wait     = e.glitch_wait;
         m_.limiter_gr_hold = std::fmax(e.limiter_gr_db, m_.limiter_gr_hold - gr_fall_);
         m_.cpu           = cpu;
         m_.cpu_peak      = std::fmax(m_.cpu_peak, cpu);
