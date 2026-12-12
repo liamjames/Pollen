@@ -223,8 +223,8 @@ OUTS = [("CV 1", "LFO 1", "GR LO", "gain reduction, low band", "v0.5"),
         ("CR", "R TIME out", "GLITCH GATE", "high while a glitch plays", "")]
 FLOW = [("IN L/R", None), ("IN TRIM", "K1"), ("GATE", ""), ("GLITCH", "K2-K5"), ("EQ", "ML tilt"), ("COMP", "K6"),
         ("SAT", "K7"), ("LIMIT", "K8"), ("OUTPUT", "MR"), ("OUT L/R", None)]
-COLS = [["HOME", "MATCH", "GLITCH"], ["CLOCK", "EQ", "COMP"], ["SAT", "LIMIT", "CV", "KNOBS"],
-        ["MIDI", "PRESETS", "SYSTEM", "DEBUG"]]
+COLS = [["HOME", "MATCH", "CLOCK"], ["EQ", "COMP", "SAT"], ["LIMIT", "PRESETS", "CV"],
+        ["MIDI", "KNOBS", "SYSTEM", "DEBUG"]]
 
 
 def io_rows(rows):

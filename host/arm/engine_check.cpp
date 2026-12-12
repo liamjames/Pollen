@@ -138,23 +138,23 @@ int main()
     core::ParamSet s24 = sat;
     s24.SetPhysical(ParamId::kSatDrive, 24);
     Check("SAT DRIVE 24 dB, -6 dBFS", GainDb(s24, 1000, 0.5f), -5.76, 0.05);
-    k     = {};
-    k.sat = 1.0f;
+    k              = {};
+    k[core::kK7]   = 1.0f;
     Check("K7 full (SAT DRIVE 48 dB), -40 dBFS", GainDb(sat, 1000, 0.01f, k), 22.84, 0.05);
 
-    // The glitch: REPEAT at 1/32T (repeats of 2000 samples: 45 in the 1.9 s held), then
-    // PITCH with VARIATION and the LP filter (each repeat lower and darker)
+    // The glitch, held (M7): REPEAT at 1/32T (VARIATION at its default), then PITCH with
+    // VARIATION 20% and the GLITCH FILTER low-passing (each repeat lower and darker)
     core::ParamSet glt = base;
     glt.Set(ParamId::kGlitchGrid, 1);  // 1/32T
     glt.Set(ParamId::kGlitchQuantise, 0);
     uint32_t reps = 0;
-    Check("glitch REPEAT 1/32T held, 440 Hz", GlitchDb(glt, 440, reps), -0.05, 0.05);
-    Check("glitch REPEAT 1/32T, repeats in 1.9 s", static_cast<double>(reps), 45, 0);
+    Check("glitch REPEAT 1/32T held, 440 Hz", GlitchDb(glt, 440, reps), -0.02, 0.05);
+    Check("glitch REPEAT 1/32T, repeats in 1.9 s", static_cast<double>(reps), 22, 0);
     glt.Set(ParamId::kGlitchGrid, 6); // 1/16
     glt.Set(ParamId::kGlitchType, 5); // PITCH
     glt.Set(ParamId::kGlitchVariation, 20);
-    glt.Set(ParamId::kGlitchFilter, 1);
-    Check("glitch PITCH + LP held, 2 kHz", GlitchDb(glt, 2000, reps), -28.00, 0.05);
+    glt.Set(ParamId::kGlitchTone, -30); // the filter, low-pass
+    Check("glitch PITCH + LP held, 2 kHz", GlitchDb(glt, 2000, reps), -15.88, 0.05);
 
     // The scope: Pollen's FFT, then CMSIS-DSP's against it
     using HostFft         = dsp::RealFft<1024>;
