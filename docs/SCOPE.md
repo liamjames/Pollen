@@ -29,7 +29,9 @@ Either half also works alone: glitch off is a mastering processor, and mastering
 | Compressor settings | **THRESHOLD, RATIO, KNEE, ATTACK, RELEASE and MAKEUP per band**, the same meaning on every character (2026-12-07) |
 | Presets | **8 factory whole-mix presets and 16 user slots**; the last state is restored at power-up (2026-12-07) |
 | Knob ranges | **A control on a knob reaches extreme settings**; pages keep mastering-sensible ranges. The knobs are for playing, so the end of their travel should be obviously audible (2026-12-07, see [Panel mapping](#panel-mapping)) |
-| IN TRIM | **On K1**, so the input gain is at hand (2026-12-07). GRID moves off K1 (ROADMAP D7) |
+| IN TRIM | ~~On K1~~ (2026-12-07). Since M7: **IN on the left mini**, silent fully left, +12 dB fully right, unity at 80%; IN TRIM is an offset under it in SYSTEM (the user, 2026-12-12) |
+| Target-first UX | **Presets carry a target** (a reference's spectrum, band balance, crest, width and per-band gain reduction); Pollen works out **rolling targets** for each mastering knob as it listens and shows them as the knob turns; **MATCH** (three turns) sets the BASEs to them on request; pages keep the creative choices and hide the trims unless **DETAIL** is on (the user, 2026-12-12: [plans/TARGETS.md](plans/TARGETS.md), P1-P11) |
+| Glitch trigger | **Held**: FREEZE plays the glitch while down, no CHANCE, no GLITCH page; K1 TYPE, K2 VARIATION (the user, 2026-12-12) |
 | GATE | After IN TRIM, keyed from the input as it reaches the converters: silence below the threshold (SYSTEM, -89.9 to -40 dBFS or OFF, default -70), so the up to 79 dB of gain the knobs can add never lifts the input's noise floor (fix list F3, 2026-12-10). Opens at once (2 ms rise), holds 150 ms with 4 dB of hysteresis, closes over 60 ms. Not on BYPASS's path |
 | MIDI | **Control of every parameter, with MIDI learn**, on the Kali's TRS MIDI jack (2026-12-07; ROADMAP M7). Program change loads presets; MIDI clock is a clock source |
 
@@ -50,14 +52,17 @@ The risks are about the hardware, not the DSP:
 ## Signal chain
 
 ```
-IN L/R ─ IN TRIM (K1) ─ GATE
+IN L/R ─ IN (mini L, IN TRIM under it) ─ GATE
   └ GLITCH ENGINE (record buffer always running; repeats, reverse, tape stop... crossfaded in)
-     └ EQ: HPF, low shelf, bell, high shelf, TILT
+     └ EQ (TONE): HPF, low shelf, bell, high shelf, TILT
         └ 3-BAND COMPRESSOR: LR4 crossovers; each band FET / OPTO / VCA
            └ SATURATION (4x oversampled): TAPE / TRANSFORMER / TUBE, with MIX
-              └ LIMITER: lookahead, ceiling, optional true peak
-                 └ OUT L/R ──┬─> jacks
-                             └─> SPECTRUM SCOPE (mono or chosen channel, compared to the reference)
+              └ WIDTH: side gain, 0-200%
+                 └ LIMITER: lookahead, ceiling made up to 0 dBFS, optional true peak
+                    └ OUT L/R ──┬─> jacks
+                                └─> SPECTRUM SCOPE (mono or chosen channel, compared to the target)
+ Measured all along for the rolling targets: the input, mid/side before WIDTH, each band's
+ gain reduction, the limiter's input, the output's spectrum (core/match.h)
 ```
 
 - **BYPASS** (a menu setting) crossfades to the latency-matched input.
@@ -86,13 +91,13 @@ Gate 0 (ROADMAP M0) adds a CLOCK IN test to measure this before the clock tracke
 
 | Source | Behaviour |
 |---|---|
-| **FREEZE button or gate** | Fires a glitch. MOMENT: repeats while held or high. ONE SHOT: one glitch of the set length |
-| **CHANCE knob** | Probability of an automatic glitch on each grid step, 0-100%. CV on it makes the density patchable |
+| **FREEZE button or gate** | Plays the glitch while held or high, from the next GLITCH QUANT point (M7: always MOMENT; a tap plays one grid length) |
+| ~~**CHANCE knob**~~ | Retired in M7 (the user, 2026-12-12): glitches are played, not rolled |
 | **TRANSIENTS** (option) | Fires on hits detected in the input |
 
 ### Glitch types
 
-The TYPE knob scans through these and can be moved by CV. A RANDOM setting picks one per trigger, weighted by a VARIATION amount.
+The TYPE knob (K1) scans through these, then RANDOM (a type rolled for each press), and can be moved by CV. The table is the original scope; as built (M7, held), each type is a recipe plus one continuous VARIATION on K2: [plans/TARGETS.md](plans/TARGETS.md), The glitch, held, and [notes/M7.md](notes/M7.md).
 
 | Type | What it does | VARIATION does |
 |---|---|---|
@@ -110,8 +115,8 @@ The TYPE knob scans through these and can be moved by CV. A RANDOM setting picks
 **On every repeat:**
 
 - **DECAY**: each repeat quieter than the last.
-- **FILTER**: an LP or HP sweep that moves with each repeat.
-- **MIX**: the glitch mode is INSERT (replaces the audio), MIX (on top), or GATE (silence between hits).
+- **FILTER**: an LP or HP sweep that moves with each repeat (M7: one bipolar GLITCH FILTER on SHIFT + K8).
+- **MIX**: the glitch mode is INSERT (replaces the audio), MIX (on top), or GATE (silence between hits) (M7: fixed per type).
 
 ### Keeping it clean
 
@@ -201,6 +206,8 @@ All of it runs inside **4x oversampling**.
 
 A small real-time spectrum analyser of the **final output**, after the limiter, drawn against a **reference trace**: something to aim the EQ and compression at during a live set.
 
+**Since M7** the scope is the **MATCH** page and its reference is the current **target** (carried by the preset, or taken on MATCH): the reference slots R1-R4, FROM, AVG TIME and NORMALISE are retired, and the analyser's 8 s average feeds the tone targets (LOW, MID, HIGH, TILT) that the knobs show. The sections below are the M4 design, kept for its measurements; [UX.md](UX.md) and [plans/TARGETS.md](plans/TARGETS.md) describe the page as built.
+
 ### What it shows
 
 ```
@@ -267,7 +274,7 @@ The fix is a burst transport in `kali.h` that sends each 128-byte page as one I2
 |---|---|
 | **Factory presets** | 8 whole-mix starting points in the firmware, read-only (F1-F8): the mastering chain, glitch settings, block on/off and knob BASEs. Candidates CLEAN, GLUE, PUNCH, WARM, BRIGHT, LOUD, SPLIT (a different character per band), LIVE; tuned by ear at the very end (M9), after the hardware optimisations |
 | **User presets** | 16 slots in QSPI (U1-U16), saved and loaded from the PRESETS page with the three-turn confirm. No typed names in v1.0 |
-| **What a preset holds** | The sound only. Not SYSTEM, CLOCK setup, CV out routing or the scope's settings and references, so a preset never breaks the patch around it |
+| **What a preset holds** | The sound and, since M7, its **target** (a reference's spectrum, loudness, crest, width and per-band gain reduction; 37 extra pairs, ids from 0x7F00). Not SYSTEM, CLOCK setup, CV out routing or the scope's display settings, so a preset never breaks the patch around it. PRESETS → TAKE loads ALL, the SOUND only or the TARGET only |
 | **Loading** | One command between blocks: values glide, switched settings crossfade. Knobs add to the preset's BASE values, so nothing jumps |
 | **Autosave and power-up** | The whole state is saved 3 s after the last edit (a 6-sector ring, safe against power cuts) and restored at power-up, then the output fades in. SYSTEM → BOOT can start from a preset or INIT instead; holding the left encoder at power-up starts from defaults |
 
@@ -277,25 +284,29 @@ The 8 big knobs carry CV, so they get the performance controls. The minis have n
 
 **A knob reaches extremes.** Each knob adds to its parameter's BASE (set on the page) across the whole of its travel, and a control on a knob gets a wide range: the far end of the knob should be obviously audible, even when it is more than a mastering engineer would use. Pages keep mastering-sensible ranges for everything that isn't on a knob.
 
-| Control | Function | Range of the knob |
-|---|---|---|
-| K1 | **IN TRIM**: gain into the chain | +0 to +24 dB on the BASE (SYSTEM; -24 to +24 dB in all) |
-| K2 | **CHANCE**: auto-glitch probability | 0-100% |
-| K3 | **TYPE**: scans the glitch types | |
-| K4 | **VARIATION** | |
-| K5 | **REPEAT DECAY / PITCH**: first half fades the repeats, second half drops their pitch | |
-| K6 | **COMP**: drive into all bands | 0-36 dB |
-| K7 | **SATURATION** drive | 0-48 dB |
-| K8 | **LIMIT**: drive into the limiter | 0-30 dB |
-| Mini L | **TILT** EQ | ±12 dB about the BASE (centre = BASE) |
-| Mini R | **OUTPUT** level, after the limiter (BYPASS isn't cut) | Cuts 0-60 dB from the BASE (KNOBS page, -60..0 dB); fully anticlockwise is silent |
-| FREEZE + gate | **GLITCH** trigger | |
-| SYNC + gate | **CLOCK** in (tap tempo only with nothing patched) | |
-| Left encoder | Pages | |
-| Right encoder | Settings | |
-| Both encoders held | Nothing: no UPDATE in the UI (the Patch SM's RESET + BOOT reach the bootloader), so a performance can't fall into it | |
+Since M7 (the user, 2026-12-12; [plans/TARGETS.md](plans/TARGETS.md)) the mastering knobs each move one thing a target can measure, and hold the left encoder (SHIFT) for a second setting on each big knob:
 
-GRID (repeat length) was on K1 until IN TRIM took it; where it goes is decision D7 in [ROADMAP.md](ROADMAP.md), settled when the glitch engine is built (M6).
+| Control | Function | Range of the knob | SHIFT + the knob |
+|---|---|---|---|
+| K1 | **TYPE**: the ten glitch types, then RANDOM | Wraps from the BASE | GRID |
+| K2 | **VARIATION**: the type's one amount | 0-100% | DECAY, then PITCH down |
+| K3 | **LOW** shelf | ±12 dB about the BASE (centre = BASE) | HPF |
+| K4 | **MID** bell | ±12 dB about the BASE | MID FREQ |
+| K5 | **HIGH** shelf | ±12 dB about the BASE | TILT |
+| K6 | **COMP**: drive into all bands | 0-36 dB | BALANCE (drive tilted high against low) |
+| K7 | **SATURATION** drive | 0-48 dB | SAT MIX |
+| K8 | **WIDTH**: side gain before the limiter | 0-200% about the BASE | GLITCH FILTER |
+| Mini L | **IN**: the input level | Silent under 2%, then -48 to +12 dB, unity at 80% (IN TRIM's BASE adds) | |
+| Mini R | **LIMIT**: drive into the limiter | 0-30 dB | |
+| FREEZE + gate | **GLITCH**, while held | | |
+| SYNC + gate | **CLOCK** in (tap tempo only with nothing patched) | | |
+| Left encoder | Pages; held, SHIFT; SHIFT + a turn, HOME | | |
+| Right encoder | Settings | | |
+| Both encoders held | Nothing: no UPDATE in the UI (the Patch SM's RESET + BOOT reach the bootloader), so a performance can't fall into it | | |
+
+There is no output level knob: the limiter's ceiling is made up to 0 dBFS, so OUTPUT is a SYSTEM setting (DETAIL, 0 dB). Until M7 the map was K1 IN TRIM, K2 CHANCE, K3 TYPE, K4 VARIATION, K5 DECAY / PITCH, K6 COMP, K7 SAT, K8 LIMIT, mini L TILT, mini R OUTPUT.
+
+GRID (repeat length) is on SHIFT + K1 since M7 (ROADMAP D7).
 
 **Pages, controls and screens:** see [UX.md](UX.md), which is the authority for the page ring, each page's parameters, the encoder and button behaviour, KNOB POP and how BYPASS is shown.
 
@@ -310,9 +321,9 @@ GRID (repeat length) was on K1 until IN TRIM took it; where it goes is decision 
 | Clock L | Tempo clock out, re-timed from the clock in |
 | Clock R | Gate, high while a glitch is playing. Or an LED meter of limiter gain reduction |
 
-Extra CV sources: band difference from the reference (low, mid, high).
+Extra CV sources: band difference from the target (low, mid, high).
 
-**Screen:** HOME shows per-band and limiter gain reduction bars, in/out level, BPM, the grid position, and the glitch in progress.
+**Screen:** HOME shows per-band and limiter gain reduction bars, in/out level, BPM, the grid position, and the glitch in progress; its MATCH view shows how far each mastering knob is from its target.
 
 ## Latency
 
@@ -441,7 +452,7 @@ Pollen is noncommercial. That widens what it can use:
 
 ## Still open
 
-1. **Default reference slope**: which preset curves ship, and whether the scope's default tilt is 3 or 4.5 dB per octave.
+1. **Factory targets**: each factory preset gets the target of the reference it is tuned on (M9); the built-in FLAT / WARM / BRIGHT curves as TAKE TARGET choices are still to build.
 2. **TRANSIENTS trigger**: in the first release, or later?
 
 ## References

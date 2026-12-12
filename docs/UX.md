@@ -1,6 +1,8 @@
 # Pollen: UX plan for a 128 x 32 screen
 
-How Pollen is played and edited: the screen layouts, the controls, navigation, feedback and the rules that keep a tiny monochrome display readable mid-set. Every screen below is a **pixel-accurate mock-up**: `tools/ux_mock.py` draws it with libDaisy's own font data and the same drawing rules as the firmware, so if it fits here it fits on the module. The data on the screens is illustrative.
+How Pollen is played and edited: the screen layouts, the controls, navigation, feedback and the rules that keep a tiny monochrome display readable mid-set. Every screen below is a **pixel-accurate mock-up**: `tools/ux_mock.py` draws it with libDaisy's own font data and the same drawing rules as the firmware, so if it fits here it fits on the module. The data on the screens is illustrative. Screens from `manual/img/` are real renders of the `ui/` code (`make screens`), used for the M7 pages that have no mock-up.
+
+**Since M7 the UX is target-first** (the user, 2026-12-12; [plans/TARGETS.md](plans/TARGETS.md), decisions P1-P11): a preset is a sound and a target; Pollen works out where each mastering knob would have to sit to meet the target as it listens (the rolling targets) and shows it as the knob turns; MATCH sets every BASE to its target when asked; pages hold the creative choices, and the trims only with DETAIL on. This document describes the result; the plan has the reasoning.
 
 ![All screens](ux/all.png)
 
@@ -18,12 +20,14 @@ How Pollen is played and edited: the screen layouts, the controls, navigation, f
 ## Principles
 
 1. **Play from the knobs; the screen confirms.** The 8 knobs, 2 minis and 2 buttons do everything needed mid-set without looking. The screen says what just happened and what state you're in.
-2. **One thing big.** On every screen, one value is in the large font: the parameter being edited, the knob just turned, or the tempo and glitch on HOME. Everything else is context. The exceptions are the two plot pages, SCOPE and EQ, where the picture is the thing: what EQ does only makes sense against the spectrum it is shaping.
-3. **Two levels deep, never more.** Left encoder = where (page), right encoder = what (parameter and value). There are no submenus. Pages with many settings list them in order, and you scroll to them with the right encoder's click.
-4. **Musical units, not percentages.** Show `1/16T`, `128.0 BPM`, `-0.3 dB`, `120 HZ`, `4:1`. A percentage only where nothing else fits (DRIVE, MIX).
-5. **Destructive actions take three turns.** Load, save, capture and init all step `-` `>` `>>` `GO`, as in KALI SMASH. A stray nudge can't wipe a preset mid-set.
-6. **Nothing important only blinks.** Every state that matters has a steady indicator; blinking is only the beat.
-7. **The screen is never in the way of audio.** Drawing runs at low priority outside the audio interrupt (see ARCHITECTURE.md). A busy screen can't cause a dropout.
+2. **The knobs match, the hands decide.** Each mastering knob (and its SHIFT layer) moves one thing a target can measure, and its touch view shows the target. Nothing follows the target by itself: MATCH applies it only when asked, with an undo.
+3. **Menus are for creative choices.** Pages list what you'd choose (character, attack, release, ratio, type, frequencies); what you'd have to trim live (thresholds, gains, makeup, ceilings) is the knobs' BASEs, listed only with SYSTEM → DETAIL on.
+4. **One thing big.** On every screen, one value is in the large font: the parameter being edited, the knob just turned, or the tempo and glitch on HOME. Everything else is context. The exceptions are the two plot pages, MATCH and TONE, where the picture is the thing: what EQ does only makes sense against the spectrum it is shaping.
+5. **Two levels deep, never more.** Left encoder = where (page), right encoder = what (parameter and value). There are no submenus. Pages with many settings list them in order, and you scroll to them with the right encoder's click.
+6. **Musical units, not percentages.** Show `1/16T`, `128.0 BPM`, `-0.3 dB`, `120 HZ`, `4:1`. A percentage only where nothing else fits (DRIVE, MIX).
+7. **Destructive actions take three turns.** Load, save, MATCH, a capture over a target and init all step `-` `>` `>>` `GO`, as in KALI SMASH. A stray nudge can't wipe a preset mid-set.
+8. **Nothing important only blinks.** Every state that matters has a steady indicator; blinking is only the beat.
+9. **The screen is never in the way of audio.** Drawing runs at low priority outside the audio interrupt (see ARCHITECTURE.md). A busy screen can't cause a dropout.
 
 ## Typography and layout rules
 
@@ -42,7 +46,7 @@ These came out of the mock-ups: each rule is there because breaking it produced 
 
 ## Screen anatomy
 
-### Edit pages (COMP, SAT, LIMIT, GLITCH, CLOCK, CV, KNOBS, PRESETS, SYSTEM)
+### Edit pages (CLOCK, COMP, SAT, LIMIT, PRESETS, CV, KNOBS, SYSTEM)
 
 ![COMP page](ux/comp.png)
 
@@ -56,7 +60,7 @@ y:26 n/N or ▪··· NEXT PARAMETER (4x6, to x 77)           ┊  (x 80-127, y 
 | Element | Spec |
 |---|---|
 | **Page tag** | 2-3 letters, 6x8, inverse with margin (box x 0..n, y 0-8). Outlined, not filled, when the page's block is switched **off** |
-| **Parameter name** | 6x8 at y 1, from tag end + 3 px to x 104 |
+| **Parameter name** | 6x8 at y 1, from tag end + 3 px to x 104. While the left encoder is held, `SHIFT` outlined over it |
 | **Beat pips** | 3 x 3 squares at x 111-126, one a beat: up to four on y 1-3, bars of 5-8 beats on two rows (y 1-3 and 5-7), longer bars counting modulo 8. The current beat in the bar is filled. While LOCKING all are outlined; with NO CLOCK they move on the internal tempo (it runs the grid); in HOLD they stop |
 | **Glitch marker** | A 4 x 4 square at x 105-108 while a glitch is playing, on every page |
 | **Focus value** | 11x18 at y 10, up to x 77. The unit is 6x8 at y 18, right after |
@@ -71,7 +75,7 @@ y:26 n/N or ▪··· NEXT PARAMETER (4x6, to x 77)           ┊  (x 80-127, y 
 |---|---|
 | Top row (6x8, y 0) | Tempo `128.0` + where it comes from (4x6): `BPM` a clock (locked or locking), `INT` the internal tempo (INT BPM or taps), `HLD` the clock stopped and the grid holding its tempo (HOME BIG: the same label under `.0`); the grid `1/16` (M6), the loaded preset (4x6, `PUNCH*`: `*` once edited since it was loaded or saved); beat pips at the right |
 | Left, rows y 8 / 14 / 20 / 26 (4x6) | Gain reduction for **LO, MD, HI** bands and the **LM** limiter: label, bar (x 10-58, 0-12 dB at 4 px/dB), dB value |
-| Middle (x 79-90) | Levels, -36..0 dBFS over 22 px, with a 0 dBFS tick: **IN** L and R (x 79-83, after IN TRIM, so K1's effect shows), then **OUT** L and R (x 86-90), 2 px each. An input clip (at the converter, before TRIM) fills the IN pair for 1 s, an output clip the OUT pair |
+| Middle (x 79-90) | Levels, -36..0 dBFS over 22 px, with a 0 dBFS tick: **IN** L and R (x 79-83, after IN, so mini L's effect shows), then **OUT** L and R (x 86-90), 2 px each. An input clip (at the converter, before TRIM) fills the IN pair for 1 s, an output clip the OUT pair |
 | Right box (x 92-127) | **Glitch in progress**: filled, type and repeat count (`ROLL` / `x3`). **Waiting** for QUANTISE: outlined, the type, `WAIT` and a bar filling to the start. **Idle**: outlined, `--`. **Bypass**: filled, `BYP` (below) |
 
 ![HOME, bypass](ux/home-bypass.png)
@@ -80,24 +84,35 @@ The right encoder on HOME switches between **HOME views**:
 
 - **METERS** (above).
 - **BIG**: tempo and glitch only, in the large font, readable from across a stage.
-- **SCOPE MINI**: the spectrum at half height under the top row.
+- **MATCH** (since M7, replacing SCOPE MINI): the eight targets in two columns, below.
 
 ![HOME, big view](ux/home-tempo.png)
 
-### SCOPE
+### MATCH (was SCOPE)
+
+The target's page: where it comes from (a preset or a take), MATCH, and the live spectrum against the target's. Header and plot as M4's SCOPE; the items changed in M7 (step 4c).
 
 ![SCOPE overlay](ux/scope-overlay.png)
 ![SCOPE diff](ux/scope-diff.png)
 
 | Region | Content |
 |---|---|
-| Header (4x6, y 0-5) | Reference slot `R2`, view `OVR` / `DIFF` / `AVG`, and the band differences `L+1.5 M-0.5 H-2.0` |
+| Header (4x6, y 0-5) | `TGT`, view `OVR` / `DIFF` / `AVG`, and the band differences `L+1.5 M-0.5 H-2.0` |
 | Plot (y 7-31, 25 px x 128 columns) | 20 Hz-20 kHz, log scale. Ticks at the top mark the two crossover frequencies |
-| OVERLAY | Reference = 50% dither area. Live = solid line with a 1 px cleared halo |
-| DIFF | Live minus reference about a dotted centre line, ±6 dB (the range follows RANGE) |
-| AVG | Like OVERLAY, with the long-term average in place of the live trace |
+| OVERLAY | Target = 50% dither area. Live = solid line with a 1 px cleared halo |
+| DIFF | Live minus target about a dotted centre line, ±6 dB (the range follows RANGE) |
+| AVG | Like OVERLAY, with the 8 s average in place of the live trace |
 
-SCOPE's settings are edited without leaving the plot:
+Items: **TARGET** (read only: `F3 PUNCH`, `TAKE OUT`, `TAKE IN`, `NONE`), **CAPTURE**, **MATCH**, VIEW; with DETAIL, SOURCE, TILT, RANGE, CHANNEL and FALL. SLOT, FROM, AVG TIME and NORMALISE retired (the ids stay; NORMALISE is always on, the average 8 s). The target is level-matched to the live trace over 100 Hz-5 kHz.
+
+- **CAPTURE:** turn right takes the OUTput, left the INput, for 10 s, into the current target (the preset shows `*`). One turn with no target, three over one. The header counts the take; a turn while it runs stops it, kept from 5 s (`TAKE TOO SHORT` under). The scope listens to the take's source in MONO meanwhile. Notice `TARGET TAKEN`.
+- **MATCH:** three turns set the BASEs of LOW, MID, HIGH, COMP, WIDTH and LIMIT so each knob where it sits lands on its target, and TILT and BALANCE to theirs (not IN, whose ends are fixed). Targets still measuring are left. One turn back within 10 s undoes it (`UNDONE`). Notice `MATCHED`, or `STILL MEASURING` / `NO TARGET`.
+
+![MATCH, TARGET](manual/img/match-target.png)
+![MATCH, taking](manual/img/match-taking.png)
+![MATCH, confirming](manual/img/match-match.png)
+
+The settings are edited without leaving the plot:
 
 - Turning or clicking the right encoder turns the header into an **edit line** for 2 seconds: `>TILT 4.5DB/OCT  5/9`. A turn edits at once; the first click only shows the line, the next ones move on.
 - A solid rule under it means "editing".
@@ -106,40 +121,45 @@ SCOPE's settings are edited without leaving the plot:
 
 ![SCOPE edit](ux/scope-edit.png)
 
-As built (M4): the plot's top row is 0 dB and its bottom -RANGE; the levels read as the analyser gives them (pink noise of RMS R reads 20 log R at TILT 3 dB/oct). The header's right shows the SOURCE and CHANNEL unless they are OUT and MONO. With an empty slot the header has no band differences and DIFF says `R1 EMPTY`. AVG:
+As built (M4): the plot's top row is 0 dB and its bottom -RANGE; the levels read as the analyser gives them (pink noise of RMS R reads 20 log R at TILT 3 dB/oct). The header's right shows the SOURCE and CHANNEL unless they are OUT and MONO. With no target the header has no band differences. AVG:
 
 ![SCOPE avg](ux/scope-avg.png)
 
-HOME's SCOPE MINI as built: the band differences (when the slot holds a reference) under HOME's top row, and the live trace at half height, filled 50% under it.
+### HOME: MATCH view
 
-![HOME, SCOPE MINI](ux/home-scope.png)
+The eight knob targets at a glance, two columns: tone left (`LOW` `MID` `HI` `TLT`), dynamics and width right (`CMP` `BAL` `LIM` `WID`). Each row is a centre-zero bar in knob travel (the centre is where the knob sits, the tick where the target is) and the distance, right-aligned; `OK` boxed within tolerance, `--` with no target, the tick hollow while measuring. IN's target is only in its touch view. It idles at 10 frames a second (the targets move 4 times a second).
 
-### EQ
+![HOME, MATCH view](manual/img/home-match.png)
 
-EQ is a plot page, like SCOPE: the curve is drawn over the music it shapes, against the target, with the compressor's band splits marked, so a move can be judged by eye as well as by ear.
+### TONE (was EQ)
+
+TONE is a plot page, like MATCH: the curve is drawn over the music it shapes, against the target, with the compressor's band splits marked, so a move can be judged by eye as well as by ear. Tag `TON` in the tab strip, `TONE` in the header (`EQ` in DEBUG's stage list).
 
 ![EQ](ux/eq.png)
 ![EQ, low shelf](ux/eq-low.png)
 
 | Region | Content |
 |---|---|
-| Header (6x8, y 0-8) | `EQ` tag, the parameter name, its value inverse at the right (≤ 4 characters: `1.0K`, `+5.0`, `0.7`), beat pips |
-| Plot (y 10-31, 22 px x 128 columns) | 20 Hz-20 kHz, log scale, the same columns as SCOPE |
-| Output spectrum | 25% dither area: SCOPE's live trace of the output (after its TILT), so the EQ's effect shows up in it. As built (M4): SCOPE's SOURCE and CHANNEL, 0 dB at the plot's top and SCOPE's RANGE down to its bottom |
-| Target | Dashed line (2 on, 2 off) that inverts what it crosses: the reference trace in SCOPE's current SLOT. None if the slot is empty |
-| EQ response | Solid line with a 1 px cleared halo, 0 dB at the middle row, ±12 dB over the plot: the sum of HPF, LOW, BELL, HIGH and TILT as set (TILT with the mini knob), drawn from the analog shapes the filters are held to (within 0.21 dB of the digital EQ: never more than a pixel) |
+| Header (6x8, y 0-8) | `TONE` tag, the parameter name, its value inverse at the right (≤ 4 characters: `1.0K`, `+5.0`, `0.7`), beat pips |
+| Plot (y 10-31, 22 px x 128 columns) | 20 Hz-20 kHz, log scale, the same columns as MATCH |
+| Output spectrum | 25% dither area: MATCH's live trace of the output (after its TILT), so the EQ's effect shows up in it. MATCH's SOURCE and CHANNEL, 0 dB at the plot's top and MATCH's RANGE down to its bottom |
+| Target | Dashed line (2 on, 2 off) that inverts what it crosses: the target's spectrum. None with no target |
+| Targets' curve | (M7) Dotted, with a cleared 3 x 3 round each dot, under the solid curve: the response LOW, MID, HIGH and TILT ask for. The gap to the solid curve is how far the knobs are from their targets |
+| EQ response | Solid line with a 1 px cleared halo, 0 dB at the middle row, ±12 dB over the plot: the sum of HPF, LOW, MID, HIGH and TILT as played (BASEs plus K3-K5 and the SHIFT layers), drawn from the analog shapes the filters are held to (within 0.21 dB of the digital EQ: never more than a pixel) |
 | Band handles | A 3 x 3 box on the curve at each band's frequency, in a cleared 5 x 5: hollow, or **filled** for the band being edited, with a dotted line down from it |
 | Band splits | The compressor's XOVER LO and XOVER HI as dashed vertical lines, so a shelf or bell can be placed in or across a compressor band |
 
+![TONE with the targets' curve](manual/img/eq-targets.png)
+
 - The value has no big font here; with the plot, the handle moving and the header value are the feedback. The touch view still shows it large if a knob is turned.
-- Before the scope exists (M4) the plot shows only the response, handles and splits. As built in M3:
+- Items: BLOCK, HPF, LOW FREQ, MID FREQ, MID Q, HIGH FREQ; with DETAIL, HPF SLOPE and the LOW, MID, HIGH GAIN and TILT BASEs. As built in M3:
 
 ![EQ, M3](ux/eq-plot.png)
 ![EQ off, M3](ux/eq-plot-off.png)
 
 - TILT has no handle; its item leaves every handle hollow.
-- The item's position (`3/10`) is in the plot's top-right corner, in a cleared box under the response.
-- With the EQ switched off the tag is outlined and the response is drawn dotted; the spectrum and target keep running.
+- The item's position (`4/11`) is in the plot's top-right corner, in a cleared box under the response.
+- With the EQ switched off (BLOCK) the tag is outlined and the response is drawn dotted; the spectrum and target keep running.
 
 ### COMP
 
@@ -158,22 +178,44 @@ Each of the three bands has its own **CHARACTER, THRESHOLD, RATIO, KNEE, ATTACK,
 - **BAND** is the first parameter: `LO`, `MD`, `HI` or `ALL`. The other parameters show and edit the chosen band; the header names it (`MD THRESH`). Changing BAND keeps you on the same parameter, so comparing three thresholds is click, turn, turn.
 - **ALL** moves every band at once: a turn steps each band's value by the same number of steps, so their differences stay. The big value is the mid band's; the footer shows the other two (`LO 20MS HI 5.0MS`). For CHARACTER, SOLO and MUTE, ALL sets all three to the value chosen.
 - **Panel:** a gain reduction bar per band (0-12 dB, hanging from the top), the band's character under it, and a line under the band(s) being edited.
-- XOVER LO, XOVER HI, STEREO and SC HPF come after the band parameters and ignore BAND.
+- XOVER LO, XOVER HI, STEREO, SC HPF and BALANCE come after the band parameters and ignore BAND.
+- **DETAIL off** (M7) lists BLOCK, BAND, CHAR, RATIO, ATTACK, RELEASE and STEREO: the choices. THRESHOLD, KNEE, MAKEUP, SOLO, MUTE, the crossovers, SC HPF and BALANCE's BASE come back with DETAIL on.
+- **MAKEUP AUTO** (M7, the default, MAKEUP's bottom value): each band's makeup follows a 3 s average of its own gain reduction, so driving harder doesn't drop a band; the footer reads `= AVG GR`. The same on every character (the compressor rule holds).
+- **BALANCE** (SHIFT + K6): COMP's drive tilted, ±12 dB, the low band less and the high band more for +, the mid band between.
 
 ## Controls
 
-| Control | Turn | Click | Hold (0.8 s) |
+| Control | Turn | Click | Hold |
 |---|---|---|---|
-| **Left encoder** | Change page | Switch the page's **block on/off** (GLITCH, EQ, COMP, SAT, LIMIT). On other pages: back to the first parameter | Back to **HOME** |
-| **Right encoder** | Change the value. On HOME: change view. On SCOPE: edit line | Next parameter (wraps) | Reset the parameter to its default. On SCOPE: **freeze** the plot |
+| **Left encoder** | Change page. **With SHIFT held: back to HOME** (one detent, either way) | Nothing | **SHIFT**, from the moment it goes down, for as long as it's held: each big knob moves its shift parameter. `SHIFT` shows in the header at once |
+| **Right encoder** | Change the value. On HOME: change view. On MATCH: edit line | Next parameter (wraps) | Reset the parameter to its default (0.8 s). On MATCH: **freeze** the plot |
 | **Both encoders** | | | Nothing (no clicks or holds of either while both are down). There is no UPDATE: firmware uploads go through the Patch SM's RESET and BOOT buttons (FLASHING.md), so a performance can't fall into the bootloader |
-| **Knobs K1-K8, minis** | Set their parameter directly. **Touch view** (below) | | |
-| **FREEZE button / gate** | Glitch trigger: MOMENT (repeats while held) or ONE SHOT | | |
+| **Knobs K1-K8, minis** | Set their parameter directly, or the shift parameter with SHIFT held. **Touch view** (below), with the target | | |
+| **FREEZE button / gate** | The glitch, **while held** (from the next GLITCH QUANT point; a tap plays one GRID) | | |
 | **SYNC jack** | Clock in. The button only taps tempo when no clock is patched | | |
+
+The left encoder's press is SHIFT and nothing else (the user, 2026-12-12: an encoder can be shift only if its press isn't needed for a menu function). Block on/off moved to each block page's first item (BLOCK), and HOME to SHIFT + a left turn. Safe boot still holds the left encoder at power-up, before the UI runs.
+
+### The knob map
+
+| Control | Turn | SHIFT + turn | Target |
+|---|---|---|---|
+| K1 | TYPE: the ten types, then RANDOM (wraps) | GRID | (glitch) |
+| K2 | VARIATION: the type's one amount | DECAY to 100%, then PITCH down to -12 st | (glitch) |
+| K3 | LOW shelf, centred on its BASE | HPF | Low band against the target |
+| K4 | MID bell, centred | MID FREQ | Mid band |
+| K5 | HIGH shelf, centred | TILT | High band; SHIFT: the broad slope |
+| K6 | COMP drive, 0-36 dB | BALANCE | The target's mid-band gain reduction; SHIFT: high against low |
+| K7 | SAT DRIVE, 0-48 dB | SAT MIX | none (colour) |
+| K8 | WIDTH, 0-200%, centred | GLITCH FILTER (left LP, right HP, centred off) | The target's side/mid |
+| Mini L | IN: silent under 2%, -48 to +12 dB, unity at 80% (IN TRIM's BASE adds) | | -18 dBFS RMS |
+| Mini R | LIMIT drive, 0-30 dB | | The target's crest (PLR) |
+
+**SHIFT never jumps.** While it's held, the knob's primary stays where it was and the knob moves the shift parameter by its travel (relative, from its BASE, a 1/256 deadband). On release the primary's BASE takes up the knob's move, so the primary carries on from the value it had (`core/shift.h`, run in the audio callback). CV always drives the primary. The minis have no shift and no CV.
 
 **Encoder acceleration:** wide ranges (Hz, ms, dB) step faster when turned quickly. One detent always moves the smallest step, so fine edits are never jumpy.
 
-**Enum values wrap; numbers stop at their ends.** For example, glitch TYPE wraps from CRUSH back to REPEAT, but CEILING stops at 0 dB.
+**Enum values wrap; numbers stop at their ends.** For example, BAND wraps from ALL back to LO, but CEILING stops at 0 dB.
 
 ### Touch view
 
@@ -188,15 +230,29 @@ Turning a knob (by hand, not CV) shows its parameter over the whole screen for *
 | Small text | `KNOB 55%` / `NOW 42%`: the knob position, and the value after CV |
 | Bottom bar | Filled to the knob position; a notch marks where the CV has taken it right now |
 
-**As built in M3** (the knobs with a parameter: K1 IN TRIM, K6 COMP, K7 SAT DRIVE, K8 LIMIT, the left mini as `ML` TILT, whose bar fills from the centre, and the right mini as `MR` OUTPUT, fully clockwise at its BASE):
+**As built in M3** (the M3 knob map: K1 IN TRIM, K6 COMP, K7 SAT DRIVE, K8 LIMIT, the left mini as `ML` TILT, the right mini as `MR` OUTPUT):
 
 ![Touch view, M3](ux/touch-knob.png)
 
 The hardware can't tell the knob from the CV behind it (HARDWARE.md: the knob attenuates its jack, and there's no jack detect), so M3 shows the reading as `KNOB`, with no `+CV`, `NOW` or notch. Those wait for a way to tell a patched jack.
 
-**As built in M6** (K2 CHANCE with the LENGTH it rolls on, K3 TYPE as `n OF 10` from its BASE, K4 VARIATION with what it does for the playing type, K5 DECAY up to half way and PITCH past it):
+**As built in M6, on M7's knobs** (K1 TYPE as `n OF 10` from its BASE, K2 VARIATION with what it does for the playing type):
 
-![](ux/touch-chance.png) ![](ux/touch-type.png) ![](ux/touch-variation.png) ![](ux/touch-decay-pitch.png)
+![](ux/touch-type.png) ![](ux/touch-variation.png)
+
+**With a target (M7).** A knob with a target shows it on the right of the focus value and on the bar ([plans/MATCH.md](plans/MATCH.md), Touch view):
+
+| Line | Shows |
+|---|---|
+| `TGT -1.5DB` | The target, in the parameter's units |
+| `UP 3.0DB` / `DOWN 7.4DB` | Which way, and how far. Within tolerance (0.5 dB tone and LIMIT, 1 dB COMP / BALANCE / IN, 5% WIDTH) `MATCH`, inverse 6x8 |
+| `MEASURING` | For 3 s of programme after the knob or the target changed. A target holds while its knob moves and 3 s after, so it never chases the hand |
+| `BASE -6.5DB` | The knob's travel can't reach it: how far the BASE would have to move (MATCH does it) |
+| Bar tick | A cap on row 26 with a halo where the knob would hit the target, the distance dithered; hollow while measuring; an arrowhead at the bar's end when it's past the travel |
+
+SHIFT + K5 and SHIFT + K6 (TILT, BALANCE) show their targets on one line under `SHIFT`. The minis' views say `ML` IN and `MR` LIMIT.
+
+![](manual/img/touch-low.png) ![](manual/img/touch-under-base.png) ![](manual/img/shift-touch.png)
 
 KNOB POP (KNOBS page) chooses what a turned knob does:
 
@@ -214,20 +270,20 @@ A move of 1% of the knob's travel counts as a touch, so ADC noise never fires it
 
 1. MIDI page → LEARN → ON. Every header shows `LRN` while learn is waiting.
 2. Touch the parameter: go to its page item and turn the right encoder one detent, or move its knob.
-3. Send a CC from the controller. A notice confirms it (`CC21 CH1 > DRIVE`) and LEARN goes back to OFF. A left hold cancels.
+3. Send a CC from the controller. A notice confirms it (`CC23 CH1 > LOW GAIN`) and LEARN goes back to OFF. Turning to another page cancels (the left press is SHIFT).
 
 A parameter may have several CCs, and one CC drives one parameter (learning it again moves it). CLEAR LEARN (three turns) empties the map. The map belongs to the rig, like CV routing: it is saved with the settings, never in a preset.
 
 ## Navigation
 
-The page ring, turned with the left encoder (HOME is one turn from SCOPE either way):
+The page ring, turned with the left encoder (HOME is one turn from MATCH either way; M7, P5):
 
 ```
- ┌─> HOME ─ SCOPE ─ GLITCH ─ CLOCK ─ EQ ─ COMP ─ SAT ─ LIMIT ─ CV ─ KNOBS ─ MIDI ─ PRESETS ─ SYSTEM ─┐
- └─────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ ┌─> HOME ─ MATCH ─ CLOCK ─ TONE ─ COMP ─ SAT ─ LIMIT ─ PRESETS ─ CV ─ MIDI ─ KNOBS ─ SYSTEM ─┐
+ └───────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-The order follows a set, roughly: watch, glitch, then shape the sound, then setup pages at the far end. Holding left always returns to HOME.
+The order follows a set, roughly: watch and match, shape the sound, load a preset (loading a target is part of playing), then the rig's pages at the far end. No GLITCH page: the glitch is on FREEZE and the knobs, GRID and GLITCH QUANT on CLOCK, DECAY's and GLITCH FILTER's BASEs on KNOBS. SHIFT + a left turn always returns to HOME.
 
 ### The tab strip
 
@@ -235,31 +291,34 @@ Turning the left encoder shows the ring in the header, so you can see where you 
 
 ![Tab strip](ux/tabs-comp.png)
 
-- **Strip (rows 0-8):** the current page's tag inverse, centred, and two tags each side in 6x8, wrapping round the ring (`SYS` is to HOME's left). The side tags sit a row higher than the current one's text, so two dark rows part them from the rule. A page whose block is off has its tag outlined, as in its header. HOME and SCOPE, which have no header tag, are `HOM` and `SCP` here.
+- **Strip (rows 0-8):** the current page's tag inverse, centred, and two tags each side in 6x8, wrapping round the ring (`SYS` is to HOME's left). The side tags sit a row higher than the current one's text, so two dark rows part them from the rule. A page whose block is off has its tag outlined, as in its header. HOME and MATCH, which have no header tag, are `HOM` and `MAT` here; TONE is `TON`.
 - **Rule (row 9):** a dot per page in the ring (pages not built yet are skipped; DEBUG is in it when it's on), a dash for the current page. The strip shows five tags; the rule shows them all.
-- **HOME:** its meters start at row 8, so the strip takes only its top row, without the rule. **SCOPE:** the strip covers its 4x6 header and the plot's top three rows.
-- A left click (the block switch) keeps the strip up; the right encoder, a hold left or a touched knob ends it at once, so editing is never held up.
+- **HOME:** its meters start at row 8, so the strip takes only its top row, without the rule. **MATCH:** the strip covers its 4x6 header and the plot's top three rows.
+- The right encoder, SHIFT or a touched knob ends it at once, so editing is never held up.
 - At rest nothing changes: no static pixels are added (burn-in) and the edit screen stays as it was.
-- The right encoder's position is already shown: in the footer on edit pages, in SCOPE's edit line, and on EQ as `n/N` in the plot's top-right corner (under the response, which wins).
+- The right encoder's position is already shown: in the footer on edit pages, in MATCH's edit line, and on TONE as `n/N` in the plot's top-right corner (under the response, which wins).
 - Options compared before this one (a permanent `6/13` counter, a permanent rule, a full-screen page picker, an item scrollbar): `docs/plans/NAV.md`.
 
 ### Pages and their parameters (in right-click order)
 
+Items in *italics* are listed only with SYSTEM → DETAIL on (M7, P3); the footer's `n/N` counts what's listed. DETAIL off leaves at most 9 items on any page.
+
 | Page | Tag | Panel | Parameters |
 |---|---|---|---|
-| HOME | — | (meters) | — (right encoder: view) |
-| SCOPE | — | (plot) | VIEW, SLOT, FROM (AVG / FLAT / WARM / BRIGHT / CLEAR), CAPTURE (3 turns), SOURCE (OUT/IN), AVG TIME, TILT, RANGE, CHANNEL, NORMALISE, FALL |
-| GLITCH | GLT | The playing type's shape (REPEAT's heights falling with DECAY), `xN` while one plays; on GRID a bar cut at the grid, on LENGTH `4 X GRID`, on QUANTISE what a press waits for | TYPE base, GRID, LENGTH, TRIGGER (MOMENT/1 SHOT), QUANTISE, MIX MODE, SMOOTH, DECAY base, FILTER, FILTER AMT, CRUSH, RANDOM, CHANCE base, VARIATION base (M6) |
-| CLOCK | CLK | Tempo; `JIT 0.3MS` when locked, else LOCKING / HOLD, or `INT TEMPO` + `TAP ON SYNC` with nothing patched; the last 12 edges scrolling 4 px a pulse (a stray a short tick). On DOWNBEAT: the bar's beats as the lock counts them, the one playing filled, `1` under the downbeat | PPQN (1, 2, 4, 8, 24), BAR LEN (1-16), CLK OUT (OFF, BAR, 1/2 ... 1/32, PULSE), OUT DELAY (AUTO = the audio's latency, the default, the footer showing `= 4.2MS`; or 0-50 ms), INT BPM (40-300; taps set it), DOWNBEAT (each detent moves beat 1 by a beat; not saved, 0 at each new lock) |
-| EQ | EQ | (whole-screen plot: spectrum, target, response, handles, band splits) | HPF, HPF SLOPE, LOW GAIN, LOW FREQ, BELL GAIN, BELL FREQ, BELL Q, HIGH GAIN, HIGH FREQ |
-| COMP | CMP | GR and character per band, edited band underlined | BAND (LO/MD/HI/ALL), then for that band: CHARACTER (VCA/FET/OPTO), THRESHOLD, RATIO, KNEE, ATTACK, RELEASE, MAKEUP, SOLO, MUTE; then XOVER LO, XOVER HI, STEREO, SC HPF |
-| SAT | SAT | Transfer curve: the TYPE's curve at the DRIVE playing now (BASE plus K7), input across, output up | TYPE, DRIVE base, MIX, OUTPUT |
-| LIMIT | LIM | GR history (5 s, newest at the right, 0-12 dB as COMP's bars; short peaks held so none fall between frames) | CEILING, LIMIT base, LOOKAHEAD, RELEASE, TRUE PEAK |
-| CV | CV | Six output bars | OUT 1-6: SOURCE, POLARITY, OFFSET (18), then CLOCK L, CLOCK R |
-| KNOBS | KNB | Knob positions: a bar per knob (TILT's from the centre), the edited knob's number inverted | CV BASE for each knob, in panel order and named by the knob (`K7 SAT DRIVE`): the same values as on the blocks' pages. Since M6 all ten: K1, K2 CHANCE, K3 TYPE, K4 VARIATION, K5 DECAY, K6, K7, K8, mini L and mini R (OUTPUT, -60..0 dB, saved with the rig, not in a preset); then KNOB POP |
-| MIDI | MID | Last message received | CHANNEL, LEARN, CLEAR LEARN (3 turns), PROG CHANGE, CLOCK SOURCE (M7; see below) |
-| PRESETS | PRE | Slot list | SLOT (F1-F8, U1-U16), LOAD (3 turns), SAVE (3 turns) |
-| SYSTEM | SYS | CPU now / peak | BYPASS, IN TRIM base (K1 adds to it), GATE (input gate threshold, OFF / -89.9 to -40 dBFS, default -70), BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), DEBUG PAGE, INIT ALL (3 turns), version |
+| HOME | — | (meters) | — (right encoder: view METERS / BIG / MATCH) |
+| MATCH | — (`MAT`) | (plot) | TARGET, CAPTURE (right OUT, left IN; three turns over a target), MATCH (3 turns, one back undoes), VIEW, *SOURCE (OUT/IN), TILT, RANGE, CHANNEL, FALL* |
+| CLOCK | CLK | Tempo; `JIT 0.3MS` when locked, else LOCKING / HOLD, or `INT TEMPO` + `TAP ON SYNC` with nothing patched; the last 12 edges scrolling 4 px a pulse (a stray a short tick). On DOWNBEAT: the bar's beats as the lock counts them, the one playing filled, `1` under the downbeat | *PPQN (1, 2, 4, 8, 24), BAR LEN (1-16)*, CLK OUT (OFF, BAR, 1/2 ... 1/32, PULSE), *OUT DELAY (AUTO = the audio's latency, the default, the footer showing `= 4.2MS`; or 0-50 ms)*, INT BPM (40-300; taps set it), DOWNBEAT (each detent moves beat 1 by a beat; not saved, 0 at each new lock), GLT QUANT (OFF / GRID / BEAT / BAR), *GRID (SHIFT + K1's BASE)* |
+| TONE | TON | (whole-screen plot: spectrum, target, targets' curve, response, handles, band splits) | BLOCK, HPF, *HPF SLOPE, LOW GAIN*, LOW FREQ, *MID GAIN*, MID FREQ, MID Q, *HIGH GAIN*, HIGH FREQ, *TILT* |
+| COMP | CMP | GR and character per band, edited band underlined | BLOCK, BAND (LO/MD/HI/ALL), then for that band: CHARACTER (VCA/FET/OPTO), *THRESHOLD*, RATIO, *KNEE*, ATTACK, RELEASE, *MAKEUP (AUTO default), SOLO, MUTE*; then *XOVER LO, XOVER HI*, STEREO, *SC HPF, BALANCE* |
+| SAT | SAT | Transfer curve: the TYPE's curve at the DRIVE playing now (BASE plus K7), input across, output up | BLOCK, TYPE, *DRIVE base*, MIX, *OUTPUT* |
+| LIMIT | LIM | GR history (5 s, newest at the right, 0-12 dB as COMP's bars; short peaks held so none fall between frames) | BLOCK, *CEILING, LIMIT base*, LOOKAHEAD, RELEASE, REL MODE, *TRUE PEAK* |
+| PRESETS | PRE | Slot list | SLOT (F1-F8, U1-U16), TAKE (ALL / SOUND / TARGET), LOAD (3 turns), SAVE (3 turns) |
+| CV | CV | Six output bars | OUT 1-6: SOURCE, POLARITY, OFFSET (18), then CLOCK L, CLOCK R (M7 part 2) |
+| MIDI | MID | Last message received | CHANNEL, LEARN, CLEAR LEARN (3 turns), PROG CHANGE, CLOCK SOURCE (M7 part 2) |
+| KNOBS | KNB | Knob positions: a bar per knob (the centred ones from the centre), the edited knob's number inverted | Each knob's BASE in panel order, named by the knob (`K7 SAT DRIVE`): K1 TYPE and K2 VARIATION, *K3-K8 and the minis' (the mastering BASEs: MATCH's)*; *COMP and WIDTH*, which have no other page, KNOB POP, DECAY (SHIFT + K2's BASE), GLT FILTER (SHIFT + K8's) |
+| SYSTEM | SYS | CPU now / peak | BYPASS, DETAIL, *IN TRIM (an offset under mini L), OUTPUT (0 dB; no knob since M7)*, GATE (input gate threshold, OFF / -89.9 to -40 dBFS, default -70), BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), *DEBUG PAGE*, INIT ALL (3 turns), version |
+
+The four block switches are items named `BLOCK` (OFF / ON), first on their page: the ParamDefs' names were EQ, COMP, SAT and LIMIT, and LIMIT then read the same as the limiter's drive below it.
 
 ![SAT](ux/sat.png)
 ![LIMIT](ux/limit.png)
@@ -270,29 +329,24 @@ As built in M3 (TAPE, TRANSFORMER and TUBE at 12 dB; LIMIT's history):
 ![SAT TRANSFORMER](ux/sat-xfmr.png)
 ![SAT TUBE](ux/sat-tube.png)
 ![LIMIT history](ux/limit-hist.png)
-![GLITCH](ux/glitch.png)
 ![CLOCK](ux/clock.png)
 ![CV](ux/cvout.png)
 ![KNOBS, ten knobs](ux/knobs.png)
 
-As built in M6 (TYPE's panel for each type, then GRID, LENGTH, QUANTISE, off, and one playing):
-
-![](ux/glt-repeat.png) ![](ux/glt-roll.png) ![](ux/glt-reverse.png) ![](ux/glt-stop.png) ![](ux/glt-start.png)
-![](ux/glt-pitch.png) ![](ux/glt-skip.png) ![](ux/glt-grain.png) ![](ux/glt-chop.png) ![](ux/glt-crush.png)
-![](ux/glt-repeat-decay.png) ![](ux/glt-grid.png) ![](ux/glt-length.png) ![](ux/glt-quantise.png) ![](ux/glt-off.png) ![](ux/glt-playing.png)
+The GLITCH page and its panels (M6) are retired in M7: the glitch is held on FREEZE and shaped on K1, K2 and their shifts ([plans/TARGETS.md](plans/TARGETS.md), The glitch, held).
 
 ### Blocks on and off
 
-Left click on GLITCH, EQ, COMP, SAT and LIMIT switches that block on or off, with a 10 ms crossfade. When a block is off:
+TONE, COMP, SAT and LIMIT each start with **BLOCK** (OFF / ON), which switches the block with a 10 ms crossfade (M7: an item, reached with a right click and a turn, so a stray press can't drop a block mid-set; it was the left click). When a block is off:
 
-- Its tag is outlined instead of filled.
-- Its panel shows `OFF` (on EQ, the response is drawn dotted instead).
+- Its tag is outlined instead of filled, here and in the tab strip.
+- Its panel shows `OFF` (on TONE, the response is drawn dotted instead).
 - Its values stay editable, so you can set it up before bringing it in.
 
 ![SAT off](ux/sat-off.png)
 ![EQ off](ux/eq-off.png)
 
-**BYPASS** (all of Pollen) is a SYSTEM setting, as decided. It's also shown on HOME so it can't be missed.
+The glitch has no switch: it is silent until FREEZE. **BYPASS** (all of Pollen) is a SYSTEM setting, as decided. It's also shown on HOME so it can't be missed.
 
 ## Presets and the saved state
 
@@ -300,12 +354,12 @@ Left click on GLITCH, EQ, COMP, SAT and LIMIT switches that block on or off, wit
 
 | Kind | Slots | What they are |
 |---|---|---|
-| **Factory** | `F1`-`F8` | Whole-mix starting points, built into the firmware and read-only. Candidates (drafts now; names and settings are tuned by ear at the very end, in M9, after the hardware optimisations): **CLEAN** (a light VCA, the limiter only catching), **GLUE** (VCA 2:1, slow attack, all bands), **PUNCH** (FET, slower attack so transients come through, fast release), **WARM** (OPTO, tube colour, tape saturation), **BRIGHT** (a high shelf, FET on the high band), **LOUD** (more compression, limiter driven), **SPLIT** (OPTO low, VCA mid, FET high), **LIVE** (GLUE with auto-glitch CHANCE up) |
+| **Factory** | `F1`-`F8` | Whole-mix starting points, built into the firmware and read-only. Candidates (drafts now; names and settings are tuned by ear at the very end, in M9, after the hardware optimisations): **CLEAN** (a light VCA, the limiter only catching), **GLUE** (VCA 2:1, slow attack, all bands), **PUNCH** (FET, slower attack so transients come through, fast release), **WARM** (OPTO, tube colour, tape saturation), **BRIGHT** (a high shelf, FET on the high band), **LOUD** (more compression, limiter driven), **SPLIT** (OPTO low, VCA mid, FET high), **LIVE** (GLUE set up for playing; it had auto-glitch CHANCE, retired in M7, so M9 gives it a new character). Each gets the target of the reference it is tuned on (M9); until then they carry none |
 | **User** | `U1`-`U16` | Your own, in QSPI (D6). A used slot is labelled by the preset it started from with a `+` (`U2 GLUE+`), or `USER` if it started from INIT; an empty one shows `-`. Typed names are not in v1.0 |
 
-**What a preset holds:** the sound. Glitch settings, EQ, every COMP band (character and all six settings, SOLO and MUTE), crossovers, STEREO, SC HPF, SAT, LIMIT, each block's on/off, and the knobs' BASE values. **Not** in a preset: SYSTEM settings, CLOCK setup, CV output routing, KNOB POP, OUTPUT (mini R's BASE), SCOPE settings and the reference traces. Those belong to the rig, not the sound, so loading a preset never breaks a patch.
+**What a preset holds:** the sound and its **target** (M7, P2). The sound: glitch settings, EQ, every COMP band (character and all six settings, SOLO and MUTE), crossovers, STEREO, SC HPF, BALANCE, SAT, WIDTH, LIMIT, each block's on/off, and the knobs' BASE values. The target: a reference's spectrum, loudness, PLR, side/mid and each band's average gain reduction (`core/target.h`, 37 pairs after the parameters). **Not** in a preset: SYSTEM settings (IN TRIM and OUTPUT among them), CLOCK setup, CV output routing, KNOB POP and MATCH's display settings. Those belong to the rig, not the sound, so loading a preset never breaks a patch. The reference slots R1-R4 are retired: a take replaces the current target, and SAVE keeps it with the sound.
 
-**Knobs:** a knob adds to its parameter's BASE, which is what a preset stores. With every knob fully left you hear exactly what was saved; a turned knob pushes the loaded preset just as it pushed the last one. So nothing jumps or needs picking up when a preset loads.
+**Knobs:** a knob works from its parameter's BASE, which is what a preset stores. With the centred knobs (K3-K5, K8) in the middle and the rest fully left you hear exactly what was saved; a turned knob pushes the loaded preset just as it pushed the last one. So nothing jumps or needs picking up when a preset loads.
 
 **PRESETS page:**
 
@@ -313,13 +367,16 @@ Left click on GLITCH, EQ, COMP, SAT and LIMIT switches that block on or off, wit
 ![Save](ux/preset-save.png)
 
 - **SLOT** browses: the big value is the slot's name, the panel lists the slots around it, and nothing changes yet.
+- **TAKE** (M7): what LOAD brings, `ALL` (sound and target), `SOUND` (your target stays) or `TARGET` (another preset's target with your sound as it is). TARGET on a slot with none: `NO TARGET IN F3`.
+
+![TAKE](manual/img/preset-take.png)
 - **LOAD** takes three turns, `-` `>` `>>` `GO`. On `GO` the whole preset goes over as one command between blocks: continuous settings glide over 10 ms, switched ones (character, saturation type) crossfade. Notice `F3 PUNCH LOADED`.
-- **SAVE** takes three turns into the selected **user** slot, overwriting it; the small text says where (`ONE MORE TURN: U3`). With a factory slot selected, SAVE shows `USER SLOTS ONLY` and does nothing. Notice `U3 SAVED`.
+- **SAVE** takes three turns into the selected **user** slot, sound and target, overwriting it; the small text says where (`ONE MORE TURN: U3`). With a factory slot selected, SAVE shows `USER SLOTS ONLY` and does nothing. Notice `U3 SAVED`.
 - The loaded preset's name is on HOME's top row, with `*` once anything a preset holds has been changed since it was loaded or saved.
 
 ### The saved state, and power-up
 
-Everything is saved as you go: **3 s after the last edit**, the whole state goes to the current-settings ring in QSPI (see ARCHITECTURE.md). That covers every parameter, which preset is loaded and whether it's been edited, the page you were on and the HOME view.
+Everything is saved as you go: **3 s after the last edit**, the whole state goes to the current-settings ring in QSPI (see ARCHITECTURE.md). That covers every parameter, the target, which preset is loaded and whether it's been edited, the page you were on and the HOME view.
 
 ![Splash](ux/splash.gif)
 
@@ -327,7 +384,7 @@ At power-up:
 
 1. The newest valid record in the ring is loaded while the output is held silent (BOOT = LAST, the default). The audio fades in over about 100 ms once the engine has its settings, so there's no thump or burst of default sound.
 2. The splash plays for 3.6 s (`ui/splash.h`, design in [plans/SPLASH.md](plans/SPLASH.md)): a flower grows out of moving grass, a gust blows its pollen into `POLLEN`, and the version types on beside it. Then the page you left. The sound isn't held up by it, and any encoder turn or press ends it at once (the turn or press itself is dropped).
-3. **SYSTEM → BOOT** can instead start from a chosen preset (sound from the preset, rig settings from the last state) or from INIT.
+3. **SYSTEM → BOOT** can instead start from a chosen preset (sound and target from the preset, rig settings from the last state) or from INIT (no target).
 4. If the newest record is damaged (a cut mid-write), the one before it is used; if none is valid, defaults, with the notice `SETTINGS RESET`.
 5. **Safe boot:** hold the left encoder while powering up to start from defaults whatever BOOT says. The splash runs on until it's let go, then the notice `SAFE BOOT`. Nothing is erased: the saved state is only overwritten by the next edit.
 6. If BOOT names an empty user slot, the last state is used, with the notice `BOOT SLOT EMPTY`.
@@ -337,14 +394,17 @@ At power-up:
 | State | Shown as | Where |
 |---|---|---|
 | Glitch playing | HOME right box filled with type and count; 4 x 4 marker in every header | All pages |
-| Beat | Beat pips | All pages but SCOPE |
+| Beat | Beat pips | All pages but MATCH |
 | Clock: none / locking / locked / hold | Pips moving on the internal tempo, `INT` / outlined pips / filled pip moving, `BPM` / pips stop with the last tempo, `HLD`, and a `CLOCK STOPPED` notice once | HOME, CLOCK page |
 | Bypass | HOME right box `BYP` | HOME |
+| SHIFT held | `SHIFT` outlined in the header (over the preset's name on HOME) | All pages |
+| Knob targets | Touch view: `TGT`, `UP` / `DOWN`, `MATCH`, `MEASURING`, the bar's tick; HOME's MATCH view; TONE's targets' curve | Touch view, HOME, TONE |
+| Take running | MATCH's header counts it (`CAPTURE OUT 4S`) | MATCH |
 | Block off | Outlined tag, `OFF` in panel | Its page |
 | CV patched on a knob | `+CV` in the touch view | Touch view |
 | Clip (input or output) | That pair of HOME's meter columns (IN or OUT) fills to the 0 dBFS tick and holds 1 s | HOME |
 | CPU overload step | Notice: `CPU: TRUE PEAK OFF` | Any (notice) |
-| Saved / loaded / captured | Notice for 1.5 s | Any |
+| Saved / loaded / taken / matched | Notice for 1.5 s | Any |
 | Loaded preset, edited since | Name on HOME's top row, `*` when edited | HOME |
 | Power-up | The splash, 3.6 s (any encoder skips it); a notice after it for safe boot, an empty BOOT slot or damaged settings | Power-up |
 
@@ -352,28 +412,28 @@ At power-up:
 
 ![Notice](ux/message.png)
 
-- **Notices** are a centred inverse box over the current screen for 1.5 s: `REF 2 CAPTURED`, `U3 SAVED`, `NO CLOCK`. Notices only report; they never ask a question.
+- **Notices** are a centred inverse box over the current screen for 1.5 s: `TARGET TAKEN`, `MATCHED`, `U3 SAVED`, `NO CLOCK`. Notices only report; they never ask a question.
 - **Confirmations** are the three-turn pattern, in the focus value. The small text says what the last turn will do.
 
 ## Live-use details
 
-- **Glanceability:** in a set, the BIG HOME view and the touch view are the two screens read from a distance. Both use the 11x18 font for the one thing that matters.
+- **Glanceability:** in a set, HOME (BIG or MATCH) and the touch view are the screens read from a distance. Both use the 11x18 font for the one thing that matters.
 - **Screen saver and burn-in:**
   - After SAVER minutes with no encoder or knob activity (default 10), the contrast drops to a third.
   - Any touch restores it at once.
   - HOME shifts its whole layout by 1 px every 5 minutes (a 2 x 2 px cycle).
   - Labels are the main burn-in risk, since meters move.
-- **Frame rate:** pages with a live spectrum (SCOPE, EQ, HOME's SCOPE view), the touch view, the tab strip and the second after an encoder moves get 30 frames a second; everything else idles at 10, since each frame's I2C traffic reaches the audio input (fix list F3).
+- **Frame rate:** pages with a live spectrum (MATCH, TONE), the touch view, the tab strip and the second after an encoder moves get 30 frames a second; everything else (HOME's MATCH view among them) idles at 10, since each frame's I2C traffic reaches the audio input (fix list F3).
 - **Brightness:** SYSTEM → BRIGHTNESS sets the SSD1306 contrast. Dark stages want it low.
 - **Latency of the screen:** meters and the touch view update at 30 frames a second. The scope trails the audio by about 50 ms, which is fine for a balance display.
-- **Nothing hides behind a timeout except overlays.** Pages stay where you leave them. Only the touch view (1.2 s), notices (1.5 s), the tab strip (1.5 s) and the SCOPE edit line (2 s) time out.
+- **Nothing hides behind a timeout except overlays.** Pages stay where you leave them. Only the touch view (1.2 s), notices (1.5 s), the tab strip (1.5 s) and MATCH's edit line (2 s) time out.
 
 ## Text and abbreviations
 
 | Kind | Style | Examples |
 |---|---|---|
-| Page tags (≤ 3) | 6x8, inverse | `GLT` `CLK` `EQ` `CMP` `SAT` `LIM` `CV` `KNB` `PRE` `SYS` |
-| Parameter names (≤ 10) | 6x8 | `LOW GAIN` `THRESHOLD` `LOOKAHEAD` `CV BASE K3` |
+| Page tags (≤ 3) | 6x8, inverse | `CLK` `TON` `CMP` `SAT` `LIM` `PRE` `CV` `MID` `KNB` `SYS` (tab strip: `HOM` `MAT`) |
+| Parameter names (≤ 10) | 6x8 | `LOW GAIN` `THRESH` `LOOKAHEAD` `GLT FILTER` `BLOCK` |
 | Values (≤ 7) | 11x18 | `+3.5` `1/16T` `-0.3` `ROLL` `GR LO` `4:1` `OPTO` `PUNCH` |
 | Preset slots | 6x8 / 4x6 | `F1`-`F8` factory, `U1`-`U16` user |
 | Units | 6x8 after big values; 4x6 capitals elsewhere | `dB` `HZ` `MS` `%` `BPM` |
