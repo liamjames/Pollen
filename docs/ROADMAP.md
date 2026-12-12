@@ -237,7 +237,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 **Deliverables:**
 
-- **First: MATCH** ([plans/MATCH.md](plans/MATCH.md), approved 2026-12-12): the reference as a target on each knob (TILT, K1 LOW, COMP, LIMIT) in the touch view, HOME's MATCH view, a one-turn 10 s CAPTURE from IN or OUT, SCOPE's items cut to REF / CAPTURE / MATCH first, MATCH (three turns), SET LEVEL; K1 becomes LOW and IN TRIM moves to SYSTEM. After M4's module checks; before the CV page and MIDI.
+- **First: MATCH** ([plans/MATCH.md](plans/MATCH.md), approved 2026-12-12): the reference as a target on each knob (TILT, K1 LOW, COMP, LIMIT) in the touch view, HOME's MATCH view, a one-turn 10 s CAPTURE from IN or OUT, SCOPE's items cut to REF / CAPTURE / MATCH first, MATCH (three turns), SET LEVEL; K1 becomes LOW and IN TRIM moves to SYSTEM. After M4's module checks; before the CV page and MIDI. Proposed to widen into the target-first UX for the whole module ([plans/TARGETS.md](plans/TARGETS.md): presets with targets, SHIFT, DETAIL, the new ring), waiting on the user's decisions P1-P7.
 - **Remaining pages:** SCOPE settings complete, CLOCK, CV, KNOBS, PRESETS, SYSTEM.
 - **Overlays:** touch view with knob vs CV, notices, three-turn confirms everywhere they're specified.
 - **Navigation:** encoder acceleration, KNOB POP modes.
