@@ -239,6 +239,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 **Deliverables:**
 
+- **First: MATCH** ([plans/MATCH.md](plans/MATCH.md), approved 2026-12-12): the reference as a target on each knob (TILT, K1 LOW, COMP, LIMIT) in the touch view, HOME's MATCH view, a one-turn 10 s CAPTURE from IN or OUT, SCOPE's items cut to REF / CAPTURE / MATCH first, MATCH (three turns), SET LEVEL; K1 becomes LOW and IN TRIM moves to SYSTEM. After M4's module checks; before the CV page and MIDI. Proposed to widen into the target-first UX for the whole module ([plans/TARGETS.md](plans/TARGETS.md): presets with targets, SHIFT, DETAIL, the new ring), with the user's knob map of 2026-12-12 (glitches held on FREEZE; K1 TYPE, K2 VARIATION, K3 LOW, K4 MID, K5 HIGH; mini L the input level, silent to +12 dB; SHIFT on the left encoder, whose click no longer switches blocks; mini R LIMIT, K8 WIDTH, no OUTPUT knob; the glitch held on FREEZE with one VARIATION, no GLITCH page); decided (P1-P10, the user, 2026-12-12).
 - **Remaining pages:** SCOPE settings complete, CLOCK, CV, KNOBS, PRESETS, SYSTEM.
 - **Overlays:** touch view with knob vs CV, notices, three-turn confirms everywhere they're specified.
 - **Navigation:** encoder acceleration, KNOB POP modes.
@@ -254,6 +255,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 
 **Done when:**
 
+- MATCH's checks (plans/MATCH.md): the match drill (every band within ±1 dB and PLR within 1 dB in under a minute from HOME, with a host twin in CI), targets steady through a knob sweep, capture from IN without touching SOURCE, version-1 references still load.
 - Every row of UX.md's controls table checked on the module.
 - The UX checks pass: arm's-length read, 30-minute set looking only at HOME, and anything hard to find noted and fixed.
 - Presets round-trip every parameter they hold, and loading one never changes SYSTEM, CLOCK, CV routing or the scope's settings.

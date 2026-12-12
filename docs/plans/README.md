@@ -10,6 +10,8 @@ Preparation for the milestones still to build, written while M4 waits for its ch
 | [M8-M9.md](M8-M9.md) | Hardening (v0.9) and release (v1.0) | [all-m8.png](../ux/plan/all-m8.png) (1) |
 | [SPLASH.md](SPLASH.md) | The power-up splash animation (built 2026-12-11) | [splash.gif](../ux/splash.gif), [splash-sheet.png](../ux/splash-sheet.png) |
 | [NAV.md](NAV.md) | The page tab strip (decided and built 2026-12-11) | [nav-options.png](../ux/plan/nav-options.png) |
+| [MATCH.md](MATCH.md) | The reference as a target on each knob; simpler capture; knob map (approved 2026-12-12, K1 becomes LOW; first part of M7) | [all-match.png](../ux/plan/match/all-match.png) (12) |
+| [TARGETS.md](TARGETS.md) | Target-first UX for the whole module: presets carry targets, rolling targets, SHIFT layer, creative-only menus with DETAIL, the new ring (approved 2026-12-12, P1-P10; M7 part 1) | [all-targets.png](../ux/plan/targets/all-targets.png) (20) |
 
 ## The proposed screens
 
