@@ -599,7 +599,7 @@ TEST(ui_limit_history_keeps_5_s_and_catches_short_peaks)
 TEST(ui_knobs_page_holds_every_knobs_base)
 {
     // CV BASE: the KNOBS page lists each knob's BASE in panel order (K1-K8, mini L, mini R),
-    // then KNOB POP; the header names the knob; the panel bars follow the knobs.
+    // then OUTPUT, KNOB POP and the GLITCH FILTER (SHIFT + K8's, until step 4's pages); the header names the knob; the panel bars follow the knobs.
     static core::ParamStore s;
     s.Defaults();
     CountingHost h;
@@ -610,16 +610,17 @@ TEST(ui_knobs_page_holds_every_knobs_base)
     CHECK(u.CurrentPage() == core::Page::kKnobs);
     const ParamId want[] = {ParamId::kGlitchType, ParamId::kGlitchVariation, ParamId::kLowGain, ParamId::kBellGain,
                             ParamId::kHighGain,   ParamId::kCompDrive,       ParamId::kSatDrive, ParamId::kWidth,
-                            ParamId::kInTrim,     ParamId::kLimDrive,        ParamId::kOutput,   ParamId::kKnobPop};
-    CHECK(u.ItemCount(core::Page::kKnobs) == 12);
+                            ParamId::kInTrim,     ParamId::kLimDrive,        ParamId::kOutput,   ParamId::kKnobPop,
+                            ParamId::kGlitchTone};
+    CHECK(u.ItemCount(core::Page::kKnobs) == 13);
     int in_order = 0;
     for(ParamId id : want)
     {
         in_order += u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == id;
         u.Input({Ev::kClickRight, 1}, t += 10);
     }
-    METRIC("KNOBS page: %d of 12 items in panel order", in_order);
-    CHECK(in_order == 12);
+    METRIC("KNOBS page: %d of 13 items in panel order", in_order);
+    CHECK(in_order == 13);
 
     // a turn edits the BASE, as on the block's own page: OUTPUT from 0 dB down
     for(int i = 0; i < 10; ++i)

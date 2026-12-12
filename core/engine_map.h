@@ -97,7 +97,7 @@ inline constexpr KnobSlot kKnobSlots[] = {
     {"K5", "HIGH", ParamId::kHighGain, -0.5f, ParamId::kTilt, "TILT"},
     {"K6", "COMP", ParamId::kCompDrive, 0.0f, ParamId::kCompBalance, "BALANCE"},
     {"K7", "SAT DRIVE", ParamId::kSatDrive, 0.0f, ParamId::kSatMix, "SAT MIX"},
-    {"K8", "WIDTH", ParamId::kWidth, -0.5f, ParamId::kCount, ""}, // SHIFT: the GLITCH FILTER (step 3b)
+    {"K8", "WIDTH", ParamId::kWidth, -0.5f, ParamId::kGlitchTone, "GLT FILTER"},
     {"ML", "IN", ParamId::kInTrim, 0.0f, ParamId::kCount, ""},
     {"MR", "LIMIT", ParamId::kLimDrive, 0.0f, ParamId::kCount, ""},
 };
@@ -109,12 +109,20 @@ inline constexpr int kKnobPanel[kNumKnobSlots] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
 // parameter's whole range.
 inline int32_t ShiftRange(ParamId id) { return Def(id).max - Def(id).min; }
 
-// What a knob gives: BASE plus the knob, in raw steps. K1 wraps through the ten types
-// (core::ToGlitch); IN is in dB (InDb); the rest clamp.
+// TYPE's positions: the ten types, then RANDOM.
+constexpr int32_t kTypePositions = dsp::glitch::kNumTypes + 1;
+constexpr int32_t kTypeRandom    = dsp::glitch::kNumTypes;
+inline int32_t    TypeSteps(float pos)
+{
+    return static_cast<int32_t>(std::lround(static_cast<float>(kTypePositions - 1) * dsp::Clamp(pos, 0.0f, 1.0f)));
+}
+
+// What a knob gives: BASE plus the knob, in raw steps. K1 wraps through the ten types and
+// RANDOM (core::ToGlitch); IN is in dB (InDb); the rest clamp.
 inline int32_t SlotRaw(const KnobSlot& s, int32_t base, float pos)
 {
     if(s.id == ParamId::kGlitchType)
-        return (base + static_cast<int32_t>(std::lround(9.0f * dsp::Clamp(pos, 0.0f, 1.0f)))) % dsp::glitch::kNumTypes;
+        return (base + TypeSteps(pos)) % kTypePositions;
     if(s.id == ParamId::kInTrim)
     {
         const float db = InTaperDb(pos);
@@ -169,34 +177,40 @@ inline double LengthBeats(int32_t raw, int bar)
     return 4.0 * bar;
 }
 
-// The glitch's settings: the GLITCH page with K2-K5.
+// The glitch's settings (TARGETS.md, The glitch, held): FREEZE held plays it, so always
+// MOMENT, no CHANCE; K1 TYPE (RANDOM its last position), K2 VARIATION; SHIFT + K2 DECAY
+// then PITCH, SHIFT + K8 the GLITCH FILTER; GRID and QUANTISE from their BASEs. The
+// type's recipe fixes the rest (MIX MODE, CRUSH). M6's page settings that went (TRIGGER,
+// LENGTH, CHANCE, RANDOM, MIX MODE, SMOOTH, FILTER, FILTER AMT, CRUSH) keep their
+// ParamIds as storage keys and are ignored.
 inline dsp::glitch::GlitchSettings ToGlitch(const ParamSet& p, const KnobInputs& knobs = {})
 {
-    auto pct = [&](ParamId id, float k) { return ToPhysical(id, WithKnob(p, id, k)); };
     const int bar = static_cast<int>(p.Get(ParamId::kBarLen));
 
     dsp::glitch::GlitchSettings g;
     g.schedule.grid_beats   = GridBeats(p.Get(ParamId::kGlitchGrid), bar);
-    g.schedule.length_beats = LengthBeats(p.Get(ParamId::kGlitchLength), bar);
-    g.schedule.trigger  = p.Get(ParamId::kGlitchTrigger) == 1 ? dsp::glitch::Trigger::kOneShot : dsp::glitch::Trigger::kMoment;
+    g.schedule.length_beats = GridBeats(p.Get(ParamId::kGlitchGrid), bar); // a tap: one repeat
+    g.schedule.trigger      = dsp::glitch::Trigger::kMoment;
     g.schedule.quantise = static_cast<dsp::glitch::Quantise>(Clamp(ParamId::kGlitchQuantise, p.Get(ParamId::kGlitchQuantise)));
-    g.schedule.chance   = p.Physical(ParamId::kGlitchChance);
+    g.schedule.chance   = 0.0f;
 
-    // K1 scans the ten types from the BASE, wrapping (enum values wrap: UX.md)
-    g.type      = static_cast<dsp::glitch::Type>(SlotRaw(kKnobSlots[kK1], p.Get(ParamId::kGlitchType), knobs[kK1]));
-    g.variation = pct(ParamId::kGlitchVariation, knobs[kK2]);
-    g.random        = p.Physical(ParamId::kGlitchRandom);
-    g.smooth_ms     = p.Physical(ParamId::kGlitchSmooth);
+    const int32_t t = SlotRaw(kKnobSlots[kK1], p.Get(ParamId::kGlitchType), knobs[kK1]);
+    g.type          = static_cast<dsp::glitch::Type>(t == kTypeRandom ? 0 : t);
+    g.random        = t == kTypeRandom ? 1.0f : 0.0f;
+    g.variation     = ToPhysical(ParamId::kGlitchVariation, WithKnob(p, ParamId::kGlitchVariation, knobs[kK2]));
+    g.smooth_ms     = 2.0f;
 
-    // DECAY: SHIFT + K2 moves its BASE (TARGETS.md); PITCH returns with the glitch, held
-    // (step 3b)
-    g.decay    = p.Physical(ParamId::kGlitchDecay);
-    g.pitch_st = 0.0f;
+    // DECAY to 100%, then DECAY full and PITCH down to -12 st at 200%
+    const float d = p.Physical(ParamId::kGlitchDecay);
+    g.decay       = d < 1.0f ? d : 1.0f;
+    g.pitch_st    = d > 1.0f ? -12.0f * (d - 1.0f) : 0.0f;
 
-    g.filter     = static_cast<dsp::glitch::Filter>(Clamp(ParamId::kGlitchFilter, p.Get(ParamId::kGlitchFilter)));
-    g.filter_amt = p.Physical(ParamId::kGlitchFiltAmt);
-    g.crush      = p.Physical(ParamId::kGlitchCrush);
-    g.mix        = static_cast<dsp::glitch::MixMode>(Clamp(ParamId::kGlitchMix, p.Get(ParamId::kGlitchMix)));
+    // the GLITCH FILTER: centred off, left a low-pass closing each repeat, right a high-pass opening
+    const float tone = p.Physical(ParamId::kGlitchTone);
+    g.filter         = tone < 0.0f ? dsp::glitch::Filter::kLp : tone > 0.0f ? dsp::glitch::Filter::kHp : dsp::glitch::Filter::kOff;
+    g.filter_amt     = std::fabs(tone);
+    g.crush          = 0.0f;
+    g.mix            = dsp::glitch::MixMode::kInsert;
     return g;
 }
 
@@ -224,7 +238,7 @@ inline EngineParams ToEngine(const ParamSet& p, const KnobInputs& knobs = {})
     e.gate.threshold_db = e.gate.on ? ph(ParamId::kGate) : -70.0f;
     e.bypass  = on(ParamId::kBypass);
 
-    e.glitch_bypass = !on(ParamId::kGlitchOn);
+    e.glitch_bypass = false; // FREEZE held is the glitch: nothing to switch (TARGETS.md)
     e.glitch        = ToGlitch(p, knobs);
 
     e.eq_bypass  = !on(ParamId::kEqOn);

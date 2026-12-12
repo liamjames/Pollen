@@ -26,7 +26,7 @@ Every setting, page by page, with its range and default exactly as the screen sh
 
 | Item | Range | Default | Knob | In presets |
 |---|---|---|---|---|
-| `TYPE` | REPEAT … CRUSH | REPEAT | K3 | yes |
+| `TYPE` | REPEAT … RANDOM | REPEAT | K3 | yes |
 | `GRID` | 1/64 … 1 BAR, with T and D | 1/16 |  | yes |
 | `LENGTH` | 1/16 … 4 BAR | 1 BEAT |  | yes |
 | `TRIGGER` | MOMENT / 1 SHOT | MOMENT |  | yes |
@@ -126,6 +126,7 @@ Every setting, page by page, with its range and default exactly as the screen sh
 | `OUTPUT` | -60 … 0 dB | 0 | MR |  |
 | `KNOB POP` | TOUCH / PAGE / OFF | TOUCH |  |  |
 | `WIDTH` | 0 … 200 % | 100 |  | yes |
+| `GLT FILTER` | -100 … 100 % | 0 |  | yes |
 
 ### MIDI
 

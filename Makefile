@@ -11,7 +11,8 @@
 #   make manual-update           copy the manual's screens into docs/manual/img, regenerate its appendix
 #   make match                   build/host/match: the rolling targets on real tracks (measure, drill, comp)
 #   make renders                 the listening corpus (tools/make_corpus.py) through every preset -> build/renders
-#   make glitch-renders          the corpus's drums and mix through every glitch type (M6) -> build/renders/glitch
+#   make glitch-renders          the corpus's drums and mix through every glitch type, held, at VARIATION
+#                                0 / 50 / 100% (M7, TARGETS.md) -> build/renders/glitch
 #   make cpu-host                time each block on this computer (a sanity check, not the module)
 #   make cpu-emu                 count instructions per block on a Cortex-M7 in Unicorn (pip install unicorn)
 #   make arm-test                the engine built as the firmware builds it, run on an emulated Cortex-M7
@@ -91,10 +92,12 @@ GLITCH_TYPES := repeat roll reverse stop start pitch skip grain chop crush
 glitch-renders: $(BUILD)/render
 	python3 tools/make_corpus.py $(CORPUS)
 	@mkdir -p build/renders/glitch
-	@for f in drums mix; do for t in $(GLITCH_TYPES); do \
-	  case $$t in roll) x="--length 2BAR --grid 1/8 --chance 100";; stop|start) x="--grid 1/4";; *) x="";; esac; \
-	  $(BUILD)/render $(CORPUS)/$$f.wav build/renders/glitch/$$f-$$t.wav --preset bypass --pcm24 \
-	    --bpm 108 --chance 50 --length 1/4 --grid 1/16 --var 50 --type $$t $$x || exit 1; done; done
+	@# held as FREEZE plays it (TARGETS.md): 1 beat at 1.5 s, 2 bars at 4 s; VARIATION 0, 50, 100%
+	@for f in drums mix; do for t in $(GLITCH_TYPES) random; do for v in 0 50 100; do \
+	  case $$t in roll) x="--grid 1/8";; random) x="--random 100";; *) x="";; esac; \
+	  case $$t in random) y="";; *) y="--type $$t";; esac; \
+	  $(BUILD)/render $(CORPUS)/$$f.wav build/renders/glitch/$$f-$$t-$$v.wav --preset bypass --pcm24 \
+	    --bpm 108 --grid 1/16 --hold 1.5:2.0556,4.0:8.4444 --var $$v $$y $$x || exit 1; done; done; done
 
 screens: $(BUILD)/screens
 	@mkdir -p build/screens

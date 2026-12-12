@@ -173,6 +173,7 @@ enum class ParamId : uint16_t
     // M7 part 1 (docs/plans/TARGETS.md)
     kWidth,       // K8: the side's gain
     kCompBalance, // SHIFT + K6: COMP's drive tilted between the low and high bands
+    kGlitchTone,  // SHIFT + K8: the GLITCH FILTER, -100 (LP) .. 0 (off) .. +100 (HP)
 
     kCount
 };
@@ -225,8 +226,9 @@ namespace names
     inline constexpr const char* kClockOut[]  = {"OFF", "BAR", "1/2", "1/4", "1/8", "1/16", "1/32", "PULSE"};
     // GLITCH (M6): dsp::kTypeNames' order; note values in whole notes (1/4 is a beat), BAR
     // is BAR LEN's beats (core::GridBeats, LengthBeats)
-    inline constexpr const char* kGlitchType[] = {"REPEAT", "ROLL", "REVERSE", "STOP", "START",
-                                                  "PITCH",  "SKIP", "GRAIN",   "CHOP", "CRUSH"};
+    // the ten types, then RANDOM (a type drawn at each press: TARGETS.md, The glitch, held)
+    inline constexpr const char* kGlitchType[] = {"REPEAT", "ROLL", "REVERSE", "STOP", "START", "PITCH",
+                                                  "SKIP",   "GRAIN", "CHOP",   "CRUSH", "RANDOM"};
     inline constexpr const char* kGrid[]       = {"1/64", "1/32T", "1/64D", "1/32", "1/16T", "1/32D",
                                                   "1/16", "1/8T",  "1/16D", "1/8",  "1/4T",  "1/8D",
                                                   "1/4",  "1/2T",  "1/4D",  "1/2",  "1/2D",  "1 BAR"};
@@ -380,14 +382,16 @@ namespace detail
         // K5 DECAY then PITCH (core::ToEngine). Glitches take their settings at each repeat,
         // through the splice, so none of these needs smoothing.
         Enum(ParamId::kGlitchOn, "GLITCH", names::kOffOn, 1, Page::kGlitch, 0, kSound | kXfade),
-        Knobbed(Enum(ParamId::kGlitchType, "TYPE", names::kGlitchType, 0, Page::kGlitch, 1, kSound), 9),
+        Knobbed(Enum(ParamId::kGlitchType, "TYPE", names::kGlitchType, 0, Page::kGlitch, 1, kSound), 10),
         Enum(ParamId::kGlitchGrid, "GRID", names::kGrid, 6, Page::kGlitch, 2, kSound),
         Enum(ParamId::kGlitchLength, "LENGTH", names::kLength, 2, Page::kGlitch, 3, kSound),
         Enum(ParamId::kGlitchTrigger, "TRIGGER", names::kTrigger, 0, Page::kGlitch, 4, kSound),
         Enum(ParamId::kGlitchQuantise, "QUANTISE", names::kQuantise, 1, Page::kGlitch, 5, kSound),
         Enum(ParamId::kGlitchMix, "MIX MODE", names::kMixMode, 0, Page::kGlitch, 6, kSound),
         Lin(ParamId::kGlitchSmooth, "SMOOTH", 5, 100, 20, 0.1f, Unit::kMs, Page::kGlitch, 7, kSound),
-        Lin(ParamId::kGlitchDecay, "DECAY", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 8, kSound),
+        // DECAY then PITCH (SHIFT + K2): 0-100% each repeat quieter, then on to 200% with
+        // DECAY full and the repeats dropping to -12 st
+        Lin(ParamId::kGlitchDecay, "DECAY", 0, 200, 0, 0.01f, Unit::kPct, Page::kGlitch, 8, kSound),
         Enum(ParamId::kGlitchFilter, "FILTER", names::kFilter, 0, Page::kGlitch, 9, kSound),
         Lin(ParamId::kGlitchFiltAmt, "FILTER AMT", 0, 100, 50, 0.01f, Unit::kPct, Page::kGlitch, 10, kSound),
         Lin(ParamId::kGlitchCrush, "CRUSH", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 11, kSound),
@@ -400,6 +404,8 @@ namespace detail
         // BALANCE on SHIFT + K6: + drives the high band harder and the low band less.
         Lin(ParamId::kWidth, "WIDTH", 0, 200, 100, 0.01f, Unit::kPct, Page::kKnobs, 9, kSound | kSmooth | kKnob | kCv, 200),
         Lin(ParamId::kCompBalance, "BALANCE", -120, 120, 0, 0.1f, Unit::kDb, Page::kComp, 14, kSound | kSmooth),
+        // The GLITCH FILTER (SHIFT + K8): one control for FILTER and FILTER AMT on the repeats
+        Lin(ParamId::kGlitchTone, "GLT FILTER", -100, 100, 0, 0.01f, Unit::kPct, Page::kKnobs, 10, kSound),
     };
 
     struct Table

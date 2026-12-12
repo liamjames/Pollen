@@ -679,7 +679,7 @@ class Ui
             char n[4];
             *fmt::Digits(n, static_cast<uint32_t>(raw + 1)) = '\0';
             char t[16];
-            Join(t, sizeof(t), n, "OF 10", "");
+            Join(t, sizeof(t), n, "OF 11", "");
             c.Text(82, y, t, kFont4x6);
             y += 7;
         }
@@ -701,11 +701,12 @@ class Ui
         c.Rect(0, 28, 127, 31);
         if(s.id == ParamId::kGlitchType)
         {
-            // ten cells, the type's filled
-            for(int k = 1; k < 10; ++k)
-                c.VLine(static_cast<int>(std::lround(static_cast<float>(k) * 12.7f)), 28, 31);
-            const int a = static_cast<int>(std::lround(static_cast<float>(raw) * 12.7f)) + 1;
-            const int b = static_cast<int>(std::lround(static_cast<float>(raw + 1) * 12.7f)) - 1;
+            // eleven cells (the ten types, then RANDOM), the type's filled
+            constexpr float kCell = 127.0f / static_cast<float>(core::kTypePositions);
+            for(int k = 1; k < core::kTypePositions; ++k)
+                c.VLine(static_cast<int>(std::lround(static_cast<float>(k) * kCell)), 28, 31);
+            const int a = static_cast<int>(std::lround(static_cast<float>(raw) * kCell)) + 1;
+            const int b = static_cast<int>(std::lround(static_cast<float>(raw + 1) * kCell)) - 1;
             c.Rect(a, 29, b < 126 ? b : 126, 30, true);
             return;
         }
@@ -718,11 +719,11 @@ class Ui
             c.VLine(63, 26, 27);
     }
 
-    // What VARIATION does to each type (the K4 touch view), in the types' order; 11
-    // characters at most (the panel's width in 4x6).
-    static constexpr const char* kVariationDoes[] = {"REPEAT FAST", "ROLL: FAST", "ALTERNATES", "STOP CURVE",
-                                                     "START CURVE", "DROPS MORE", "JUMPS BACK", "GRAIN SIZE",
-                                                     "MORE CHOPS",  "CRUSH MORE"};
+    // What VARIATION is for each type (the K2 touch view, TARGETS.md: one amount a type),
+    // in TYPE's order, RANDOM last; 11 characters at most (the panel's width in 4x6).
+    static constexpr const char* kVariationDoes[] = {"REPEAT LEN",  "ROLL SPEED", "REV LENGTH", "STOP TIME",
+                                                     "RUN-UP TIME", "PITCH STEP", "SKIP JUMPS", "GRAIN SIZE",
+                                                     "CHOP STEPS",  "CRUSH",      "PER TYPE"};
 
     // The ids an edit of `first` touches: the selected band, or all three.
     template <typename F>
@@ -1735,8 +1736,9 @@ class Ui
                 c.VLine(x, 28, 30);
             return;
         }
-        const int32_t type = glitch_.playing ? glitch_.type % dsp::glitch::kNumTypes
-                                             : core::SlotRaw(core::kKnobSlots[core::kK1], store_.Get(ParamId::kGlitchType), m.knob[core::kK1]);
+        int32_t type = glitch_.playing ? glitch_.type % dsp::glitch::kNumTypes
+                                       : core::SlotRaw(core::kKnobSlots[core::kK1], store_.Get(ParamId::kGlitchType), m.knob[core::kK1]);
+        type = type % dsp::glitch::kNumTypes; // RANDOM shows REPEAT's shape until a press draws one
         GlitchShape(c, type, store_.Physical(ParamId::kGlitchDecay), gname);
         if(glitch_.playing)
         {

@@ -68,7 +68,7 @@ Beat-synced repeats, triggered by **FREEZE**. Tag `GLT`. [Glitch](07-glitch.md) 
 
 | Item | Range | Default | What it does |
 |---|---|---|---|
-| `TYPE` **K3** | REPEAT … CRUSH | REPEAT | The glitch type (the ten are in [Glitch](07-glitch.md#the-ten-types)). **K3** scans on from here, wrapping round |
+| `TYPE` **K1** | REPEAT … RANDOM | REPEAT | The glitch type (the ten are in [Glitch](07-glitch.md#the-ten-types)), then RANDOM: a type picked for each glitch. **K1** scans on from here, wrapping round |
 | `GRID` | 1/64 … 1 BAR, with T and D | 1/16 | The repeat length. T is triplet, D dotted; 1 BAR follows `BAR LEN` on CLOCK |
 | `LENGTH` | 1/16 … 4 BAR | 1 BEAT | How long a 1 SHOT or a CHANCE glitch lasts |
 | `TRIGGER` | MOMENT / 1 SHOT | MOMENT | MOMENT: repeats while **FREEZE** is held or its gate is high. 1 SHOT: each press plays one LENGTH |
@@ -243,6 +243,7 @@ The first ten items are the knobs' BASE values, in panel order and named by the 
 | `WIDTH` **K8** | 0 … 200 % | 100 | *(from v0.5)* The side signal's level before the limiter: 0% mono, 200% wide. The knob is centred on it |
 | `OUTPUT` | -60 … 0 dB | 0 | The output level. *(from v0.5)* No longer on a knob: the limiter's ceiling is made up to 0 dBFS, so nothing after it needs cutting. Saved with the rig, not in presets |
 | `KNOB POP` | TOUCH / PAGE / OFF | TOUCH | What a turned knob shows: the touch view, a jump to its page, or nothing |
+| `GLT FILTER` | -100 … 100 % | 0 | *(from v0.5)* **SHIFT** + **K8**: the glitch's filter on its repeats. Left of centre a low-pass closing each repeat, right a high-pass opening, centred off |
 
 ## MIDI
 

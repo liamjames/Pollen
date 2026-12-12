@@ -928,7 +928,7 @@ def knobs_page():
     s = Screen()
     header(s, "KNB", "K7 SAT DRIVE", beat=1)
     focus_value(s, "12", "dB")
-    footer(s, 6, 12, "WIDTH 100%")
+    footer(s, 6, 13, "WIDTH 100%")
     panel(s)
     pos = (0.66, 0.6, 0.35, 0.5, 0.7, 0.3, 0.55, 0.8, 0.65, 0.2)  # M7 knob map: panel order
     for k, (num, p) in enumerate(zip("12345678LR", pos)):
@@ -1129,16 +1129,17 @@ def touch_chance():
 
 
 def touch_type():
-    """K3 scans the ten types: the bar cut into ten, the type's cell filled."""
+    """K1 scans the ten types and RANDOM: the bar cut into eleven, the type's cell filled."""
     s = Screen()
     touch_head(s, "K1", "TYPE")
-    focus_value(s, "SKIP", "")
-    s.text(82, 13, "7 OF 10", F4)
+    focus_value(s, "GRAIN", "")
+    s.text(82, 13, "8 OF 11", F4)
     s.text(82, 20, "KNOB 66%", F4)
     s.rect(0, 28, 127, 31)
-    for k in range(1, 10):
-        s.vline(lround(k * 12.7), 28, 31)
-    s.rect(lround(6 * 12.7) + 1, 29, lround(7 * 12.7) - 1, 30, fill=True)
+    cell = 127 / 11  # the ten types, then RANDOM (M7)
+    for k in range(1, 11):
+        s.vline(lround(k * cell), 28, 31)
+    s.rect(lround(7 * cell) + 1, 29, lround(8 * cell) - 1, 30, fill=True)
     return s
 
 
@@ -1147,7 +1148,7 @@ def touch_variation():
     touch_head(s, "K2", "VARIATION")
     focus_value(s, "60", "%")
     s.text(82, 13, "KNOB 60%", F4)
-    s.text(82, 20, "REPEAT FAST", F4)
+    s.text(82, 20, "REPEAT LEN", F4)
     touch_fill(s, 0.6)
     return s
 

@@ -282,45 +282,61 @@ TEST(engine_glitch_meters_follow_the_glitch)
 
 TEST(engine_glitch_parameters_map)
 {
-    // core::ToGlitch: the defaults, GRID and LENGTH in beats (BAR from BAR LEN), K3
-    // wrapping through the types, K5's two halves (G7), the block switch.
+    // core::ToGlitch (TARGETS.md, The glitch, held): always MOMENT on FREEZE, a tap one
+    // GRID, no CHANCE; K1 through TYPE's eleven positions (RANDOM the last), K2 VARIATION,
+    // SHIFT + K2 DECAY then PITCH, SHIFT + K8 the GLITCH FILTER; the block never bypassed.
     using namespace pollen::core;
     ParamSet ps;
     ps.Defaults();
     const glt::GlitchSettings d = ToGlitch(ps);
-    METRIC("glitch defaults: GRID %.3f beats, LENGTH %.1f, %s, QUANTISE %d, SMOOTH %.1f ms, FILTER AMT %.2f",
+    METRIC("glitch defaults: GRID %.3f beats, a tap %.3f beats, %s, QUANTISE %d, SMOOTH %.1f ms, FILTER %d",
            d.schedule.grid_beats, d.schedule.length_beats,
            d.schedule.trigger == glt::Trigger::kMoment ? "MOMENT" : "ONE SHOT", int(d.schedule.quantise),
-           double(d.smooth_ms), double(d.filter_amt));
-    CHECK(d.schedule.grid_beats == 0.25 && d.schedule.length_beats == 1.0);
+           double(d.smooth_ms), int(d.filter));
+    CHECK(d.schedule.grid_beats == 0.25 && d.schedule.length_beats == 0.25);
     CHECK(d.schedule.trigger == glt::Trigger::kMoment && d.schedule.quantise == glt::Quantise::kGrid);
     CHECK(d.schedule.chance == 0.0f && d.type == glt::Type::kRepeat && d.mix == glt::MixMode::kInsert);
-    CHECK(std::fabs(d.smooth_ms - 2.0f) < 1e-6f && std::fabs(d.filter_amt - 0.5f) < 1e-6f);
+    CHECK(d.random == 0.0f && d.crush == 0.0f && d.decay == 0.0f && d.pitch_st == 0.0f);
+    CHECK(std::fabs(d.smooth_ms - 2.0f) < 1e-6f && d.filter == glt::Filter::kOff);
     CHECK(!ToEngine(ps).glitch_bypass);
 
     ps.Set(ParamId::kBarLen, 3);
     ps.Set(ParamId::kGlitchGrid, Def(ParamId::kGlitchGrid).max); // 1 BAR
-    ps.Set(ParamId::kGlitchLength, 5);                           // 2 BAR
     const glt::GlitchSettings b = ToGlitch(ps);
-    CHECK(b.schedule.grid_beats == 3.0 && b.schedule.length_beats == 6.0);
+    CHECK(b.schedule.grid_beats == 3.0 && b.schedule.length_beats == 3.0);
     ps.Set(ParamId::kGlitchGrid, 1); // 1/32T
     CHECK(std::fabs(ToGlitch(ps).schedule.grid_beats - 1.0 / 12.0) < 1e-12);
 
-    ps.Set(ParamId::kGlitchType, 7); // GRAIN; K1 full scans 9 on: 16 % 10 = 6 (SKIP)
+    // TYPE: eleven positions, K1 full scans ten on from the BASE (wrapping)
+    ps.Set(ParamId::kGlitchType, 7); // GRAIN; + 10 = 17 % 11 = 6 (SKIP)
     KnobInputs k;
     k[kK1] = 1.0f;
-    CHECK(ToGlitch(ps, k).type == glt::Type::kSkip);
+    CHECK(ToGlitch(ps, k).type == glt::Type::kSkip && ToGlitch(ps, k).random == 0.0f);
     k[kK1] = 0.0f;
     CHECK(ToGlitch(ps, k).type == glt::Type::kGrain);
+    k[kK1] = 0.3f; // 7 + 3 = 10: RANDOM
+    CHECK(ToGlitch(ps, k).random == 1.0f);
+    k[kK1] = 0.0f;
 
-    // DECAY is SHIFT + K2's now (TARGETS.md): its BASE, no PITCH until the glitch, held
+    // SHIFT + K2: DECAY to 100%, then PITCH down to -12 st at 200%
     ps.Set(ParamId::kGlitchDecay, 20);
     CHECK(std::fabs(ToGlitch(ps, k).decay - 0.2f) < 1e-6f && ToGlitch(ps, k).pitch_st == 0.0f);
+    ps.Set(ParamId::kGlitchDecay, 150);
+    CHECK(ToGlitch(ps, k).decay == 1.0f && std::fabs(ToGlitch(ps, k).pitch_st + 6.0f) < 1e-5f);
     k[kK2] = 0.5f;
     CHECK(std::fabs(ToGlitch(ps, k).variation - 0.5f) < 1e-6f);
 
-    ps.Set(ParamId::kGlitchChance, 50); // CHANCE: page only now
-    CHECK(std::fabs(ToGlitch(ps, k).schedule.chance - 0.5f) < 1e-6f);
+    // SHIFT + K8: left a low-pass, right a high-pass, the amount from the centre
+    ps.Set(ParamId::kGlitchTone, -40);
+    CHECK(ToGlitch(ps).filter == glt::Filter::kLp && std::fabs(ToGlitch(ps).filter_amt - 0.4f) < 1e-6f);
+    ps.Set(ParamId::kGlitchTone, 100);
+    CHECK(ToGlitch(ps).filter == glt::Filter::kHp && std::fabs(ToGlitch(ps).filter_amt - 1.0f) < 1e-6f);
+
+    // M6's page settings that went are ignored
+    ps.Set(ParamId::kGlitchChance, 50);
+    ps.Set(ParamId::kGlitchLength, 5);
     ps.Set(ParamId::kGlitchOn, 0);
-    CHECK(ToEngine(ps).glitch_bypass);
+    const glt::GlitchSettings m = ToGlitch(ps, k);
+    CHECK(m.schedule.chance == 0.0f && m.schedule.length_beats == m.schedule.grid_beats);
+    CHECK(!ToEngine(ps).glitch_bypass);
 }

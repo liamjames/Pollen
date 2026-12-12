@@ -80,16 +80,16 @@ class ShiftLayer
 
   private:
     // The primary's BASE moves so that BASE + the knob now gives what BASE + the knob at the
-    // press gave. TYPE scans with wrapping (core::SlotRaw), so its BASE wraps too.
+    // press gave. TYPE scans with wrapping (core::SlotRaw, RANDOM included), so its BASE wraps too.
     bool TakeUp(int i, float now, ParamStore& store) const
     {
         const KnobSlot& s    = kKnobSlots[i];
         const int32_t   base = store.Get(s.id);
         if(s.id == ParamId::kGlitchType)
         {
-            const int32_t n  = dsp::glitch::kNumTypes;
+            const int32_t n  = kTypePositions;
             const int32_t at = SlotRaw(s, base, latch_[i]);
-            const int32_t on = static_cast<int32_t>(std::lround(9.0f * dsp::Clamp(now, 0.0f, 1.0f)));
+            const int32_t on = TypeSteps(now);
             return store.Edit(s.id, ((at - on) % n + n) % n);
         }
         const float move = (latch_[i] - now) * static_cast<float>(Def(s.id).knob_range);
