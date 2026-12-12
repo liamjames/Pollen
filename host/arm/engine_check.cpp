@@ -130,11 +130,11 @@ int main()
     Check("EQ LOW +12 dB, 60 Hz", GainDb(with(ParamId::kLowGain, 12), 60, 0.1f), 8.51, 0.05);
     Check("EQ TILT +6 dB, 10 kHz", GainDb(with(ParamId::kTilt, 6), 10000, 0.1f), 2.96, 0.05);
     core::KnobInputs k;
-    k.tilt = 0.5f;
-    Check("TILT mini fully right (+12 dB), 10 kHz", GainDb(base, 10000, 0.1f, k), 5.90, 0.05);
-    k     = {};
-    k.trim = 0.5f;
-    Check("K1 half way (IN TRIM +12 dB)", GainDb(base, 1000, 0.01f, k), 12.0, 0.05);
+    k[core::kK3] = 1.0f;
+    Check("K3 LOW fully right (+12 dB), 60 Hz", GainDb(base, 60, 0.1f, k), 8.51, 0.05);
+    k             = {};
+    k[core::kMiniL] = 1.0f;
+    Check("mini L fully right (IN +12 dB)", GainDb(base, 1000, 0.01f, k), 12.0, 0.05);
     core::ParamSet s24 = sat;
     s24.SetPhysical(ParamId::kSatDrive, 24);
     Check("SAT DRIVE 24 dB, -6 dBFS", GainDb(s24, 1000, 0.5f), -5.76, 0.05);

@@ -306,29 +306,20 @@ TEST(engine_glitch_parameters_map)
     ps.Set(ParamId::kGlitchGrid, 1); // 1/32T
     CHECK(std::fabs(ToGlitch(ps).schedule.grid_beats - 1.0 / 12.0) < 1e-12);
 
-    ps.Set(ParamId::kGlitchType, 7); // GRAIN; K3 full scans 9 on: wraps to CHOP... no, to 16 % 10 = 6 (SKIP)
+    ps.Set(ParamId::kGlitchType, 7); // GRAIN; K1 full scans 9 on: 16 % 10 = 6 (SKIP)
     KnobInputs k;
-    k.type = 1.0f;
+    k[kK1] = 1.0f;
     CHECK(ToGlitch(ps, k).type == glt::Type::kSkip);
-    k.type = 0.0f;
+    k[kK1] = 0.0f;
     CHECK(ToGlitch(ps, k).type == glt::Type::kGrain);
 
+    // DECAY is SHIFT + K2's now (TARGETS.md): its BASE, no PITCH until the glitch, held
     ps.Set(ParamId::kGlitchDecay, 20);
-    float dec[5], pit[5];
-    const float pos[5] = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
-    for(int i = 0; i < 5; ++i)
-    {
-        k.decay = pos[i];
-        dec[i]  = ToGlitch(ps, k).decay;
-        pit[i]  = ToGlitch(ps, k).pitch_st;
-    }
-    METRIC("K5 at 0/25/50/75/100%%: DECAY %.2f %.2f %.2f %.2f %.2f, PITCH %.1f %.1f %.1f %.1f %.1f st", double(dec[0]),
-           double(dec[1]), double(dec[2]), double(dec[3]), double(dec[4]), double(pit[0]), double(pit[1]),
-           double(pit[2]), double(pit[3]), double(pit[4]));
-    CHECK(std::fabs(dec[0] - 0.2f) < 1e-6f && std::fabs(dec[1] - 0.6f) < 1e-6f && dec[2] == 1.0f && dec[4] == 1.0f);
-    CHECK(pit[0] == 0.0f && pit[2] == 0.0f && std::fabs(pit[3] + 6.0f) < 1e-5f && std::fabs(pit[4] + 12.0f) < 1e-5f);
+    CHECK(std::fabs(ToGlitch(ps, k).decay - 0.2f) < 1e-6f && ToGlitch(ps, k).pitch_st == 0.0f);
+    k[kK2] = 0.5f;
+    CHECK(std::fabs(ToGlitch(ps, k).variation - 0.5f) < 1e-6f);
 
-    k.chance = 0.5f;
+    ps.Set(ParamId::kGlitchChance, 50); // CHANCE: page only now
     CHECK(std::fabs(ToGlitch(ps, k).schedule.chance - 0.5f) < 1e-6f);
     ps.Set(ParamId::kGlitchOn, 0);
     CHECK(ToEngine(ps).glitch_bypass);

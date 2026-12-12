@@ -491,9 +491,7 @@ class Ui
     void DrawEqPlot(Canvas& c, const core::Meters& m)
     {
         store_.Snapshot(plot_set_);
-        core::KnobInputs knobs;
-        knobs.tilt                  = m.knob[4] - 0.5f;
-        const auto               e  = core::ToEngine(plot_set_, knobs);
+        const auto               e  = core::ToEngine(plot_set_, core::FromPositions(m.knob));
         const bool               on = !e.eq_bypass;
 
         const Item    it  = CurrentItem();
@@ -658,6 +656,18 @@ class Ui
                 fmt::Fixed(v, fmt::Round(100.0f * (b + (1.0f - b) * 2.0f * pos)), 0, false);
             FocusValue(c, v, pitch ? "ST" : "%");
         }
+        else if(s.id == ParamId::kInTrim)
+        {
+            // IN (mini L): its taper on IN TRIM's BASE, silent at the bottom
+            const float db = core::InDb(base, pos);
+            if(db <= core::kInSilentDb)
+                FocusValue(c, "OFF", "");
+            else
+            {
+                fmt::Fixed(v, fmt::Round(10.0f * db), 1, true);
+                FocusValue(c, v, "dB");
+            }
+        }
         else
         {
             FormatValue(s.id, raw, v);
@@ -682,7 +692,7 @@ class Ui
         }
         else if(s.id == ParamId::kGlitchVariation)
         {
-            const int32_t t = core::SlotRaw(core::kKnobSlots[7], store_.Get(ParamId::kGlitchType), m.knob[7]);
+            const int32_t t = core::SlotRaw(core::kKnobSlots[core::kK1], store_.Get(ParamId::kGlitchType), m.knob[core::kK1]);
             c.Text(82, y, kVariationDoes[t], kFont4x6, true, kWidth);
         }
         else if(s.id == ParamId::kGlitchDecay)
@@ -1188,7 +1198,7 @@ class Ui
     void DrawSatPanel(Canvas& c, const core::Meters& m) const
     {
         constexpr int x0 = 82, x1 = 126, y0 = 10, y1 = 31;
-        const int32_t drive = core::KnobRaw(ParamId::kSatDrive, store_.Get(ParamId::kSatDrive), m.knob[2]);
+        const int32_t drive = core::KnobRaw(ParamId::kSatDrive, store_.Get(ParamId::kSatDrive), m.knob[core::kK7]);
         const float   db    = core::ToPhysical(ParamId::kSatDrive, drive);
         const auto    type  = static_cast<dsp::SatType>(store_.Get(ParamId::kSatType));
         c.HLine(x0, x1, (y0 + y1) / 2, 3);
@@ -1726,7 +1736,7 @@ class Ui
             return;
         }
         const int32_t type = glitch_.playing ? glitch_.type % dsp::glitch::kNumTypes
-                                             : core::SlotRaw(core::kKnobSlots[7], store_.Get(ParamId::kGlitchType), m.knob[7]);
+                                             : core::SlotRaw(core::kKnobSlots[core::kK1], store_.Get(ParamId::kGlitchType), m.knob[core::kK1]);
         GlitchShape(c, type, store_.Physical(ParamId::kGlitchDecay), gname);
         if(glitch_.playing)
         {

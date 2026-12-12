@@ -166,6 +166,7 @@ COMP splits the sound at `XOVER LO` and `XOVER HI` into low, mid and high bands 
 | `XOVER HI` | 1.0K … 10K Hz | 2.5K | Split between the mid and high bands |
 | `STEREO` | LINK / M/S | LINK | LINK: one gain for both sides, so the image holds. M/S: the middle and the sides compressed apart |
 | `SC HPF` | OFF … 200 Hz | OFF | High-pass on the low band's detector, so the kick doesn't pump everything |
+| `BALANCE` | -12 … +12 dB | 0 | *(from v0.5)* **SHIFT + K6**: tilts COMP's drive, + into the high band harder and the low band less |
 
 **K6 COMP** drives all three bands into their thresholds at once, up to 36 dB: the one-knob control. Its BASE is on KNOBS.
 
@@ -239,7 +240,8 @@ The first ten items are the knobs' BASE values, in panel order and named by the 
 |---|---|---|---|
 | `K1 … K8, ML, MR` | each knob's BASE | | Edit each knob's starting point. See [Knobs](04-playing.md#knobs) |
 | `COMP` **K6** | 0 … 36 dB | 0 | Drive into all three compressor bands |
-| `OUTPUT` **MR** | -60 … 0 dB | 0 | The output level with **OUTPUT** fully right. Saved with the rig, not in presets |
+| `WIDTH` **K8** | 0 … 200 % | 100 | *(from v0.5)* The side signal's level before the limiter: 0% mono, 200% wide. The knob is centred on it |
+| `OUTPUT` | -60 … 0 dB | 0 | The output level. *(from v0.5)* No longer on a knob: the limiter's ceiling is made up to 0 dBFS, so nothing after it needs cutting. Saved with the rig, not in presets |
 | `KNOB POP` | TOUCH / PAGE / OFF | TOUCH | What a turned knob shows: the touch view, a jump to its page, or nothing |
 
 ## MIDI

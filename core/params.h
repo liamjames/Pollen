@@ -170,6 +170,9 @@ enum class ParamId : uint16_t
     kGlitchRandom,
     kGlitchChance,
     kGlitchVariation,
+    // M7 part 1 (docs/plans/TARGETS.md)
+    kWidth,       // K8: the side's gain
+    kCompBalance, // SHIFT + K6: COMP's drive tilted between the low and high bands
 
     kCount
 };
@@ -292,7 +295,7 @@ namespace detail
 
     constexpr ParamDef kOne[] = {
         Enum(ParamId::kBypass, "BYPASS", names::kOffOn, 0, Page::kSystem, 0, kSaved | kXfade),
-        Lin(ParamId::kInTrim, "IN TRIM", -240, 240, 0, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kSmooth | kKnob | kCv, 240),
+        Lin(ParamId::kInTrim, "IN TRIM", -240, 240, 0, 0.1f, Unit::kDb, Page::kSystem, 1, kSaved | kSmooth),
         Lin(ParamId::kBrightness, "BRIGHTNESS", 1, 16, 8, 1.0f, Unit::kNone, Page::kSystem, 2, kSaved),
         Lin(ParamId::kSaver, "SAVER", 0, 60, 10, 1.0f, Unit::kMin, Page::kSystem, 3, kSaved | kOffAtMin),
         Enum(ParamId::kBoot, "BOOT", names::kBoot, 0, Page::kSystem, 4, kSaved),
@@ -306,14 +309,14 @@ namespace detail
         // 80 steps a decade (~1/24 octave) on every frequency: 100 Hz, 1 kHz, 10 kHz exact
         Log(ParamId::kHpf, "HPF", 23, 94, 23, 10.0f, 80.0f, Unit::kHz, Page::kEq, 1, kSound | kSmooth | kOffAtMin),
         Enum(ParamId::kHpfSlope, "HPF SLOPE", names::kSlope, 0, Page::kEq, 2, kSound | kXfade),
-        Lin(ParamId::kLowGain, "LOW GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 3, kSound | kSmooth),
+        Lin(ParamId::kLowGain, "LOW GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 3, kSound | kSmooth | kKnob | kCv, 240),
         Log(ParamId::kLowFreq, "LOW FREQ", 38, 118, 80, 10.0f, 80.0f, Unit::kHz, Page::kEq, 4, kSound | kSmooth),
-        Lin(ParamId::kBellGain, "BELL GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 5, kSound | kSmooth),
+        Lin(ParamId::kBellGain, "BELL GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 5, kSound | kSmooth | kKnob | kCv, 240),
         Log(ParamId::kBellFreq, "BELL FREQ", 80, 232, 160, 10.0f, 80.0f, Unit::kHz, Page::kEq, 6, kSound | kSmooth),
         Log(ParamId::kBellQ, "BELL Q", -21, 24, -6, 1.0f, 40.0f, Unit::kNone, Page::kEq, 7, kSound | kSmooth),
-        Lin(ParamId::kHighGain, "HIGH GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 8, kSound | kSmooth),
+        Lin(ParamId::kHighGain, "HIGH GAIN", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 8, kSound | kSmooth | kKnob | kCv, 240),
         Log(ParamId::kHighFreq, "HIGH FREQ", 184, 256, 232, 10.0f, 80.0f, Unit::kHz, Page::kEq, 9, kSound | kSmooth),
-        Lin(ParamId::kTilt, "TILT", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 10, kSound | kSmooth | kKnob, 240),
+        Lin(ParamId::kTilt, "TILT", -120, 120, 0, 0.1f, Unit::kDb, Page::kEq, 10, kSound | kSmooth),
 
         Enum(ParamId::kCompOn, "COMP", names::kOffOn, 1, Page::kComp, 0, kSound | kXfade),
         Log(ParamId::kXoverLo, "XOVER LO", 62, 136, 86, 10.0f, 80.0f, Unit::kHz, Page::kComp, 10, kSound | kSmooth),
@@ -331,7 +334,7 @@ namespace detail
 
         Enum(ParamId::kLimOn, "LIMIT", names::kOffOn, 1, Page::kLimit, 0, kSound | kXfade),
         Lin(ParamId::kCeiling, "CEILING", -120, 0, -3, 0.1f, Unit::kDb, Page::kLimit, 1, kSound | kSmooth),
-        Lin(ParamId::kLimDrive, "LIMIT", 0, 300, 0, 0.1f, Unit::kDb, Page::kLimit, 2, kSound | kSmooth | kKnob | kCv, 300),
+        Lin(ParamId::kLimDrive, "LIMIT", 0, 300, 0, 0.1f, Unit::kDb, Page::kLimit, 2, kSound | kSmooth | kKnob, 300),
         Lin(ParamId::kLookahead, "LOOKAHEAD", 10, 50, 20, 0.1f, Unit::kMs, Page::kLimit, 3, kSound | kXfade),
         Log(ParamId::kLimRelease, "RELEASE", 40, 120, 76, 1.0f, 40.0f, Unit::kMs, Page::kLimit, 4, kSound | kSmooth),
         Enum(ParamId::kLimRelMode, "REL MODE", names::kRelMode, 1, Page::kLimit, 5, kSound | kXfade),
@@ -339,7 +342,7 @@ namespace detail
 
         // The rig's output level, not the sound: saved, never in a preset. Mini R cuts from
         // this BASE (fully clockwise) by up to 60 dB; at -60 dB the engine is silent.
-        Lin(ParamId::kOutput, "OUTPUT", -600, 0, 0, 0.1f, Unit::kDb, Page::kKnobs, 7, kSaved | kSmooth | kKnob, 600),
+        Lin(ParamId::kOutput, "OUTPUT", -600, 0, 0, 0.1f, Unit::kDb, Page::kKnobs, 7, kSaved | kSmooth),
 
         // SCOPE (SCOPE.md, Spectrum scope): the rig's, saved, never in a preset. Order 2 is
         // CAPTURE (a UI action).
@@ -384,14 +387,19 @@ namespace detail
         Enum(ParamId::kGlitchQuantise, "QUANTISE", names::kQuantise, 1, Page::kGlitch, 5, kSound),
         Enum(ParamId::kGlitchMix, "MIX MODE", names::kMixMode, 0, Page::kGlitch, 6, kSound),
         Lin(ParamId::kGlitchSmooth, "SMOOTH", 5, 100, 20, 0.1f, Unit::kMs, Page::kGlitch, 7, kSound),
-        Lin(ParamId::kGlitchDecay, "DECAY", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 8, kSound | kKnob | kCv, 100),
+        Lin(ParamId::kGlitchDecay, "DECAY", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 8, kSound),
         Enum(ParamId::kGlitchFilter, "FILTER", names::kFilter, 0, Page::kGlitch, 9, kSound),
         Lin(ParamId::kGlitchFiltAmt, "FILTER AMT", 0, 100, 50, 0.01f, Unit::kPct, Page::kGlitch, 10, kSound),
         Lin(ParamId::kGlitchCrush, "CRUSH", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 11, kSound),
         Lin(ParamId::kGlitchRandom, "RANDOM", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 12, kSound),
-        Lin(ParamId::kGlitchChance, "CHANCE", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 13, kSound | kKnob | kCv, 100),
+        Lin(ParamId::kGlitchChance, "CHANCE", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 13, kSound),
         Lin(ParamId::kGlitchVariation, "VARIATION", 0, 100, 0, 0.01f, Unit::kPct, Page::kGlitch, 14,
             kSound | kKnob | kCv, 100),
+
+        // M7 part 1 (docs/plans/TARGETS.md). WIDTH on K8, centred on its BASE (+-100%);
+        // BALANCE on SHIFT + K6: + drives the high band harder and the low band less.
+        Lin(ParamId::kWidth, "WIDTH", 0, 200, 100, 0.01f, Unit::kPct, Page::kKnobs, 9, kSound | kSmooth | kKnob | kCv, 200),
+        Lin(ParamId::kCompBalance, "BALANCE", -120, 120, 0, 0.1f, Unit::kDb, Page::kComp, 14, kSound | kSmooth),
     };
 
     struct Table

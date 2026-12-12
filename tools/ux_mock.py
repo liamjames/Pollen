@@ -590,7 +590,7 @@ def comp():
     s = Screen()
     header(s, "CMP", "MD THRESH", beat=0)
     focus_value(s, "-18", "dB")
-    footer(s, 2, 14, "RATIO 4:1")
+    footer(s, 2, 15, "RATIO 4:1")
     panel(s)
     comp_panel(s, sel=1)
     return s
@@ -601,7 +601,7 @@ def comp_char():
     s = Screen()
     header(s, "CMP", "LO CHAR", beat=1)
     focus_value(s, "OPTO", "")
-    footer(s, 1, 14, "THRESH -22DB")
+    footer(s, 1, 15, "THRESH -22DB")
     panel(s)
     comp_panel(s, sel=0, chars=("OPT", "FET", "OPT"))
     return s
@@ -928,14 +928,14 @@ def knobs_page():
     s = Screen()
     header(s, "KNB", "K7 SAT DRIVE", beat=1)
     focus_value(s, "12", "dB")
-    footer(s, 6, 11, "LIMIT 0DB")
+    footer(s, 6, 12, "WIDTH 100%")
     panel(s)
-    pos = (0.5, 0.35, 0.66, 0.6, 0.2, 0.3, 0.55, 0.8, 0.65, 1.0)
+    pos = (0.66, 0.6, 0.35, 0.5, 0.7, 0.3, 0.55, 0.8, 0.65, 0.2)  # M7 knob map: panel order
     for k, (num, p) in enumerate(zip("12345678LR", pos)):
         x = 84 + k * 4
         s.vline(x + 1, 11, 22, step=2)
         top = 22 - lround(p * 11)
-        if num == "L":
+        if num in "3458":  # LOW, MID, HIGH, WIDTH: centred on their BASE
             s.rect(x, min(top, 17), x + 2, max(top, 17), fill=True)
         else:
             s.rect(x, top, x + 2, 22, fill=True)
@@ -1131,7 +1131,7 @@ def touch_chance():
 def touch_type():
     """K3 scans the ten types: the bar cut into ten, the type's cell filled."""
     s = Screen()
-    touch_head(s, "K3", "TYPE")
+    touch_head(s, "K1", "TYPE")
     focus_value(s, "SKIP", "")
     s.text(82, 13, "7 OF 10", F4)
     s.text(82, 20, "KNOB 66%", F4)
@@ -1144,7 +1144,7 @@ def touch_type():
 
 def touch_variation():
     s = Screen()
-    touch_head(s, "K4", "VARIATION")
+    touch_head(s, "K2", "VARIATION")
     focus_value(s, "60", "%")
     s.text(82, 13, "KNOB 60%", F4)
     s.text(82, 20, "REPEAT FAST", F4)
@@ -1160,6 +1160,16 @@ def touch_decay_pitch():
     s.text(82, 13, "KNOB 71%", F4)
     s.text(82, 20, "DECAY FULL", F4)
     touch_fill(s, 0.71, notch=True)
+    return s
+
+
+def touch_in():
+    """Mini L (M7, TARGETS.md P9): IN in dB on its taper, -48 dB just above the bottom, unity at 80%."""
+    s = Screen()
+    touch_head(s, "ML", "IN")
+    focus_value(s, "-18.5", "dB")
+    s.text(82, 13, "KNOB 50%", F4)
+    touch_fill(s, 0.5)
     return s
 
 
@@ -1271,10 +1281,9 @@ SCREENS = [
     ("glt-grid", "GLITCH: GRID 1/16T", glt_grid),
     ("glt-length", "GLITCH: LENGTH 1 BEAT", glt_length),
     ("glt-quantise", "GLITCH: QUANTISE BEAT", glt_quantise),
-    ("touch-chance", "Touch view: K2 CHANCE", touch_chance),
-    ("touch-type", "Touch view: K3 TYPE", touch_type),
-    ("touch-variation", "Touch view: K4 VARIATION", touch_variation),
-    ("touch-decay-pitch", "Touch view: K5, second half", touch_decay_pitch),
+    ("touch-type", "Touch view: K1 TYPE", touch_type),
+    ("touch-variation", "Touch view: K2 VARIATION", touch_variation),
+    ("touch-in", "Touch view: mini L, IN", touch_in),
     ("home-glitch", "HOME while a ROLL plays", home_glitch),
     ("home-waiting", "HOME: a press waiting for QUANTISE", home_waiting),
     ("home-big-glitch", "HOME, BIG view, a ROLL playing", home_big_glitch),

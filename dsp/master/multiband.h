@@ -66,6 +66,7 @@ struct MultibandSettings
     StereoMode       stereo      = StereoMode::kLink;
     float            sc_hpf_hz   = 0.0f; // 0 = off, else 20-200
     float            drive_db    = 0.0f; // 0..36 (the COMP knob)
+    float            balance_db  = 0.0f; // +-12 (SHIFT + COMP): + drives the high band harder, the low less
 };
 
 class Multiband
@@ -103,17 +104,18 @@ class Multiband
         bool any_solo = false;
         for(const CompBandSettings& b : s.band)
             any_solo = any_solo || b.solo;
-        const float drive = Clamp(s.drive_db, 0.0f, 36.0f);
+        const float drive = Clamp(s.drive_db, 0.0f, 36.0f), bal = 0.5f * Clamp(s.balance_db, -12.0f, 12.0f);
         for(int b = 0; b < kBands; ++b)
         {
+            const float band_drive = b == 0 ? Clamp(drive - bal, 0.0f, 42.0f) : b == 2 ? Clamp(drive + bal, 0.0f, 42.0f) : drive;
             for(int p = 0; p < 3; ++p)
             {
                 vca_[b][p].Set(s.band[b].comp);
                 fet_[b][p].Set(s.band[b].comp);
                 opto_[b][p].Set(s.band[b].comp);
-                vca_[b][p].SetOffset(drive);
-                fet_[b][p].SetOffset(drive);
-                opto_[b][p].SetOffset(drive);
+                vca_[b][p].SetOffset(band_drive);
+                fet_[b][p].SetOffset(band_drive);
+                opto_[b][p].SetOffset(band_drive);
             }
             char_t_[b]   = s.band[b].character;
             makeup_t_[b] = Clamp(s.band[b].comp.makeup_db, -12.0f, 24.0f);

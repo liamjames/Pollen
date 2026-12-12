@@ -22,6 +22,7 @@ namespace pollen::app
 {
 kali::Kali                  hw;
 core::ParamStore            store;
+core::ShiftLayer            shift;
 core::CommandQueue<4>       commands;
 core::Seqlock<core::Meters> meters;
 volatile uint8_t            overload_level = 0;
@@ -384,6 +385,7 @@ int main()
         in.right_down  = hw.encoder[kali::ENC_RIGHT].Pressed();
         in.left_steps  = static_cast<int>(hw.TakeEncoderTurns(kali::ENC_LEFT));
         in.right_steps = static_cast<int>(hw.TakeEncoderTurns(kali::ENC_RIGHT));
+        shift.SetDown(in.left_down); // SHIFT: from the moment it goes down (TARGETS.md)
         ui::Event events[ui::InputModel::kMaxEvents];
         const int n = input.Poll(now, in, events);
         for(int i = 0; i < n; ++i)

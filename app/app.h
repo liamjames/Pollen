@@ -19,6 +19,7 @@
 #include "core/params.h"
 #include "core/scope.h"
 #include "core/scope_ring.h"
+#include "core/shift.h"
 #include "dsp/glitch/scheduler.h"
 #include "kali/kali.h"
 #include "ui/canvas.h"
@@ -34,6 +35,9 @@ extern kali::Kali                  hw;
 extern core::ParamStore            store;
 extern core::CommandQueue<4>       commands;
 extern core::Seqlock<core::Meters> meters;
+// SHIFT (the left encoder held, core/shift.h): the main loop says when it is down, the
+// callback applies it to the knobs.
+extern core::ShiftLayer            shift;
 // The overload response's level (core/overload.h), set by the main loop, read by the callback.
 extern volatile uint8_t overload_level;
 // DEBUG: set by the main loop (hold right on DEBUG), cleared by the callback once it has

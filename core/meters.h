@@ -48,9 +48,9 @@ struct Meters
     uint32_t out_clips     = 0;    // blocks with an output sample over full scale (1.0 is the limiter's target)
     uint32_t hot_blocks    = 0;    // blocks over kCpuHot of the block time (the overload response)
     uint32_t warm_blocks   = 0;    // blocks over kCpuWarm
-    // knob positions 0..1, core::kKnobSlots order (K1 K6 K7 K8, mini L at its centre, mini R
-    // fully up, then K2-K5: the BASEs)
-    float    knob[kKnobs]  = {0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    // knob positions 0..1 in panel order (K1-K8, mini L, mini R; core::kKnobSlots), each
+    // where it gives its BASE (core::kNeutral)
+    float    knob[kKnobs]  = {0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.0f, 0.0f, 0.5f, 0.8f, 0.0f};
     ClockView  clock;  // the clock tracker (M5): state, tempo, beat, the last edges
     GlitchView glitch; // M6
 };

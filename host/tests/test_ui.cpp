@@ -223,7 +223,7 @@ TEST(ui_pages_and_edits)
     // COMP: BAND first; the band chooses which id an edit touches; ALL moves all three
     go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kComp && u.CurrentItem().action == ui::Action::kBand);
-    CHECK(u.ItemCount(core::Page::kComp) == 14);
+    CHECK(u.ItemCount(core::Page::kComp) == 15); // with BALANCE (SHIFT + K6)
     go(Ev::kTurnRight, -1); // MD -> LO
     go(Ev::kClickRight);
     go(Ev::kClickRight);
@@ -236,7 +236,7 @@ TEST(ui_pages_and_edits)
     CHECK(s.Get(ParamId::kCompOn) == 0);
     go(Ev::kClickLeft);
     go(Ev::kClickRight); // wraps through to BAND
-    for(int i = 0; i < 11; ++i)
+    for(int i = 0; i < 12; ++i)
         go(Ev::kClickRight);
     CHECK(u.CurrentItem().action == ui::Action::kBand);
     go(Ev::kTurnRight, -1); // LO -> ALL (wraps)
@@ -423,7 +423,7 @@ TEST(ui_touch_view_follows_knob_pop)
 
     knobs(0);
     u.Draw(page, m, t);
-    m.knob[2] = 0.5f; // K7 by hand
+    m.knob[core::kK7] = 0.5f; // K7 by hand
     knobs(33);
     CHECK(u.Touching(t));
     u.Draw(touch, m, t);
@@ -436,7 +436,7 @@ TEST(ui_touch_view_follows_knob_pop)
     CHECK(std::memcmp(&page, &after, sizeof(page)) == 0); // back where it was
 
     // an encoder ends it at once: the encoders work on the page
-    m.knob[2] = 0.6f;
+    m.knob[core::kK7] = 0.6f;
     knobs(33);
     CHECK(u.Touching(t));
     u.Input({Ev::kTurnLeft, 1}, t += 10);
@@ -444,17 +444,17 @@ TEST(ui_touch_view_follows_knob_pop)
 
     // PAGE: to the knob's page and item, and no overlay
     s.Edit(ParamId::kKnobPop, 1);
-    m.knob[4] = 0.8f; // the TILT mini
+    m.knob[core::kK5] = 0.8f; // K5 HIGH
     knobs(500);
     CHECK(!u.Touching(t) && u.CurrentPage() == core::Page::kEq);
-    CHECK(u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == ParamId::kTilt);
-    m.knob[0] = 0.4f; // K1: IN TRIM on SYSTEM
+    CHECK(u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == ParamId::kHighGain);
+    m.knob[core::kMiniL] = 0.4f; // mini L: IN, IN TRIM's BASE on SYSTEM
     knobs(500);
     CHECK(u.CurrentPage() == core::Page::kSystem && u.CurrentItem().id == ParamId::kInTrim);
 
     // OFF: nothing
     s.Edit(ParamId::kKnobPop, 2);
-    m.knob[3] = 0.9f;
+    m.knob[core::kK4] = 0.9f;
     knobs(500);
     CHECK(!u.Touching(t) && u.CurrentPage() == core::Page::kSystem);
 }
@@ -608,22 +608,21 @@ TEST(ui_knobs_page_holds_every_knobs_base)
     for(int i = 0; i < 16 && u.CurrentPage() != core::Page::kKnobs; ++i)
         u.Input({Ev::kTurnLeft, 1}, t += 10);
     CHECK(u.CurrentPage() == core::Page::kKnobs);
-    const ParamId want[] = {ParamId::kInTrim,       ParamId::kGlitchChance, ParamId::kGlitchType,
-                            ParamId::kGlitchVariation, ParamId::kGlitchDecay, ParamId::kCompDrive,
-                            ParamId::kSatDrive,     ParamId::kLimDrive,     ParamId::kTilt,
-                            ParamId::kOutput,       ParamId::kKnobPop};
-    CHECK(u.ItemCount(core::Page::kKnobs) == 11);
+    const ParamId want[] = {ParamId::kGlitchType, ParamId::kGlitchVariation, ParamId::kLowGain, ParamId::kBellGain,
+                            ParamId::kHighGain,   ParamId::kCompDrive,       ParamId::kSatDrive, ParamId::kWidth,
+                            ParamId::kInTrim,     ParamId::kLimDrive,        ParamId::kOutput,   ParamId::kKnobPop};
+    CHECK(u.ItemCount(core::Page::kKnobs) == 12);
     int in_order = 0;
     for(ParamId id : want)
     {
         in_order += u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == id;
         u.Input({Ev::kClickRight, 1}, t += 10);
     }
-    METRIC("KNOBS page: %d of 11 items in panel order", in_order);
-    CHECK(in_order == 11);
+    METRIC("KNOBS page: %d of 12 items in panel order", in_order);
+    CHECK(in_order == 12);
 
     // a turn edits the BASE, as on the block's own page: OUTPUT from 0 dB down
-    for(int i = 0; i < 9; ++i)
+    for(int i = 0; i < 10; ++i)
         u.Input({Ev::kClickRight, 1}, t += 10); // KNOB POP -> ... -> OUTPUT
     CHECK(u.CurrentItem().id == ParamId::kOutput);
     u.Input({Ev::kTurnRight, -3}, t += 10);
@@ -1232,31 +1231,31 @@ TEST(ui_glitch_box_marker_wait_and_knobs)
     const int on_marker = lit(105, 1, 108, 4);
     CHECK(off_marker == 0 && on_marker == 16);
 
-    // K3 moves the panel's shape (TYPE's BASE REPEAT plus the knob)
+    // K1 moves the panel's shape (TYPE's BASE REPEAT plus the knob)
     m.glitch     = core::GlitchView{};
-    m.knob[7]    = 0.12f; // REPEAT + 1 = ROLL
+    m.knob[core::kK1] = 0.12f; // REPEAT + 1 = ROLL
     u.Draw(c, m, t);
     int changed = 0;
     for(int y = 11; y < 32; ++y)
         for(int x = 80; x < 128; ++x)
             changed += c.Get(x, y) != panel_repeat.Get(x, y);
     CHECK(changed > 20);
-    m.knob[7] = 0.0f;
+    m.knob[core::kK1] = 0.0f;
 
-    // K5's touch view: DECAY, then PITCH past half way
+    // Mini L's touch view: IN in dB, OFF at the bottom
     u.Knobs(m.knob, t += 33);
-    m.knob[9] = 0.3f;
+    m.knob[core::kMiniL] = 0.5f;
     u.Knobs(m.knob, t += 33);
     CHECK(u.Touching(t));
     u.Draw(c, m, t);
-    ui::Canvas decay = c;
-    m.knob[9] = 0.8f;
+    ui::Canvas in_db = c;
+    m.knob[core::kMiniL] = 0.01f;
     u.Knobs(m.knob, t += 33);
     u.Draw(c, m, t);
-    int head = 0;
-    for(int y = 0; y < 9; ++y)
-        for(int x = 20; x < 100; ++x)
-            head += c.Get(x, y) != decay.Get(x, y);
-    METRIC("K5 touch view: the header's name changes in %d px between 30%% (DECAY) and 80%% (PITCH)", head);
-    CHECK(head > 20);
+    int value = 0;
+    for(int y = 9; y < 28; ++y)
+        for(int x = 0; x < 80; ++x)
+            value += c.Get(x, y) != in_db.Get(x, y);
+    METRIC("mini L touch view: the value changes in %d px between 50%% (-18.5 dB) and 1%% (OFF)", value);
+    CHECK(value > 20);
 }

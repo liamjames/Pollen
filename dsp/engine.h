@@ -44,7 +44,7 @@ namespace pollen
 {
 struct EngineParams
 {
-    float                  trim_db = 0.0f; // -24..24 (BASE + K1)
+    float                  trim_db = 0.0f; // -72..36 (IN TRIM's BASE + mini L); -100 or less: silent
     float                  out_db  = 0.0f; // OUTPUT, -60..0 after the limiter (BASE + mini R); -60: silent
     dsp::GateSettings      gate;           // after IN TRIM, keyed from the input (fix list F3)
     dsp::glitch::GlitchSettings    glitch;
@@ -206,7 +206,7 @@ class Engine
     // New settings; they glide (each block smooths its own).
     void Set(const EngineParams& p)
     {
-        trim_t_ = dsp::DbToGain(dsp::Clamp(p.trim_db, -24.0f, 24.0f));
+        trim_t_ = p.trim_db <= -100.0f ? 0.0f : dsp::DbToGain(dsp::Clamp(p.trim_db, -72.0f, 36.0f)); // IN: mini L can silence it
         out_t_  = p.out_db <= -59.95f ? 0.0f : dsp::DbToGain(p.out_db > 0.0f ? 0.0f : p.out_db);
         gate_.Set(p.gate);
         glitch_set_ = p.glitch;

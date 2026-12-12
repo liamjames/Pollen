@@ -245,3 +245,15 @@ int StrictCheckTarget(const float* raw, float peak, float power)
     pollen::core::Target back;
     return r.Done(back) ? back.plr : 0;
 }
+
+#include "core/shift.h"
+
+bool StrictCheckShift(bool down, float k3)
+{
+    static pollen::core::ParamStore st;
+    static pollen::core::ShiftLayer sh;
+    pollen::core::KnobInputs        k;
+    k[pollen::core::kK3] = k3;
+    sh.SetDown(down);
+    return sh.Process(k, st);
+}

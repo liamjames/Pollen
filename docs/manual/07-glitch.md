@@ -49,15 +49,13 @@ These work on every type:
 - **`MIX MODE`.** `INSERT` replaces the music while the glitch plays; `MIX` plays the repeats on top of it; `GATE` leaves silence between the hits.
 - **`SMOOTH`.** The crossfade at every splice, 0.5 to 10 ms. Shorter is tighter and clickier; at the very short end the click is part of the sound.
 
-![K5 touch view](img/touch-decay-pitch.png)
-*K5 in its second half: DECAY held full, PITCH at -5 semitones.*
+*(from v0.5: the glitch is played by holding FREEZE, with TYPE on K1 and VARIATION on K2; this chapter is being rewritten.)*
 
 ## Automatic glitches: CHANCE and RANDOM
 
 **K2 CHANCE** makes Pollen glitch by itself. Once per `LENGTH` (once a beat by default), on the grid, it rolls the dice: at 50%, about half the beats glitch, each for one LENGTH. The touch view says what it rolls against (`EACH 1 BEAT`).
 
-![K2 touch view](img/touch-chance.png)
-*CHANCE at 35%, rolled once a beat.*
+*(from v0.5: the glitch is played by holding FREEZE, with TYPE on K1 and VARIATION on K2; this chapter is being rewritten.)*
 
 `RANDOM` on GLITCH is the chance each glitch picks a random type instead of `TYPE`. With CHANCE and RANDOM both up, Pollen plays a stream of varied glitches on its own; **FREEZE** still works on top.
 

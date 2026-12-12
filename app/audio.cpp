@@ -3,10 +3,11 @@
 // meters (peaks, gain reduction, CPU from the DWT cycle counter).
 //
 // The engine's settings are rebuilt (core::ToEngine) only when something moved: a UI
-// edit, a command (preset load, INIT ALL), or a knob by more than kKnobStep. Knobs:
-// K1 IN TRIM, K2 CHANCE, K3 TYPE, K4 VARIATION, K5 DECAY / PITCH, K6 COMP, K7 SAT,
-// K8 LIMIT, mini L TILT, mini R OUTPUT (core/engine_map.h). Each block of the engine
-// glides to its new settings itself.
+// edit, a command (preset load, INIT ALL), or a knob by more than kKnobStep. Knobs
+// (docs/plans/TARGETS.md): K1 TYPE, K2 VARIATION, K3 LOW, K4 MID, K5 HIGH, K6 COMP,
+// K7 SAT DRIVE, K8 WIDTH, mini L IN, mini R LIMIT (core/engine_map.h); with SHIFT held
+// they hold still while the knobs move their shift parameters (core/shift.h). Each block
+// of the engine glides to its new settings itself.
 //
 // The glitch (M6): its recorder is 2^21 frames (43.7 s, 16 MB) in SDRAM; the clock gives
 // it the grid and FREEZE's edges each block. Clock R is high while a glitch plays, CV 5
@@ -40,17 +41,13 @@ namespace
 
     core::KnobInputs ReadKnobs()
     {
+        static constexpr kali::Knob kKnobs[8] = {kali::KNOB_1, kali::KNOB_2, kali::KNOB_3, kali::KNOB_4,
+                                                 kali::KNOB_5, kali::KNOB_6, kali::KNOB_7, kali::KNOB_8};
         core::KnobInputs k;
-        k.trim  = hw.GetKnob(kali::KNOB_1);
-        k.chance    = hw.GetKnob(kali::KNOB_2);
-        k.type      = hw.GetKnob(kali::KNOB_3);
-        k.variation = hw.GetKnob(kali::KNOB_4);
-        k.decay     = hw.GetKnob(kali::KNOB_5);
-        k.comp  = hw.GetKnob(kali::KNOB_6);
-        k.sat   = hw.GetKnob(kali::KNOB_7);
-        k.limit = hw.GetKnob(kali::KNOB_8);
-        k.tilt  = hw.GetMini(kali::MINI_LEFT) - 0.5f;
-        k.output = hw.GetMini(kali::MINI_RIGHT) - 1.0f;
+        for(int i = 0; i < 8; ++i)
+            k[i] = hw.GetKnob(kKnobs[i]);
+        k[core::kMiniL] = hw.GetMini(kali::MINI_LEFT);
+        k[core::kMiniR] = hw.GetMini(kali::MINI_RIGHT);
         return k;
     }
 
@@ -71,15 +68,14 @@ namespace
     // Rebuild the engine's settings if the store or a knob moved.
     void Follow(bool commanded)
     {
-        const core::KnobInputs k = ReadKnobs();
+        core::KnobInputs k = ReadKnobs();
+        shift.Process(k, store); // SHIFT: the primaries hold, the knobs move their shift parameters
         float                  pos[core::Meters::kKnobs];
         core::KnobPositions(k, pos);
         publisher.Knobs(pos); // for the touch view
-        const bool knob = Moved(k.trim, knobs_applied.trim) || Moved(k.comp, knobs_applied.comp) || Moved(k.sat, knobs_applied.sat)
-                          || Moved(k.limit, knobs_applied.limit) || Moved(k.tilt, knobs_applied.tilt)
-                          || Moved(k.output, knobs_applied.output) || Moved(k.chance, knobs_applied.chance)
-                          || Moved(k.type, knobs_applied.type) || Moved(k.variation, knobs_applied.variation)
-                          || Moved(k.decay, knobs_applied.decay);
+        bool knob = false;
+        for(int i = 0; i < core::kNumKnobs; ++i)
+            knob = knob || Moved(k[i], knobs_applied[i]);
         const uint32_t edits = store.Edits();
         if(!knob && !commanded && edits == edits_seen && overload_level == level_applied)
             return;

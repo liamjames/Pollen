@@ -86,6 +86,7 @@ Every setting, page by page, with its range and default exactly as the screen sh
 | `XOVER HI` | 1.0K … 10K Hz | 2.5K |  | yes |
 | `STEREO` | LINK / M/S | LINK |  | yes |
 | `SC HPF` | OFF … 200 Hz | OFF |  | yes |
+| `BALANCE` | -12 … +12 dB | 0 |  | yes |
 
 ### SAT
 
@@ -124,6 +125,7 @@ Every setting, page by page, with its range and default exactly as the screen sh
 | `COMP` | 0 … 36 dB | 0 | K6 | yes |
 | `OUTPUT` | -60 … 0 dB | 0 | MR |  |
 | `KNOB POP` | TOUCH / PAGE / OFF | TOUCH |  |  |
+| `WIDTH` | 0 … 200 % | 100 |  | yes |
 
 ### MIDI
 

@@ -313,8 +313,8 @@ int main(int argc, char** argv)
     r.Page(core::Page::kKnobs);
     r.Item(ui::Action::kParam, P::kSatDrive);
     {
-        // core::kKnobSlots order: K1 K6 K7 K8 L R, then K2-K5
-        const float pos[] = {0.5f, 0.3f, 0.55f, 0.8f, 0.65f, 1.0f, 0.35f, 0.66f, 0.6f, 0.2f};
+        // panel order (core::kKnobSlots): K1-K8, L, R
+        const float pos[] = {0.66f, 0.6f, 0.35f, 0.5f, 0.7f, 0.3f, 0.55f, 0.8f, 0.65f, 0.2f};
         static_assert(sizeof(pos) / sizeof(pos[0]) == core::Meters::kKnobs, "a position a knob");
         for(int k = 0; k < core::Meters::kKnobs; ++k)
             r.meters_.knob[k] = pos[k];
@@ -448,7 +448,7 @@ int main(int argc, char** argv)
         r.store_.Set(P::kUiHomeView, hv);
     }
 
-    // the glitch knobs' touch views (K2-K5)
+    // the glitch knobs' touch views (K1, K2) and IN's (mini L)
     r.store_.Set(P::kUiHomeView, 0);
     r.meters_.clock.beat = 1;
     {
@@ -459,11 +459,9 @@ int main(int argc, char** argv)
             const char *name, *caption;
         };
         const Touch touches[] = {
-            {6, 0.35f, "touch-chance", "Touch view: K2 CHANCE at 35%, rolled once each LENGTH (G5)"},
-            {7, 0.66f, "touch-type", "Touch view: K3 scans the ten types; the bar cut into ten"},
-            {8, 0.6f, "touch-variation", "Touch view: K4 VARIATION, what it does to the type (G6)"},
-            {9, 0.71f, "touch-decay-pitch", "Touch view: K5 past half way: DECAY full, PITCH dropping (G7)"},
-            {9, 0.25f, "touch-decay", "Touch view: K5 in its first half: DECAY from its BASE to 100%"},
+            {core::kK1, 0.66f, "touch-type", "Touch view: K1 scans the ten types; the bar cut into ten"},
+            {core::kK2, 0.6f, "touch-variation", "Touch view: K2 VARIATION, what it does to the type (G6)"},
+            {core::kMiniL, 0.5f, "touch-in", "Touch view: mini L, IN at -18.5 dB (unity at 80%, OFF at the bottom)"},
         };
         for(const Touch& t : touches)
         {
@@ -472,7 +470,7 @@ int main(int argc, char** argv)
             r.Knobs();
             r.Shot(t.name, t.caption);
             r.Do(Ev::kClickRight); // an encoder ends it
-            r.meters_.knob[t.slot] = 0.0f;
+            r.meters_.knob[t.slot] = core::kNeutral[t.slot];
             r.Knobs();
             r.Do(Ev::kClickRight);
         }
@@ -492,7 +490,7 @@ int main(int argc, char** argv)
     r.Page(core::Page::kHome);
     r.store_.Set(P::kSatDrive, 0); // BASE 0 dB (the SAT shot left it at 12)
     r.Knobs();
-    r.meters_.knob[2] = 0.55f; // K7 by hand
+    r.meters_.knob[core::kK7] = 0.55f; // K7 by hand
     r.Knobs();
     r.Shot("touch-knob", "Touch view: K7 turned to 55% (SAT DRIVE's BASE 0 dB)");
     r.Do(Ev::kClickRight); // an encoder ends it
