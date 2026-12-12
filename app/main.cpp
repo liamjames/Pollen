@@ -386,6 +386,7 @@ int main()
         in.left_steps  = static_cast<int>(hw.TakeEncoderTurns(kali::ENC_LEFT));
         in.right_steps = static_cast<int>(hw.TakeEncoderTurns(kali::ENC_RIGHT));
         shift.SetDown(in.left_down); // SHIFT: from the moment it goes down (TARGETS.md)
+        ui.Shift(in.left_down);      // the header's SHIFT, the touch view, SHIFT + turn to HOME
         ui::Event events[ui::InputModel::kMaxEvents];
         const int n = input.Poll(now, in, events);
         for(int i = 0; i < n; ++i)

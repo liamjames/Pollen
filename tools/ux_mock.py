@@ -174,7 +174,7 @@ def item_corner(s, index, count, y0=10):
     s.text(W - w, y0, t, F4)
 
 
-RING_NOW = ["HOM", "SCP", "GLT", "CLK", "EQ", "CMP", "SAT", "LIM", "KNB", "PRE", "SYS"]  # the ring's pages today (M6)
+RING_NOW = ["HOM", "MAT", "CLK", "TON", "CMP", "SAT", "LIM", "PRE", "KNB", "SYS"]  # the ring's pages today (M7, TARGETS.md)
 
 
 def tab_strip(s, tags, index, on=True, rule=True):
@@ -426,7 +426,7 @@ def eq_mag(f):
 
 EQ_BANDS = [("HPF", 30), ("LOW", 120), ("BELL", 1000), ("HIGH", 10000)]
 XOVERS = (150, 2500)
-EQ_ITEMS = ["HPF", "HPF SLOPE", "LOW GAIN", "LOW FREQ", "BELL GAIN", "BELL FREQ", "BELL Q", "HIGH GAIN", "HIGH FREQ",
+EQ_ITEMS = ["EQ", "HPF", "HPF SLOPE", "LOW GAIN", "LOW FREQ", "BELL GAIN", "BELL FREQ", "BELL Q", "HIGH GAIN", "HIGH FREQ",
             "TILT"]
 
 
@@ -528,11 +528,11 @@ def eq_plot(on=True):
     xovers = (log_param(86), log_param(192))
     s = Screen()
     if on:
-        x = s.inv_text(0, 0, "EQ", F6)
+        x = s.inv_text(0, 0, "TONE", F6)
     else:
-        s.rect(0, 0, 15, 9)
-        s.text(2, 1, "EQ", F6)
-        x = 16
+        s.rect(0, 0, 27, 9)
+        s.text(2, 1, "TONE", F6)
+        x = 28
     s.text(x + 3, 1, "LOW GAIN", F6, right=104)
     for xx in range(116, 121):  # no clock: the dash
         s.set(xx, 2)
@@ -590,7 +590,7 @@ def comp():
     s = Screen()
     header(s, "CMP", "MD THRESH", beat=0)
     focus_value(s, "-18", "dB")
-    footer(s, 2, 15, "RATIO 4:1")
+    footer(s, 3, 16, "RATIO 4:1")
     panel(s)
     comp_panel(s, sel=1)
     return s
@@ -601,7 +601,7 @@ def comp_char():
     s = Screen()
     header(s, "CMP", "LO CHAR", beat=1)
     focus_value(s, "OPTO", "")
-    footer(s, 1, 15, "THRESH -22DB")
+    footer(s, 2, 16, "THRESH -22DB")
     panel(s)
     comp_panel(s, sel=0, chars=("OPT", "FET", "OPT"))
     return s
@@ -670,7 +670,7 @@ def glitch():
     return s
 
 
-CLOCK_ITEMS = 6  # PPQN, BAR LEN, CLK OUT, OUT DELAY, INT BPM, DOWNBEAT
+CLOCK_ITEMS = 8  # PPQN, BAR LEN, CLK OUT, OUT DELAY, INT BPM, DOWNBEAT, GLT QUANT, GRID (M7)
 
 
 def clock_locked_panel(s):
@@ -890,7 +890,7 @@ def sat_panel(t="TAPE"):
     for xx in range(116, 121):  # no clock: the dash
         s.set(xx, 2)
     focus_value(s, "12", "dB")
-    footer(s, 1, 4, "MIX 100%")
+    footer(s, 2, 5, "MIX 100%")
     panel(s)
     x0, x1, y0, y1 = 82, 126, 10, 31
     s.hline(x0, x1, (y0 + y1) // 2, step=3)
@@ -913,7 +913,7 @@ def limit_panel():
     for xx in range(116, 121):
         s.set(xx, 2)
     focus_value(s, "-0.3", "dB")
-    footer(s, 0, 6, "LIMIT 0DB")
+    footer(s, 1, 7, "LIMIT 0DB")
     panel(s)
     for i in range(48):
         gr = 1.2 + 3.0 * math.sin(i * 0.55) ** 8 + (2.5 if i % 12 in (3, 4) else 0)
@@ -928,7 +928,7 @@ def knobs_page():
     s = Screen()
     header(s, "KNB", "K7 SAT DRIVE", beat=1)
     focus_value(s, "12", "dB")
-    footer(s, 6, 13, "WIDTH 100%")
+    footer(s, 6, 14, "WIDTH 100%")
     panel(s)
     pos = (0.66, 0.6, 0.35, 0.5, 0.7, 0.3, 0.55, 0.8, 0.65, 0.2)  # M7 knob map: panel order
     for k, (num, p) in enumerate(zip("12345678LR", pos)):
@@ -1213,14 +1213,14 @@ def sat_off():
     s.text(25, 1, "DRIVE", F6, right=104)
     beat_pips(s, 3)
     focus_value(s, "12", "dB")
-    footer(s, 1, 4, "MIX 100%")
+    footer(s, 2, 5, "MIX 100%")
     panel(s)
     s.text(91, 15, "OFF", F7)
     return s
 
 
 def tabs_comp():
-    """Turning the left encoder onto COMP (today's ring, 9 pages): the tab strip over COMP's header."""
+    """Turning the left encoder onto COMP (today's ring, 10 pages): the tab strip over COMP's header."""
     s = comp_all()
     tab_strip(s, RING_NOW, RING_NOW.index("CMP"))
     return s
@@ -1266,22 +1266,6 @@ SCREENS = [
     ("sat-tube", "SAT as built in M3: TUBE's curve at 12 dB", lambda: sat_panel("TUBE")),
     ("limit-hist", "LIMIT as built in M3: 5 s of gain reduction, 0-12 dB", limit_panel),
     ("knobs", "KNOBS with all ten knobs (M6): every knob's BASE; positions in the panel", knobs_page),
-    ("glt-repeat", "GLITCH: REPEAT", lambda: glt_type("REPEAT")),
-    ("glt-roll", "GLITCH: ROLL", lambda: glt_type("ROLL")),
-    ("glt-reverse", "GLITCH: REVERSE", lambda: glt_type("REVERSE")),
-    ("glt-stop", "GLITCH: STOP", lambda: glt_type("STOP")),
-    ("glt-start", "GLITCH: START", lambda: glt_type("START")),
-    ("glt-pitch", "GLITCH: PITCH", lambda: glt_type("PITCH")),
-    ("glt-skip", "GLITCH: SKIP", lambda: glt_type("SKIP")),
-    ("glt-grain", "GLITCH: GRAIN", lambda: glt_type("GRAIN")),
-    ("glt-chop", "GLITCH: CHOP", lambda: glt_type("CHOP")),
-    ("glt-crush", "GLITCH: CRUSH", lambda: glt_type("CRUSH")),
-    ("glt-repeat-decay", "GLITCH: REPEAT, DECAY 30%", lambda: glt_type("REPEAT", 0.3)),
-    ("glt-off", "GLITCH switched off", glt_off),
-    ("glt-playing", "GLITCH while a ROLL plays", glt_playing),
-    ("glt-grid", "GLITCH: GRID 1/16T", glt_grid),
-    ("glt-length", "GLITCH: LENGTH 1 BEAT", glt_length),
-    ("glt-quantise", "GLITCH: QUANTISE BEAT", glt_quantise),
     ("touch-type", "Touch view: K1 TYPE", touch_type),
     ("touch-variation", "Touch view: K2 VARIATION", touch_variation),
     ("touch-in", "Touch view: mini L, IN", touch_in),

@@ -97,6 +97,20 @@ class Rig
     }
 
     void Do(Ev type, int steps = 0) { ui_.Input({type, steps}, now_ += 10); }
+    // SHIFT + a left turn: HOME.
+    void Home()
+    {
+        ui_.Shift(true);
+        Do(Ev::kTurnLeft, 1);
+        ui_.Shift(false);
+    }
+    // The page's block on or off (its first item, ON).
+    void Block()
+    {
+        core::ParamId b;
+        if(ui::BlockParam(ui_.CurrentPage(), b))
+            store_.Edit(b, store_.Get(b) ? 0 : 1);
+    }
     // Slow detents, one at a time (no acceleration).
     void Turn(int detents)
     {
@@ -112,7 +126,7 @@ class Rig
     // Goes to page p with the left encoder, from HOME: the tab strip is up.
     void Turning(core::Page p)
     {
-        Do(Ev::kHoldLeft);
+        Home();
         for(int i = 0; i < 20 && ui_.CurrentPage() != p; ++i)
             Do(Ev::kTurnLeft, 1);
     }
@@ -273,9 +287,9 @@ int main(int argc, char** argv)
     r.Band(3);
     r.Item(ui::Action::kParam, P::kCompAttack);
     r.Shot("comp-all", "COMP: BAND = ALL moves every band together");
-    r.Do(Ev::kClickLeft);
-    r.Shot("comp-off", "COMP switched off (left click)");
-    r.Do(Ev::kClickLeft);
+    r.Block();
+    r.Shot("comp-off", "COMP switched off (its first item, ON)");
+    r.Block();
 
     r.Page(core::Page::kEq);
     r.store_.Set(P::kHpf, 38);       // 30 Hz
@@ -284,9 +298,9 @@ int main(int argc, char** argv)
     r.Item(ui::Action::kParam, P::kLowGain);
     r.Turn(35); // +3.5 dB at 100 Hz
     r.Shot("eq-plot", "EQ: the response, band handles (LOW edited) and the compressor's splits");
-    r.Do(Ev::kClickLeft);
+    r.Block();
     r.Shot("eq-plot-off", "EQ switched off: tag outlined, the response dotted");
-    r.Do(Ev::kClickLeft);
+    r.Block();
     r.ScopeFrames(true);
     r.Shot("eq-scope", "EQ over SCOPE's live spectrum (25% dither)");
     r.ScopeFrames(false);
@@ -301,9 +315,9 @@ int main(int argc, char** argv)
     r.store_.Set(P::kSatType, 2);
     r.Shot("sat-tube", "SAT: TUBE at 12 dB");
     r.store_.Set(P::kSatType, 0);
-    r.Do(Ev::kClickLeft);
+    r.Block();
     r.Shot("sat-off", "SAT switched off: tag outlined, OFF in the panel");
-    r.Do(Ev::kClickLeft);
+    r.Block();
 
     r.Page(core::Page::kLimit);
     r.Item(ui::Action::kParam, P::kCeiling);
@@ -381,45 +395,7 @@ int main(int argc, char** argv)
     r.meters_.clock.state = static_cast<uint8_t>(core::ClockState::kLocked);
     r.store_.Set(P::kClockPpqn, 2);
 
-    // GLITCH (M6): each type's repeat shape, GRID, LENGTH, QUANTISE, off, playing
     r.meters_.clock.beat = 1;
-    r.Page(core::Page::kGlitch);
-    r.Item(ui::Action::kParam, P::kGlitchType);
-    {
-        static const char* const kShot[] = {"glt-repeat", "glt-roll", "glt-reverse", "glt-stop", "glt-start",
-                                            "glt-pitch",  "glt-skip", "glt-grain",   "glt-chop", "glt-crush"};
-        for(int t = 0; t < 10; ++t)
-        {
-            r.store_.Set(P::kGlitchType, t);
-            std::string cap = std::string("GLITCH: TYPE ") + core::names::kGlitchType[t] + ", its repeat shape";
-            r.Shot(kShot[t], cap.c_str());
-        }
-    }
-    r.store_.Set(P::kGlitchType, 0);
-    r.store_.Set(P::kGlitchDecay, 30);
-    r.Shot("glt-repeat-decay", "GLITCH: REPEAT with DECAY 30% (each repeat 3.6 dB under the last)");
-    r.store_.Set(P::kGlitchDecay, 0);
-    r.store_.Set(P::kGlitchType, 1);
-    r.Do(Ev::kClickLeft);
-    r.Shot("glt-off", "GLITCH switched off: tag outlined, OFF in the panel");
-    r.Do(Ev::kClickLeft);
-    r.meters_.glitch.playing = true;
-    r.meters_.glitch.type    = 1;
-    r.meters_.glitch.repeat  = 3;
-    r.meters_.clock.beat     = 3;
-    r.Shot("glt-playing", "GLITCH while a ROLL plays: its repeat count in the panel, the marker in the header");
-    r.meters_.glitch = core::GlitchView{};
-    r.meters_.clock.beat = 1;
-    r.Item(ui::Action::kParam, P::kGlitchGrid);
-    r.store_.Set(P::kGlitchGrid, 4); // 1/16T
-    r.Shot("glt-grid", "GLITCH: GRID 1/16T, six to a beat in the panel");
-    r.store_.Set(P::kGlitchGrid, 6);
-    r.Item(ui::Action::kParam, P::kGlitchLength);
-    r.Shot("glt-length", "GLITCH: LENGTH 1 BEAT, four 1/16 repeats (CHANCE is rolled on it too)");
-    r.Item(ui::Action::kParam, P::kGlitchQuantise);
-    r.store_.Set(P::kGlitchQuantise, 2);
-    r.Shot("glt-quantise", "GLITCH: QUANTISE BEAT, a press waits for the next beat");
-    r.store_.Set(P::kGlitchQuantise, 1);
 
     // HOME's glitch box: playing, waiting; and the BIG view
     r.Page(core::Page::kHome);
@@ -494,6 +470,24 @@ int main(int argc, char** argv)
     r.Knobs();
     r.Shot("touch-knob", "Touch view: K7 turned to 55% (SAT DRIVE's BASE 0 dB)");
     r.Do(Ev::kClickRight); // an encoder ends it
+    r.meters_.knob[core::kK7] = core::kNeutral[core::kK7];
+    r.Knobs();
+    r.Wait(ui::Ui::kTouchMs);
+
+    // SHIFT (the left encoder held, TARGETS.md): the header, then SHIFT + K3's touch view
+    r.ui_.Shift(true);
+    r.Shot("shift-home", "SHIFT held on HOME: outlined in the header, in the preset's place");
+    r.Knobs();
+    r.store_.Set(P::kHpf, 38); // where the shift layer takes HPF as K3 turns
+    r.meters_.knob[core::kK3] = 0.62f;
+    r.Knobs();
+    r.Shot("shift-touch", "SHIFT + K3: the touch view shows HPF, the shift parameter (30 Hz)");
+    r.ui_.Shift(false);
+    r.Do(Ev::kClickRight);
+    r.meters_.knob[core::kK3] = core::kNeutral[core::kK3];
+    r.Knobs();
+    r.Do(Ev::kClickRight);
+    r.store_.Set(P::kHpf, core::Def(P::kHpf).def);
 
     r.ui_.Notice("U3 SAVED", r.now_);
     r.Shot("notice", "A notice over HOME");
@@ -501,11 +495,11 @@ int main(int argc, char** argv)
 
     // the page tab strip, for 1.5 s after the left encoder turns
     r.Turning(core::Page::kComp);
-    r.Shot("tabs-comp", "Turning the left encoder: the ring in the header, a dot per page on row 9 (COMP, 6 of 11)");
+    r.Shot("tabs-comp", "Turning the left encoder: the ring in the header, a dot per page on row 9 (COMP, 5 of 10)");
     r.Do(Ev::kTurnLeft, 1);
-    r.Do(Ev::kClickLeft);
+    r.Block();
     r.Shot("tabs-sat-off", "One turn on, SAT switched off: its tag outlined in the strip too");
-    r.Do(Ev::kClickLeft);
+    r.Block();
     r.Turning(core::Page::kEq);
     r.Shot("tabs-eq", "The strip over EQ; the item position (3/10) in the plot's corner");
     r.ScopeFrames(true);

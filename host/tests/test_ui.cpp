@@ -176,34 +176,49 @@ TEST(ui_pages_and_edits)
     ui::Ui       u(s, h);
     uint32_t     t = 1000;
     auto         go = [&](Ev e, int steps = 0) { u.Input({e, steps}, t += 10); };
+    auto         home = [&] { // SHIFT + a left turn
+        u.Shift(true);
+        go(Ev::kTurnLeft, 1);
+        u.Shift(false);
+    };
 
     CHECK(u.CurrentPage() == core::Page::kHome);
-    // the ring skips pages with nothing on them yet, and wraps
+    // the ring (TARGETS.md): MATCH, CLOCK, TONE, COMP, SAT, LIMIT, PRESETS, then the rig's
+    // pages; it skips pages with nothing on them yet (CV), and wraps. No GLITCH page.
     go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kScope);
     go(Ev::kTurnLeft, 1);
-    CHECK(u.CurrentPage() == core::Page::kGlitch); // M6
-    go(Ev::kTurnLeft, 1);
-    CHECK(u.CurrentPage() == core::Page::kClock); // M5
+    CHECK(u.CurrentPage() == core::Page::kClock);
     go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kEq);
-    go(Ev::kTurnLeft, -5);
-    CHECK(u.CurrentPage() == core::Page::kSystem);
-    go(Ev::kTurnLeft, -1);
-    CHECK(u.CurrentPage() == core::Page::kPresets); // just before SYSTEM
-    go(Ev::kTurnLeft, 1);
-    go(Ev::kHoldLeft);
-    CHECK(u.CurrentPage() == core::Page::kHome);
-    CHECK(u.Enabled(core::Page::kScope) && u.Enabled(core::Page::kGlitch) && !u.Enabled(core::Page::kCv));
-    CHECK(u.ItemCount(core::Page::kGlitch) == 14); // the block switch is not an item
-
-    // EQ: left click switches the block; right turns edit and mark the preset edited
     go(Ev::kTurnLeft, 4);
+    CHECK(u.CurrentPage() == core::Page::kPresets);
+    go(Ev::kTurnLeft, 1);
+    CHECK(u.CurrentPage() == core::Page::kKnobs); // CV skipped
+    go(Ev::kTurnLeft, -9);
+    CHECK(u.CurrentPage() == core::Page::kSystem); // wrapped back past HOME
+    // the left press is SHIFT and nothing else: a click or a hold changes nothing; SHIFT +
+    // a left turn (either way) goes HOME
     go(Ev::kClickLeft);
-    CHECK(s.Get(ParamId::kEqOn) == 0);
+    go(Ev::kHoldLeft);
+    CHECK(u.CurrentPage() == core::Page::kSystem && u.ItemIndex() == 0);
+    u.Shift(true);
+    go(Ev::kTurnLeft, -1);
+    u.Shift(false);
+    CHECK(u.CurrentPage() == core::Page::kHome);
+    CHECK(u.Enabled(core::Page::kScope) && !u.Enabled(core::Page::kGlitch) && !u.Enabled(core::Page::kCv));
+
+    // TONE: ON is the first item (the block); right turns edit and mark the preset edited
+    go(Ev::kTurnLeft, 3);
+    CHECK(u.CurrentPage() == core::Page::kEq && u.CurrentItem().id == ParamId::kEqOn);
     go(Ev::kClickLeft);
     CHECK(s.Get(ParamId::kEqOn) == 1);
-    CHECK(u.CurrentItem().id == ParamId::kHpf); // the block switch is not an item
+    go(Ev::kTurnRight, -1);
+    CHECK(s.Get(ParamId::kEqOn) == 0);
+    go(Ev::kTurnRight, 1);
+    CHECK(s.Get(ParamId::kEqOn) == 1);
+    go(Ev::kClickRight);
+    CHECK(u.CurrentItem().id == ParamId::kHpf);
     go(Ev::kClickRight);
     go(Ev::kClickRight);
     CHECK(u.CurrentItem().id == ParamId::kLowGain);
@@ -220,10 +235,12 @@ TEST(ui_pages_and_edits)
     go(Ev::kTurnLeft, -1);
     CHECK(u.CurrentItem().id == ParamId::kLowGain);
 
-    // COMP: BAND first; the band chooses which id an edit touches; ALL moves all three
+    // COMP: ON, then BAND; the band chooses which id an edit touches; ALL moves all three
     go(Ev::kTurnLeft, 1);
-    CHECK(u.CurrentPage() == core::Page::kComp && u.CurrentItem().action == ui::Action::kBand);
-    CHECK(u.ItemCount(core::Page::kComp) == 15); // with BALANCE (SHIFT + K6)
+    CHECK(u.CurrentPage() == core::Page::kComp && u.CurrentItem().id == ParamId::kCompOn);
+    CHECK(u.ItemCount(core::Page::kComp) == 16); // ON, BAND, ... BALANCE (SHIFT + K6)
+    go(Ev::kClickRight);
+    CHECK(u.CurrentItem().action == ui::Action::kBand);
     go(Ev::kTurnRight, -1); // MD -> LO
     go(Ev::kClickRight);
     go(Ev::kClickRight);
@@ -232,11 +249,10 @@ TEST(ui_pages_and_edits)
         go(Ev::kTurnRight, -1); // ten slow detents
     CHECK(s.Physical(core::BandId(ParamId::kCompThresh, 0)) == -13.0f);
     CHECK(s.Physical(core::BandId(ParamId::kCompThresh, 1)) == -12.0f);
-    go(Ev::kClickLeft); // COMP has a block: left click switches it
-    CHECK(s.Get(ParamId::kCompOn) == 0);
-    go(Ev::kClickLeft);
-    go(Ev::kClickRight); // wraps through to BAND
-    for(int i = 0; i < 12; ++i)
+    go(Ev::kClickLeft); // no block switch on the left any more
+    CHECK(s.Get(ParamId::kCompOn) == 1);
+    go(Ev::kClickRight); // wraps through ON to BAND
+    for(int i = 0; i < 13; ++i)
         go(Ev::kClickRight);
     CHECK(u.CurrentItem().action == ui::Action::kBand);
     go(Ev::kTurnRight, -1); // LO -> ALL (wraps)
@@ -250,7 +266,7 @@ TEST(ui_pages_and_edits)
     CHECK(s.Physical(core::BandId(ParamId::kCompThresh, 2)) == -12.2f);
 
     // SYSTEM: INIT ALL takes three turns; back off and nothing happens
-    go(Ev::kHoldLeft);
+    home();
     go(Ev::kTurnLeft, -1);
     while(u.CurrentItem().action != ui::Action::kInitAll)
         go(Ev::kClickRight);
@@ -269,7 +285,7 @@ TEST(ui_pages_and_edits)
 
     // no UPDATE: the bootloader is the Patch SM's buttons only, and holding both
     // encoders does nothing (a performance can't fall into it)
-    go(Ev::kHoldLeft);
+    home();
     go(Ev::kBothHold);
     CHECK(u.CurrentPage() == core::Page::kHome);
     go(Ev::kTurnLeft, -1); // SYSTEM again, still on INIT ALL
@@ -298,7 +314,10 @@ TEST(ui_draws_every_item_and_times_out_notices)
         }
         u.Input({Ev::kTurnLeft, 1}, t += 10);
     }
-    u.Input({Ev::kHoldLeft, 0}, t);
+    u.Shift(true);
+    u.Input({Ev::kTurnLeft, 1}, t);
+    u.Shift(false);
+    t += ui::Ui::kNavMs;
     u.Draw(before, m, t);
     u.Notice("U3 SAVED", t);
     u.Draw(c, m, t + 1499);
@@ -319,7 +338,7 @@ TEST(ui_presets_load_and_save_take_three_turns)
     ui::Canvas   c;
     core::Meters m;
 
-    go(Ev::kTurnLeft, -2); // HOME -> SYSTEM -> PRESETS
+    go(Ev::kTurnLeft, 7); // HOME -> MATCH ... LIMIT -> PRESETS
     CHECK(u.CurrentPage() == core::Page::kPresets && u.ItemCount(core::Page::kPresets) == 3);
     CHECK(u.CurrentItem().action == ui::Action::kSlot);
     go(Ev::kTurnRight, 2); // F1 -> F3: browsing changes nothing
@@ -513,7 +532,8 @@ TEST(ui_eq_plot_draws_what_the_eq_does)
     core::Meters m;
     ui::Canvas   flat, tilted, off;
     u.Draw(flat, m, t);
-    m.knob[4] = 1.0f; // TILT +12 dB
+    m.knob[core::kK3] = 0.0f; // LOW -12 dB
+    m.knob[core::kK5] = 1.0f; // HIGH +12 dB
     u.Draw(tilted, m, t);
     CHECK(std::memcmp(&flat, &tilted, sizeof(flat)) != 0);
     auto lit = [](const ui::Canvas& c, int x0, int x1, int y0, int y1) {
@@ -524,12 +544,12 @@ TEST(ui_eq_plot_draws_what_the_eq_does)
         return n;
     };
     CHECK(lit(tilted, 120, 127, 10, 15) > 0 && lit(tilted, 0, 6, 25, 31) > 0); // high end up, low end down
-    u.Input({Ev::kClickLeft, 0}, t += 10);
+    st.Set(ParamId::kEqOn, 0);
     u.Draw(off, m, t);
     CHECK(lit(off, 0, 127, 10, 31) < lit(tilted, 0, 127, 10, 31));
-    u.Input({Ev::kClickLeft, 0}, t += 10);
+    st.Set(ParamId::kEqOn, 1);
     st.Set(ParamId::kHpf, 38); // 30 Hz: its handle on the plot, not at the edge
-    m.knob[4] = 0.5f;
+    m.knob[core::kK3] = m.knob[core::kK5] = 0.5f;
     int filled = 0;
     for(int i = 0; i < u.ItemCount(core::Page::kEq); ++i)
     {
@@ -543,8 +563,8 @@ TEST(ui_eq_plot_draws_what_the_eq_does)
         filled += found ? 1 : 0;
         u.Input({Ev::kClickRight, 0}, t += 10);
     }
-    METRIC("EQ plot: %d of %d items show a filled handle (TILT has none)", filled, u.ItemCount(core::Page::kEq));
-    CHECK(filled == u.ItemCount(core::Page::kEq) - 1);
+    METRIC("EQ plot: %d of %d items show a filled handle (ON and TILT have none)", filled, u.ItemCount(core::Page::kEq));
+    CHECK(filled == u.ItemCount(core::Page::kEq) - 2);
 }
 
 TEST(ui_limit_history_keeps_5_s_and_catches_short_peaks)
@@ -599,7 +619,7 @@ TEST(ui_limit_history_keeps_5_s_and_catches_short_peaks)
 TEST(ui_knobs_page_holds_every_knobs_base)
 {
     // CV BASE: the KNOBS page lists each knob's BASE in panel order (K1-K8, mini L, mini R),
-    // then OUTPUT, KNOB POP and the GLITCH FILTER (SHIFT + K8's, until step 4's pages); the header names the knob; the panel bars follow the knobs.
+    // then OUTPUT, KNOB POP, and DECAY and the GLITCH FILTER (SHIFT + K2's and K8's BASEs); the header names the knob; the panel bars follow the knobs.
     static core::ParamStore s;
     s.Defaults();
     CountingHost h;
@@ -608,19 +628,19 @@ TEST(ui_knobs_page_holds_every_knobs_base)
     for(int i = 0; i < 16 && u.CurrentPage() != core::Page::kKnobs; ++i)
         u.Input({Ev::kTurnLeft, 1}, t += 10);
     CHECK(u.CurrentPage() == core::Page::kKnobs);
-    const ParamId want[] = {ParamId::kGlitchType, ParamId::kGlitchVariation, ParamId::kLowGain, ParamId::kBellGain,
+    const ParamId want[] = {ParamId::kGlitchType, ParamId::kGlitchVariation, ParamId::kLowGain,  ParamId::kBellGain,
                             ParamId::kHighGain,   ParamId::kCompDrive,       ParamId::kSatDrive, ParamId::kWidth,
                             ParamId::kInTrim,     ParamId::kLimDrive,        ParamId::kOutput,   ParamId::kKnobPop,
-                            ParamId::kGlitchTone};
-    CHECK(u.ItemCount(core::Page::kKnobs) == 13);
+                            ParamId::kGlitchDecay, ParamId::kGlitchTone};
+    CHECK(u.ItemCount(core::Page::kKnobs) == 14);
     int in_order = 0;
     for(ParamId id : want)
     {
         in_order += u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == id;
         u.Input({Ev::kClickRight, 1}, t += 10);
     }
-    METRIC("KNOBS page: %d of 13 items in panel order", in_order);
-    CHECK(in_order == 13);
+    METRIC("KNOBS page: %d of 14 items in panel order", in_order);
+    CHECK(in_order == 14);
 
     // a turn edits the BASE, as on the block's own page: OUTPUT from 0 dB down
     for(int i = 0; i < 10; ++i)
@@ -997,8 +1017,7 @@ TEST(ui_tab_strip_shows_the_ring_while_the_left_encoder_turns)
     // a left turn shows it for 1.5 s after the last detent
     go(Ev::kTurnLeft, 1);
     go(Ev::kTurnLeft, 1);
-    go(Ev::kTurnLeft, 1);
-    go(Ev::kTurnLeft, 1); // EQ
+    go(Ev::kTurnLeft, 1); // TONE
     CHECK(u.CurrentPage() == core::Page::kEq && u.Navigating(t));
     u.Draw(strip, m, t);
     CHECK(u.Navigating(t + ui::Ui::kNavMs - 1) && !u.Navigating(t + ui::Ui::kNavMs));
@@ -1027,20 +1046,21 @@ TEST(ui_tab_strip_shows_the_ring_while_the_left_encoder_turns)
             dash_at = i;
         }
     }
-    CHECK(dots == pages - 1 && dash == 1 && dash_at == 4);
+    CHECK(dots == pages - 1 && dash == 1 && dash_at == 3);
 
-    // a left click (the block switch) keeps it; the right encoder, a hold left and a knob end it
+    // a left press (SHIFT) keeps it; the right encoder and a knob end it; SHIFT + a turn
+    // goes HOME, the strip up there
     go(Ev::kClickLeft);
-    CHECK(u.Navigating(t) && s.Get(ParamId::kEqOn) == 0);
-    go(Ev::kClickLeft);
+    CHECK(u.Navigating(t));
     go(Ev::kClickRight);
     CHECK(!u.Navigating(t));
     go(Ev::kTurnLeft, 1);
     go(Ev::kTurnRight, 1);
     CHECK(!u.Navigating(t));
+    u.Shift(true);
     go(Ev::kTurnLeft, 1);
-    go(Ev::kHoldLeft);
-    CHECK(!u.Navigating(t) && u.CurrentPage() == core::Page::kHome);
+    u.Shift(false);
+    CHECK(u.CurrentPage() == core::Page::kHome);
     go(Ev::kTurnLeft, -1);
     m.knob[2] = 0.5f; // K7 by hand: the touch view, and the strip goes
     u.Knobs(m.knob, t += 10);
@@ -1055,9 +1075,12 @@ TEST(ui_tab_strip_shows_the_ring_while_the_left_encoder_turns)
     {
         go(Ev::kTurnLeft, 1);
         u.Draw(c, m, t);
-        go(Ev::kClickLeft);
+        ParamId b;
+        if(ui::BlockParam(u.CurrentPage(), b))
+            s.Set(b, 0);
         u.Draw(c, m, t);
-        go(Ev::kClickLeft);
+        if(ui::BlockParam(u.CurrentPage(), b))
+            s.Set(b, 1);
         drawn += 2;
     }
 
@@ -1218,30 +1241,53 @@ TEST(ui_glitch_box_marker_wait_and_knobs)
     CHECK(playing > 600 && idle < 100 && wait25 == 7 && wait75 == 20);
     CHECK(u.FrameMs(t + 5000) == ui::Ui::kFastFrameMs); // the bar moves: full rate
 
-    // the marker on edit pages
-    for(int i = 0; i < 4 && u.CurrentPage() != core::Page::kGlitch; ++i)
+    // the marker on edit pages (CLOCK, where GRID and GLT QUANT went)
+    for(int i = 0; i < 4 && u.CurrentPage() != core::Page::kClock; ++i)
         u.Input({Ev::kTurnLeft, 1}, t += 10);
-    CHECK(u.CurrentPage() == core::Page::kGlitch);
+    CHECK(u.CurrentPage() == core::Page::kClock);
     t += 2000; // past the tab strip
     m.glitch = core::GlitchView{};
     u.Draw(c, m, t);
     const int off_marker = lit(105, 1, 108, 4);
-    ui::Canvas panel_repeat = c;
     m.glitch.playing = true;
     u.Draw(c, m, t);
     const int on_marker = lit(105, 1, 108, 4);
     CHECK(off_marker == 0 && on_marker == 16);
+    m.glitch = core::GlitchView{};
 
-    // K1 moves the panel's shape (TYPE's BASE REPEAT plus the knob)
-    m.glitch     = core::GlitchView{};
-    m.knob[core::kK1] = 0.12f; // REPEAT + 1 = ROLL
+    // SHIFT: outlined in the header at once; a knob turned under it shows its shift
+    // parameter (SHIFT + K3: HPF), not the primary (LOW)
     u.Draw(c, m, t);
-    int changed = 0;
-    for(int y = 11; y < 32; ++y)
-        for(int x = 80; x < 128; ++x)
-            changed += c.Get(x, y) != panel_repeat.Get(x, y);
-    CHECK(changed > 20);
-    m.knob[core::kK1] = 0.0f;
+    const ui::Canvas plain = c;
+    u.Shift(true);
+    u.Draw(c, m, t);
+    int head = 0, below = 0;
+    for(int y = 0; y < 32; ++y)
+        for(int x = 0; x < 128; ++x)
+            (y <= 8 ? head : below) += c.Get(x, y) != plain.Get(x, y);
+    u.Knobs(m.knob, t += 33);
+    m.knob[core::kK3] = 0.7f;
+    u.Knobs(m.knob, t += 33);
+    u.Draw(c, m, t);
+    const ui::Canvas shifted = c;
+    u.Shift(false);
+    u.Input({Ev::kClickRight, 0}, t += 10);
+    m.knob[core::kK3] = 0.5f;
+    u.Knobs(m.knob, t += 33);
+    m.knob[core::kK3] = 0.7f;
+    u.Knobs(m.knob, t += 33);
+    u.Draw(c, m, t);
+    int differ = 0;
+    for(int y = 0; y < 32; ++y)
+        for(int x = 0; x < 128; ++x)
+            differ += c.Get(x, y) != shifted.Get(x, y);
+    METRIC("SHIFT: %d px change in the header, %d below; SHIFT + K3's touch view differs from K3's in %d px", head,
+           below, differ);
+    CHECK(head > 20 && below == 0 && u.Touching(t) && differ > 40);
+    u.Input({Ev::kClickRight, 0}, t += 10);
+    m.knob[core::kK3] = 0.5f;
+    u.Knobs(m.knob, t += 33);
+    t += 2000;
 
     // Mini L's touch view: IN in dB, OFF at the bottom
     u.Knobs(m.knob, t += 33);

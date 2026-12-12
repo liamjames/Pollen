@@ -59,29 +59,7 @@ See [In a set](10-in-a-set.md#match-a-reference) for capturing and matching a re
 
 ## GLITCH
 
-Beat-synced repeats, triggered by **FREEZE**. Tag `GLT`. [Glitch](07-glitch.md) explains how it works; this is the list.
-
-![GLITCH, TYPE](img/glt-roll.png)
-*TYPE at ROLL. The panel draws the type's shape: here, repeats halving.*
-
-**PAGE click** switches the glitch block on or off.
-
-| Item | Range | Default | What it does |
-|---|---|---|---|
-| `TYPE` **K1** | REPEAT … RANDOM | REPEAT | The glitch type (the ten are in [Glitch](07-glitch.md#the-ten-types)), then RANDOM: a type picked for each glitch. **K1** scans on from here, wrapping round |
-| `GRID` | 1/64 … 1 BAR, with T and D | 1/16 | The repeat length. T is triplet, D dotted; 1 BAR follows `BAR LEN` on CLOCK |
-| `LENGTH` | 1/16 … 4 BAR | 1 BEAT | How long a 1 SHOT or a CHANCE glitch lasts |
-| `TRIGGER` | MOMENT / 1 SHOT | MOMENT | MOMENT: repeats while **FREEZE** is held or its gate is high. 1 SHOT: each press plays one LENGTH |
-| `QUANTISE` | OFF / GRID / BEAT / BAR | GRID | Where a press waits until it starts. OFF starts at once |
-| `MIX MODE` | INSERT / MIX / GATE | INSERT | INSERT replaces the music; MIX plays the repeats on top; GATE leaves silence between hits |
-| `SMOOTH` | 0.5 … 10 ms | 2.0 | Crossfade at every splice. At the short end the click becomes part of the sound |
-| `DECAY` **K5** | 0 … 100 % (K5 then PITCH to −12 st) | 0 | Each repeat quieter than the last. **K5**'s first half takes DECAY to 100%; its second half then drops the pitch to -12 semitones |
-| `FILTER` | OFF / LP / HP | OFF | A filter that sweeps further with each repeat |
-| `FILTER AMT` | 0 … 100 % | 50 | How far the filter moves each repeat |
-| `CRUSH` | 0 … 100 % | 0 | Bit and sample-rate reduction on every type's repeats |
-| `RANDOM` | 0 … 100 % | 0 | The chance a glitch picks a random type instead of TYPE |
-| `CHANCE` **K2** | 0 … 100 % | 0 | Automatic glitches: the chance one starts, rolled once per LENGTH |
-| `VARIATION` **K4** | 0 … 100 % | 0 | Each type's own amount: how fast a ROLL speeds up, how far a SKIP jumps |
+*(from v0.5: being rewritten)* The glitch has no page of its own any more: hold **FREEZE** to play it, and everything else is on the knobs. **K1** picks the TYPE (the ten types, then RANDOM) and **K2** sets its VARIATION; SHIFT + **K1** is GRID, SHIFT + **K2** DECAY then PITCH, SHIFT + **K8** the glitch's filter. GRID's and GLT QUANT's settings are on [CLOCK](#clock); DECAY's and GLT FILTER's are on [KNOBS](#knobs). [Glitch](07-glitch.md) explains how it works.
 
 ## CLOCK
 
@@ -99,6 +77,8 @@ Where the tempo comes from, and what goes out of **CLOCK OUT**. Tag `CLK`. [Cloc
 | `OUT DELAY` | AUTO … 50 ms | AUTO | Delays **CLOCK OUT** to line up with the audio. AUTO follows Pollen's own delay, shown in the footer |
 | `INT BPM` | 40.0 … 300.0 BPM | 120.0 | The tempo with no clock patched. Taps on **SYNC** set it too |
 | `DOWNBEAT` | -15 … +15 beats | 0 (not saved) | Each detent moves beat 1 by one beat, to line the bar up with your sequencer. Back to 0 at each new lock |
+| `GLT QUANT` | OFF / GRID / BEAT / BAR | GRID | Where a **FREEZE** press waits until the glitch starts. OFF starts at once |
+| `GRID` | 1/64 … 1 BAR, with T and D | 1/16 | The glitch's repeat length (SHIFT + **K1** moves it too). T is triplet, D dotted; 1 BAR follows `BAR LEN` |
 
 ## EQ
 
@@ -243,6 +223,7 @@ The first ten items are the knobs' BASE values, in panel order and named by the 
 | `WIDTH` **K8** | 0 … 200 % | 100 | *(from v0.5)* The side signal's level before the limiter: 0% mono, 200% wide. The knob is centred on it |
 | `OUTPUT` | -60 … 0 dB | 0 | The output level. *(from v0.5)* No longer on a knob: the limiter's ceiling is made up to 0 dBFS, so nothing after it needs cutting. Saved with the rig, not in presets |
 | `KNOB POP` | TOUCH / PAGE / OFF | TOUCH | What a turned knob shows: the touch view, a jump to its page, or nothing |
+| `DECAY` | 0 … 200 % | 0 | *(from v0.5)* SHIFT + **K2**: each glitch repeat quieter than the last up to 100%; past 100% DECAY stays full and the repeats drop in pitch, to -12 semitones at 200% |
 | `GLT FILTER` | -100 … 100 % | 0 | *(from v0.5)* **SHIFT** + **K8**: the glitch's filter on its repeats. Left of centre a low-pass closing each repeat, right a high-pass opening, centred off |
 
 ## MIDI

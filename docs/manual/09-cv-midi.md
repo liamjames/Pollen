@@ -5,7 +5,7 @@
 Each big knob has a CV jack, and the knob sets how much of the CV gets through ([Knobs](04-playing.md#cv)). With a cable in, 0 to +5 V sweeps the setting from its BASE across the knob's range; negative voltages count as zero. Some ideas:
 
 - An envelope into **K6 COMP** to compress harder on the drops.
-- A slow LFO into **K3 TYPE** to step through the glitch types.
+- A slow LFO into **K1 TYPE** to step through the glitch types.
 - A random voltage into **K2 CHANCE** to vary how busy the glitches are.
 
 The two small knobs, **TILT** and **OUTPUT**, have no CV jacks.

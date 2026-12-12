@@ -22,25 +22,6 @@ Every setting, page by page, with its range and default exactly as the screen sh
 | `NORMALISE` | OFF / ON | ON |  |  |
 | `FALL` | 5 … 60 dB/s | 20 |  |  |
 
-### GLITCH
-
-| Item | Range | Default | Knob | In presets |
-|---|---|---|---|---|
-| `TYPE` | REPEAT … RANDOM | REPEAT | K3 | yes |
-| `GRID` | 1/64 … 1 BAR, with T and D | 1/16 |  | yes |
-| `LENGTH` | 1/16 … 4 BAR | 1 BEAT |  | yes |
-| `TRIGGER` | MOMENT / 1 SHOT | MOMENT |  | yes |
-| `QUANTISE` | OFF / GRID / BEAT / BAR | GRID |  | yes |
-| `MIX MODE` | INSERT / MIX / GATE | INSERT |  | yes |
-| `SMOOTH` | 0.5 … 10 ms | 2.0 |  | yes |
-| `DECAY` | 0 … 100 % (K5 then PITCH to −12 st) | 0 | K5 | yes |
-| `FILTER` | OFF / LP / HP | OFF |  | yes |
-| `FILTER AMT` | 0 … 100 % | 50 |  | yes |
-| `CRUSH` | 0 … 100 % | 0 |  | yes |
-| `RANDOM` | 0 … 100 % | 0 |  | yes |
-| `CHANCE` | 0 … 100 % | 0 | K2 | yes |
-| `VARIATION` | 0 … 100 % | 0 | K4 | yes |
-
 ### CLOCK
 
 | Item | Range | Default | Knob | In presets |
@@ -52,6 +33,8 @@ Every setting, page by page, with its range and default exactly as the screen sh
 | `OUT DELAY` | AUTO … 50 ms | AUTO |  |  |
 | `INT BPM` | 40.0 … 300.0 BPM | 120.0 |  |  |
 | `DOWNBEAT` | -15 … +15 beats | 0 (not saved) |  |  |
+| `GLT QUANT` | OFF / GRID / BEAT / BAR | GRID |  | yes |
+| `GRID` | 1/64 … 1 BAR, with T and D | 1/16 |  | yes |
 
 ### EQ
 
@@ -126,6 +109,7 @@ Every setting, page by page, with its range and default exactly as the screen sh
 | `OUTPUT` | -60 … 0 dB | 0 | MR |  |
 | `KNOB POP` | TOUCH / PAGE / OFF | TOUCH |  |  |
 | `WIDTH` | 0 … 200 % | 100 |  | yes |
+| `DECAY` | 0 … 200 % | 0 |  | yes |
 | `GLT FILTER` | -100 … 100 % | 0 |  | yes |
 
 ### MIDI
