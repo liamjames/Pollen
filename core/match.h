@@ -480,7 +480,7 @@ class Rolling
             if(in.live != nullptr)
                 Tone(*t, in, fresh, has, reach);
             const float slope = in.ratio > 1.01f ? 1.0f - 1.0f / in.ratio : 0.0f;
-            if(slope > 0.0f)
+            if(slope > 0.0f && t->HasGr())
             {
                 // COMP (P11): the drive that brings the mid band's average reduction to the
                 // target's; BALANCE: the low-high difference, the same way (each dB of drive

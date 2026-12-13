@@ -206,7 +206,7 @@ All of it runs inside **4x oversampling**.
 
 A small real-time spectrum analyser of the **final output**, after the limiter, drawn against a **reference trace**: something to aim the EQ and compression at during a live set.
 
-**Since M7** the scope is the **MATCH** page and its reference is the current **target** (carried by the preset, or taken on MATCH): the reference slots R1-R4, FROM, AVG TIME and NORMALISE are retired, and the analyser's 8 s average feeds the tone targets (LOW, MID, HIGH, TILT) that the knobs show. The sections below are the M4 design, kept for its measurements; [UX.md](UX.md) and [plans/TARGETS.md](plans/TARGETS.md) describe the page as built.
+**Since M7** the scope is the **MATCH** page and its reference is the current **target** (carried by the preset, or picked on MATCH from built-in targets measured on the host from the reference tracks): the reference slots R1-R4, FROM, AVG TIME and NORMALISE are retired, and the analyser's 8 s average feeds the tone targets (LOW, MID, HIGH, TILT) that the knobs show. **Since 2026-12-13** MATCH is a plain list (TARGET, MATCH): the plot page, its views, freeze and the on-module take are gone (the user: too fiddly); TONE still draws the spectrum against the target. The sections below are the M4 design, kept for its measurements; [UX.md](UX.md) and [plans/TARGETS.md](plans/TARGETS.md) describe the page as built.
 
 ### What it shows
 

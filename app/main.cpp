@@ -111,7 +111,7 @@ namespace
         }
         void ResetCpuPeaks() override { reset_cpu_peaks = true; }
 
-        bool Take(int source) override { return MatchTake(source); }
+        bool ChooseTarget(int ref) override { return ChooseRefTarget(ref); }
 
         bool UserSlot(int slot, int& origin) const override
         {

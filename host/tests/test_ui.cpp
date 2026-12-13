@@ -20,13 +20,16 @@ struct CountingHost : ui::UiHost
 {
     int  init = 0, loaded = 0, saved = 0, peaks_reset = 0;
     void ResetCpuPeaks() override { ++peaks_reset; }
-    int  take = -1, takes = 0, take_what = -1;
-    bool take_kept = true, has_target = false;
-    bool Take(int source) override
+    int               take_what = -1, chosen = -2, chooses = 0;
+    bool              has_target = false;
+    core::ParamStore* store      = nullptr; // set: ChooseTarget writes UI TARGET as the firmware does
+    bool              ChooseTarget(int ref) override
     {
-        take = source;
-        ++takes;
-        return source != 0 || take_kept;
+        chosen = ref;
+        ++chooses;
+        if(store)
+            store->Set(ParamId::kUiTarget, ref < 0 ? 0 : core::kTargetRef0 + ref);
+        return true;
     }
     bool PresetHasTarget(int) const override { return has_target; }
     int  used[25] = {}; // user slots in use: origin + 1
@@ -720,156 +723,53 @@ TEST(ui_knobs_page_holds_every_knobs_base)
     CHECK(diff > 0 && outside == 0);
 }
 
-namespace
-{
-// The topmost lit row of column x between y0 and y1, or -1.
-int TopRow(const ui::Canvas& c, int x, int y0, int y1)
-{
-    for(int y = y0; y <= y1; ++y)
-        if(c.Get(x, y))
-            return y;
-    return -1;
-}
-bool SameRows(const ui::Canvas& a, const ui::Canvas& b, int y0, int y1)
-{
-    for(int y = y0; y <= y1; ++y)
-        for(int x = 0; x < ui::kWidth; ++x)
-            if(a.Get(x, y) != b.Get(x, y))
-                return false;
-    return true;
-}
-} // namespace
 
-TEST(ui_scope_page_draws_the_spectrum_with_tilt_and_range)
+TEST(ui_match_target_is_a_list_of_the_songs)
 {
-    // UX.md, SCOPE: 0 dB at the top of the plot (y 7), -RANGE at the bottom (y 31); TILT
-    // adds its slope about 1 kHz, so pink noise (which the analyser reads 3 dB/oct down)
-    // draws flat at TILT 3.
+    // MATCH -> TARGET (Liam, 2026-12-13): a list, NONE then the built-in reference targets
+    // (core/ref_targets.h, measured from the reference songs); a turn picks one at once;
+    // the list wraps; a preset's own target sits before the first.
     static core::ParamStore s;
     s.Defaults();
-    s.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
     CountingHost h;
+    h.store = &s;
     static ui::Ui u(s, h);
     uint32_t      t = 1000;
-    u.Input({Ev::kTurnLeft, 1}, t += 10);
-    CHECK(u.CurrentPage() == core::Page::kScope);
-    CHECK(u.ItemCount(core::Page::kScope) == 9); // TARGET, CAPTURE, MATCH, VIEW and five set-up items
+    auto          go = [&](Ev e, int steps = 0) { u.Input({e, steps}, t += 10); };
+    go(Ev::kTurnLeft, 1);
+    CHECK(u.CurrentItem().action == ui::Action::kTarget);
+    go(Ev::kTurnRight, 1);
+    CHECK(h.chosen == 0 && s.Get(ParamId::kUiTarget) == core::kTargetRef0);
     core::Meters m;
     ui::Canvas   c;
+    u.Draw(c, m, t);
+    const char* first = core::kRefTargets[0].name;
+    CHECK(HasText(c, 80, 18, first, ui::kFont4x6, true)); // the panel: the one in use inverse
+    go(Ev::kTurnRight, 3);
+    CHECK(h.chosen == 3);
+    go(Ev::kTurnRight, -4);
+    CHECK(h.chosen == -1 && s.Get(ParamId::kUiTarget) == 0); // NONE
+    go(Ev::kTurnRight, -1); // wraps to the last
+    CHECK(h.chosen == core::kNumRefTargets - 1);
+    s.Set(ParamId::kUiTarget, 3); // F3's own target: right goes to the first song, left to NONE
+    go(Ev::kTurnRight, 1);
+    CHECK(h.chosen == 0);
+    s.Set(ParamId::kUiTarget, 3);
+    go(Ev::kTurnRight, -1);
+    CHECK(h.chosen == -1);
+    METRIC("MATCH TARGET: %d songs in the list, wraps, %d choices made", core::kNumRefTargets, h.chooses);
 
-    static core::ScopeData d;
-    for(int col = 0; col < core::ScopeData::kColumns; ++col) // pink at -18 dB
-        d.live[col] = -18.0f - 3.0f * float(std::log2(core::ScopeColumnHz(col) / 1000.0));
-    d.frames = 1;
-    u.Scope(d);
-    s.Edit(ParamId::kScopeTilt, 6); // 3 dB/oct
-    s.Edit(ParamId::kScopeRange, 3); // 36 dB
-    t += 3000;
-    u.Draw(c, m, t);
-    const int want = 7 + int(std::lround(18.0 / 36.0 * 24.0));
-    int       flat = 0;
-    for(int x = 0; x < ui::kWidth; ++x)
-        flat += TopRow(c, x, 9, 31) == want; // under the crossover ticks
-    METRIC("SCOPE: pink -18 dB at TILT 3 dB/oct, RANGE 36: %d of 128 columns on row %d", flat, want);
-    CHECK(flat == ui::kWidth);
-
-    // TILT 4.5: 20 Hz rises 1.5 x 5.6 octaves under 1 kHz, 20 kHz falls... the other way
-    s.Edit(ParamId::kScopeTilt, 9);
-    u.Draw(c, m, t);
-    const int lo = TopRow(c, 0, 9, 31), hi = TopRow(c, 127, 9, 31);
-    METRIC("SCOPE: the same at TILT 4.5: 20 Hz on row %d, 20 kHz on row %d", lo, hi);
-    CHECK(lo > want && hi < want);
-
-    // RANGE 24: the same level lower down
-    s.Edit(ParamId::kScopeTilt, 6);
-    s.Edit(ParamId::kScopeRange, 2);
-    u.Draw(c, m, t);
-    CHECK(TopRow(c, 64, 9, 31) == 7 + int(std::lround(18.0 / 24.0 * 24.0)));
-
-    // AVG draws the average, not the live trace
-    s.Edit(ParamId::kScopeView, 2);
-    for(int col = 0; col < core::ScopeData::kColumns; ++col)
-        d.avg[col] = d.live[col] - 6.0f;
-    u.Scope(d);
-    u.Draw(c, m, t);
-    CHECK(TopRow(c, 64, 9, 31) == 7 + int(std::lround(24.0 / 24.0 * 24.0)));
-    s.Edit(ParamId::kScopeView, 0);
-}
-
-TEST(ui_scope_edit_line_freeze_and_band_differences)
-{
-    static core::ParamStore s;
-    s.Defaults();
-    s.Set(ParamId::kDetail, 1); // every setting listed (these tests reach the trims)
-    CountingHost h;
-    static ui::Ui u(s, h);
-    uint32_t      t = 1000;
-    u.Input({Ev::kTurnLeft, 1}, t += 10);
-    core::Meters m;
-    ui::Canvas   c, want;
-
-    // the edit line: the first click shows it without moving on; then clicks move on;
-    // a turn edits; 2 s later the header is back
-    u.Input({Ev::kClickRight, 1}, t += 10);
-    CHECK(u.Editing(t) && u.ItemIndex() == 0);
-    for(int i = 0; i < 5; ++i) // CAPTURE, MATCH, VIEW, SOURCE, TILT
-        u.Input({Ev::kClickRight, 1}, t += 10);
-    CHECK(u.CurrentItem().id == ParamId::kScopeTilt);
-    u.Input({Ev::kTurnRight, -1}, t += 10);
-    CHECK(s.Get(ParamId::kScopeTilt) == 8);
-    u.Draw(c, m, t);
-    want.Text(0, 0, ">TILT", ui::kFont4x6);
-    want.Text(24, 0, "4DB/OCT", ui::kFont4x6); // whole values drop the .0, as every dB value
-    want.Text(128 - 12, 0, "6/9", ui::kFont4x6);
-    want.HLine(0, 127, 6);
-    CHECK(SameRows(c, want, 0, 6));
-    t += ui::Ui::kEditMs;
-    CHECK(!u.Editing(t));
-    u.Draw(c, m, t);
-    want.Clear();
-    want.Text(0, 0, "TGT OVR", ui::kFont4x6);
-    CHECK(SameRows(c, want, 0, 6));
-
-    // the band differences: live minus the reference over each compressor band's columns
-    static core::ScopeData d;
-    const float            xlo = s.Physical(ParamId::kXoverLo), xhi = s.Physical(ParamId::kXoverHi);
-    for(int col = 0; col < core::ScopeData::kColumns; ++col)
-    {
-        const double hz = core::ScopeColumnHz(col);
-        d.ref[0][col]   = int8_t(-40 + col / 8); // -20 dB, rising
-        d.live[col]     = 0.5f * float(d.ref[0][col]) + (hz < double(xlo) ? 1.5f : hz < double(xhi) ? -0.5f : -2.0f);
-    }
-    d.ref_valid[0] = true;
-    d.frames       = 10;
-    u.Scope(d); // NORMALISE always: the target at the live level, so each band's difference less that
-    u.Draw(c, m, t);
-    const float norm = core::NormOffset(d, 0, d.live);
-    char        diffs[48];
-    std::snprintf(diffs, sizeof(diffs), "TGT OVR  L%+.1f M%+.1f H%+.1f", double(1.5f - norm), double(-0.5f - norm),
-                  double(-2.0f - norm));
-    METRIC("MATCH header: %s (normalised by %.2f dB)", diffs, double(norm));
-    want.Clear();
-    want.Text(0, 0, diffs, ui::kFont4x6);
-    CHECK(SameRows(c, want, 0, 5));
-
-    // freeze: hold right; new frames don't move the traces; FROZEN in the header
-    ui::Canvas before;
-    u.Draw(before, m, t);
-    u.Input({Ev::kHoldRight, 0}, t += 10);
-    CHECK(u.Frozen() && s.Get(ParamId::kScopeTilt) == 8); // not a reset
-    for(float& v : d.live)
-        v -= 10.0f;
-    d.frames = 11;
-    u.Scope(d);
-    u.Draw(c, m, t);
-    CHECK(SameRows(c, before, 7, 31));
-    CHECK(c.Get(127 - 1, 3) || c.Get(127 - 2, 3)); // the inverse box
-    u.Input({Ev::kHoldRight, 0}, t += 10);
-    CHECK(!u.Frozen());
-    u.Scope(d);
-    u.Draw(c, m, t);
-    CHECK(!SameRows(c, before, 7, 31));
-    METRIC("SCOPE: edit line 2 s, first click shows it; band differences L+1.5 M-0.5 H-2.0; freeze holds the plot");
+    // a song's target carries no compression: COMP keeps the preset's gain reduction, or
+    // has no target at all
+    core::Target preset;
+    preset.valid = true;
+    preset.gr[0] = 40;
+    preset.gr[1] = 30;
+    preset.gr[2] = 20;
+    const core::Target with = core::RefTarget(0, preset), without = core::RefTarget(0, core::Target());
+    CHECK(with.valid && with.HasGr() && with.gr[1] == 30);
+    CHECK(without.valid && !without.HasGr());
+    CHECK(with.loud == core::kRefTargets[0].loud && with.plr == core::kRefTargets[0].plr);
 }
 
 TEST(ui_frame_pacing_idles_unless_something_moves)
@@ -893,10 +793,10 @@ TEST(ui_frame_pacing_idles_unless_something_moves)
     const uint32_t scope = ui.FrameMs(t0 + 5000);
     store.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kEq));
     const uint32_t eq = ui.FrameMs(t0 + 5000);
-    METRIC("frame pacing: HOME meters idle %u ms, 0.5 s after a turn %u, 1.5 s after %u; HOME MATCH %u, SCOPE %u, EQ %u",
+    METRIC("frame pacing: HOME meters idle %u ms, 0.5 s after a turn %u, 1.5 s after %u; HOME MATCH %u, MATCH %u, EQ %u",
            home_idle, after_turn, later, home_match, scope, eq);
     CHECK(home_idle == 100 && after_turn == 33 && later == 100);
-    CHECK(home_match == 100 && scope == 33 && eq == 33); // MATCH's targets move 4 times a second
+    CHECK(home_match == 100 && scope == 100 && eq == 33); // MATCH is a list: nothing moves on it
 }
 
 TEST(ui_debug_page_shows_each_stage_and_resets_peaks)
@@ -946,11 +846,9 @@ TEST(ui_debug_page_shows_each_stage_and_resets_peaks)
     CHECK(!seen_off && seen_on && lit > 200 && h.peaks_reset == 1);
 }
 
-TEST(ui_match_page_takes_matches_and_undoes)
+TEST(ui_match_page_matches_and_undoes)
 {
-    // MATCH (TARGETS.md, What each page shows): TARGET, CAPTURE, MATCH, VIEW with DETAIL off.
-    // CAPTURE: one turn starts a take (right OUT, left IN), three over a target; a turn
-    // while it runs stops it. MATCH: three turns put each knob's BASE where the knob lands on
+    // MATCH (TARGETS.md, What each page shows): TARGET and MATCH with DETAIL off. MATCH: three turns put each knob's BASE where the knob lands on
     // its target; one turn back within 10 s undoes. The EQ plot draws the target's spectrum.
     namespace mt = core::match;
     static core::ParamStore s;
@@ -967,31 +865,8 @@ TEST(ui_match_page_takes_matches_and_undoes)
     m.knob[core::kK3]    = 0.6f;
     u.Knobs(m.knob, t);
     go(Ev::kTurnLeft, 1);
-    CHECK(u.CurrentPage() == core::Page::kScope && u.ItemCount(core::Page::kScope) == 4);
+    CHECK(u.CurrentPage() == core::Page::kScope && u.ItemCount(core::Page::kScope) == 2);
     CHECK(u.CurrentItem().action == ui::Action::kTarget);
-    go(Ev::kClickRight); // the first click shows the line
-    go(Ev::kClickRight);
-    CHECK(u.CurrentItem().action == ui::Action::kCapture);
-
-    // no target yet: one turn right takes OUT
-    go(Ev::kTurnRight, 1);
-    CHECK(h.take == 2 && h.takes == 1);
-    ui::Canvas c;
-    u.Taking(2, 4.0f);
-    u.Draw(c, m, t);
-    CHECK(HasText(c, 0, 0, ">CAPTURE OUT 4S", ui::kFont4x6));
-    CHECK(c.Get(30, 6) && !c.Get(100, 6) && c.Get(101, 6)); // the rule: 4 s of 10 solid, the rest dotted
-    go(Ev::kTurnRight, -1); // a turn stops it
-    CHECK(h.take == 0 && h.takes == 2);
-    u.Taking(0, 0.0f);
-    // over a target: three turns, and the other way starts again
-    s.Set(ParamId::kUiTarget, core::kTargetTakeOut);
-    go(Ev::kTurnRight, -2);
-    go(Ev::kTurnRight, 1);
-    CHECK(h.takes == 2);
-    go(Ev::kTurnRight, 2);
-    CHECK(h.takes == 3 && h.take == 2);
-    u.Taking(0, 0.0f);
 
     // MATCH: targets for COMP 6 dB, LIMIT 4.5 dB, LOW -1.5 dB, TILT +2; BALANCE measuring
     mt::Targets tg;
@@ -1001,6 +876,7 @@ TEST(ui_match_page_takes_matches_and_undoes)
     tg.t[mt::kTargetTilt]    = {2.0f, true, false, true};
     tg.t[mt::kTargetBalance] = {3.0f, true, true, true};
     u.Targets(tg);
+    s.Set(ParamId::kUiTarget, core::kTargetRef0); // a song's target in use
     go(Ev::kClickRight);
     CHECK(u.CurrentItem().action == ui::Action::kMatch);
     const int32_t low0 = s.Get(ParamId::kLowGain);
@@ -1095,7 +971,7 @@ TEST(ui_clock_pips_tempo_and_page)
     u.Draw(c, m, t);
     CHECK(pip(2) && !pip(1)); // HOLD: the pips stop where they were
 
-    // every page but SCOPE carries them
+    // every page carries them
     int with = 0, pages = 0;
     for(core::Page p : {core::Page::kClock, core::Page::kEq, core::Page::kComp, core::Page::kSat, core::Page::kLimit,
                         core::Page::kKnobs, core::Page::kPresets, core::Page::kSystem, core::Page::kScope})
@@ -1104,10 +980,8 @@ TEST(ui_clock_pips_tempo_and_page)
         u.Draw(c, m, t);
         ++pages;
         with += pip(2) ? 1 : 0;
-        if(p == core::Page::kScope)
-            CHECK(!pip(2));
     }
-    CHECK(with == pages - 1);
+    CHECK(with == pages);
 
     // CLOCK: live (its pulses scroll), and its panel ticks one per pulse, 4 px apart
     s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kClock));

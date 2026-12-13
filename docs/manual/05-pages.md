@@ -34,22 +34,17 @@ The MATCH view is the one to leave up in a set: a glance shows which knob to rea
 
 ## MATCH
 
-Where the target comes from, and the one-shot MATCH. Your mix's spectrum against the target's, from 20 Hz to 20 kHz. No tag; it uses the whole screen. [Targets](04-playing.md#targets) explains what a target is.
-
-![MATCH, overlay](img/scope-overlay.png)
-*OVERLAY: the target's spectrum as a dotted area (at the live level), the live spectrum as a line. The header gives the view and the difference in each compressor band.*
-
-- **The header** shows `TGT`, the view, and how far each compressor band is from the target in dB (`L+1.4 M-1.0 H-1.7`).
-- **Editing.** **VALUE turn** or **VALUE click** puts an edit line in the header for 2 seconds (`>TARGET F3 PUNCH  1/9`), while the plot keeps running. The first click only shows the line; after that, clicks move to the next item.
-- **VALUE hold** freezes the plot (`FROZEN`), and again lets it run.
+Pick the target, and the one-shot MATCH. Tag `MAT`. [Targets](04-playing.md#targets) explains what a target is.
 
 ![MATCH, TARGET](img/match-target.png)
-*The edit line on TARGET: PUNCH's target is in use.*
+*TARGET: DUFFY's target is in use; the panel lists the ones either side.*
 
-**Taking a target.** On `CAPTURE`, turn **VALUE** right to take the output, left to take the input. With no target yet, one turn starts it; over a target, it takes three turns, `-` `>` `>>` `GO`, since the old one is replaced. The take runs for 10 seconds and the header counts it. Play the part of the track you want to match: the main section, not the intro. A turn while it runs stops it, and it's kept if it ran 5 seconds (`TAKE TOO SHORT` if not). `TARGET TAKEN` confirms it, and the preset shows `*`: save it to keep it with the sound.
+**Picking a target.** `TARGET` is a list: `NONE`, then a target for each of the reference tracks Pollen was tuned on, by name (`EYELESS`, `JUNGLIST`, `EMERALD` ...). Turn **VALUE** and the knobs' targets change at once: no confirm, since nothing about your sound changes until you move a knob or run MATCH. The list wraps round. The panel shows the targets either side, the one in use inverse.
 
-![MATCH, taking](img/match-taking.png)
-*A take of the output, 4 seconds in.*
+A song can't tell how hard its compressor worked, so a song's target leaves COMP and BALANCE aiming at the loaded preset's gain reduction (no target on them if the preset has none). A preset can also carry its own target: then `TARGET` shows the preset (`F3 PUNCH`) and nothing in the list is marked; turn right for the first song, left for `NONE`.
+
+![MATCH, a preset's target](img/match-target-preset.png)
+*PUNCH's own target, loaded with it.*
 
 **MATCH.** Three turns on `MATCH` set the BASEs so that every targeted knob, where it sits now, lands on its target: LOW, MID, HIGH, COMP, WIDTH and LIMIT, and TILT and BALANCE. Targets still measuring are left alone, and so is **IN**. `MATCHED` confirms it. One turn back within 10 seconds puts every BASE back (`UNDONE`). MATCH only acts when you ask: nothing follows the target by itself.
 
@@ -58,17 +53,15 @@ Where the target comes from, and the one-shot MATCH. Your mix's spectrum against
 
 | Item | Range | Default | What it does |
 |---|---|---|---|
-| `TARGET` | read only | | Whose target is in use: a preset's (`F3 PUNCH`), a take (`TAKE OUT`, `TAKE IN`), or `NONE` |
-| `CAPTURE` | turn right: OUT, left: IN | | A 10 s take of the output or the input becomes the target (above) |
+| `TARGET` | NONE, then the reference tracks | NONE | The target the knobs aim at (above). A preset's own target shows as the preset |
 | `MATCH` | three turns | | Sets the knobs' BASEs to the targets (above). One turn back within 10 s undoes it |
-| `VIEW` | OVERLAY / DIFF / AVG | OVERLAY | OVERLAY: live over the target. DIFF: live minus the target around a centre line, so flat means matched. AVG: the 8-second average in place of the live trace |
-| `SOURCE` (DETAIL) | OUT / IN | OUT | What the scope listens to: Pollen's output, or its input before the chain. The tone targets need OUT |
-| `TILT` (DETAIL) | 0 … 4.5 dB/oct | 4.5 | Slope added to the display so a balanced mix looks roughly flat. Applies to the target too |
-| `RANGE` (DETAIL) | 24 … 48 dB | 36 | How many dB the plot's height covers |
-| `CHANNEL` (DETAIL) | MONO / L / R / SIDE | MONO | MONO is L+R. SIDE against the target shows the width drifting. The tone targets need MONO |
-| `FALL` (DETAIL) | 5 … 60 dB/s | 20 | How fast the trace falls back, like a meter |
+| `SOURCE` (DETAIL) | OUT / IN | OUT | What the analyser listens to: Pollen's output, or its input before the chain. The tone targets need OUT |
+| `TILT` (DETAIL) | 0 … 4.5 dB/oct | 4.5 | Slope added to TONE's spectrum so a balanced mix looks roughly flat. Applies to the target too |
+| `RANGE` (DETAIL) | 24 … 48 dB | 36 | How many dB TONE's spectrum covers |
+| `CHANNEL` (DETAIL) | MONO / L / R / SIDE | MONO | MONO is L+R. The tone targets need MONO |
+| `FALL` (DETAIL) | 5 … 60 dB/s | 20 | How fast the spectrum falls back, like a meter |
 
-The target is always level-matched to the live signal over 100 Hz-5 kHz, so you compare shape, not loudness. While a take runs, the scope listens to the take's source in MONO whatever SOURCE and CHANNEL say.
+The spectrum against the target is drawn on [TONE](#tone), under the EQ curve.
 
 ## CLOCK
 

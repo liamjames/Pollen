@@ -3,11 +3,12 @@
 // The callback sums its blocks into 5 ms windows (core::match::WindowSum) and pushes them
 // into match_ring. The main loop's RunMatch keeps the last 8 s of programme
 // (core::match::Rolling), solves the targets four times a second (LIMIT, the dearest, once
-// a second) and hands them to the UI. A take (MATCH -> CAPTURE) gathers the same windows
-// and the analyser's frames of its source for 10 s, then becomes the target.
+// a second) and hands them to the UI. The target is a preset's, or one of the built-in
+// reference targets (MATCH -> TARGET, core/ref_targets.h), which keeps the preset's gain
+// reduction for COMP (ChooseRefTarget).
 //
-// Memory: the ring, the rolling state and the taker are in the D2 SRAM (POLLEN_D2_BSS, 31
-// KB): DTCM is full. NOLOAD sections aren't zeroed at power-up: InitMatch clears them.
+// Memory: the ring and the rolling state are in the D2 SRAM (POLLEN_D2_BSS): DTCM is full.
+// NOLOAD sections aren't zeroed at power-up: InitMatch clears them.
 #include <cstring>
 #include "app/app.h"
 #include "core/engine_map.h"
@@ -18,7 +19,6 @@
 namespace pollen::app
 {
 POLLEN_D2_BSS MatchRing match_ring;
-volatile int8_t                                 take_source = 0;
 
 namespace
 {
@@ -26,8 +26,8 @@ namespace
     namespace mt = core::match;
 
     POLLEN_D2_BSS mt::Rolling       rolling;
-    POLLEN_D2_BSS core::TargetTaker taker;
     POLLEN_D2_BSS core::Target      target;
+    POLLEN_D2_BSS core::Target      preset_target; // the last preset's: COMP's gain reduction
     POLLEN_D2_BSS core::ParamSet    set; // the store, for the solvers' "now"
     POLLEN_D2_BSS mt::Targets       targets;
     POLLEN_D2_BSS float             knob_seen[core::kNumKnobs];
@@ -82,26 +82,14 @@ namespace
         rolling.Solve(in, targets);
     }
 
-    // The take becomes the target (the preset reads edited: `*`); false if it heard nothing.
-    bool FinishTake()
-    {
-        const int src = take_source;
-        take_source   = 0;
-        const core::Target t = taker.Finish();
-        if(!t.valid)
-            return false;
-        SetTarget(t, src == 1 ? core::kTargetTakeIn : core::kTargetTakeOut);
-        store.Edit(ParamId::kUiEdited, 1);
-        return true;
-    }
 } // namespace
 
 void InitMatch()
 {
     match_ring.Clear();
     rolling.Clear();
-    taker.Start();
-    take_source = 0;
+    target        = core::Target();
+    preset_target = core::Target();
     for(float& k : knob_seen)
         k = 0.0f;
     for(int32_t& r : raw_seen)
@@ -113,6 +101,8 @@ core::Target& CurrentTarget() { return target; }
 void SetTarget(const core::Target& t, int32_t from)
 {
     target = t;
+    if(from >= 1 && from <= core::kFactoryPresets + core::kUserSlots)
+        preset_target = t;
     if(!store.Edit(ParamId::kUiTarget, t.valid ? from : 0))
         store.Touch(); // the same source again: still a new target to save
     SetScopeReference(0, t.valid, t.trace);
@@ -120,57 +110,34 @@ void SetTarget(const core::Target& t, int32_t from)
 
 void BootTarget()
 {
+    const int32_t from = store.Get(ParamId::kUiTarget);
     if(!target.valid)
         store.Set(ParamId::kUiTarget, 0);
+    else if((from >= 1 && from <= core::kFactoryPresets + core::kUserSlots) || from >= core::kTargetRef0)
+        preset_target = target; // a reference track's carries the preset's gain reduction it was picked over
     SetScopeReference(0, target.valid, target.trace);
 }
 
-bool MatchTake(int source)
+bool ChooseRefTarget(int k)
 {
-    if(source == 0) // stop: kept from 5 s
+    if(k < 0) // NONE
     {
-        if(take_source == 0)
-            return false;
-        if(taker.Seconds() < ui::Ui::kTakeMinSeconds)
-        {
-            take_source = 0;
-            return false;
-        }
-        return FinishTake();
+        SetTarget(core::Target(), 0);
+        store.Edit(ParamId::kUiEdited, 1);
+        return true;
     }
-    if(take_source != 0)
+    if(k >= core::kNumRefTargets)
         return false;
-    taker.Start();
-    take_source = static_cast<int8_t>(source);
+    SetTarget(core::RefTarget(k, preset_target), core::kTargetRef0 + k);
+    store.Edit(ParamId::kUiEdited, 1);
     return true;
-}
-
-void MatchFrame(const float* raw_db)
-{
-    if(take_source != 0 && taker.Seconds() >= 0.1f) // past the frames of the scope's source before
-        taker.Frame(raw_db);
 }
 
 void RunMatch(ui::Ui& ui, uint32_t now, const core::Meters& m, const float* live)
 {
     mt::Window w;
     while(match_ring.Pop(w))
-    {
         rolling.Push(w);
-        if(take_source == 1)
-        {
-            taker.Window(w.in_peak, w.in_power, w.in_side, w.in_mid);
-            taker.Gr(w.gr);
-        }
-        else if(take_source == 2)
-        {
-            taker.Window(w.out_peak, w.out_power, w.out_side, w.out_mid);
-            taker.Gr(w.gr);
-        }
-    }
-    if(take_source != 0 && taker.Seconds() >= ui::Ui::kTakeSeconds)
-        ui.Notice(FinishTake() ? "TARGET TAKEN" : "NOTHING HEARD", now);
-    ui.Taking(take_source, taker.Seconds());
     if(now - solved_ms >= 250)
     {
         solved_ms = now;

@@ -81,7 +81,6 @@ bool RunScope(ui::Ui& ui)
                 frame.avg[c]  = spectrum.Average(c);
             }
             frame.frames = spectrum.Frames();
-            MatchFrame(spectrum.Raw()); // a take's spectrum
         }
         window_cycles += (kali::Cycles::Now() - t0) - (callback_cycles - cb0);
         if(done)
@@ -105,9 +104,8 @@ float ScopeCpu() { return frame.cpu; }
 const float* ScopeAverageOut()
 {
     // the tone targets compare the output's average: not while the scope shows IN or a
-    // single channel, or a take of IN has it
-    const bool out = take_source == 2
-                     || (take_source == 0 && store.Get(ParamId::kScopeSource) == 0 && store.Get(ParamId::kScopeChannel) == 0);
+    // single channel
+    const bool out = store.Get(ParamId::kScopeSource) == 0 && store.Get(ParamId::kScopeChannel) == 0;
     return out && frame.frames > 0 ? frame.avg : nullptr;
 }
 

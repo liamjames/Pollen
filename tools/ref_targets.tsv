@@ -1,0 +1,21 @@
+# The built-in targets (MATCH's list): the user's reference tracks (2026-12-12) and their
+# names on the screen (up to 11 characters). Paths are under the project files
+# (REFS, default /mnt/project-files); `make ref-targets` converts each to 48 kHz and writes
+# core/ref_targets.h. The tracks aren't in the repository.
+03 Eyeless.flac	EYELESS
+03 Sleepwalking.flac	SLEEPWALK
+04 Duffy.flac	DUFFY
+05 Bubble.flac	BUBBLE
+05 It's All Nothing Until It's Everything.flac	ALL NOTHING
+06 Ultraviolent Junglist.flac	JUNGLIST
+06 irelands new national anthem (your welcome).flac	IRELAND
+1-01 Demigods.flac	DEMIGODS
+1-01 We Don't Give a Fuck (Goreshit Remix).flac	GORESHIT
+1-02 Emerald Rush.flac	EMERALD
+1-02 Two Thousand and Seventeen.flac	2017
+1-03 Slow Motion.flac	SLOW MOTION
+1-13 Psychic Attack.flac	PSYCHIC
+references/05 Fool Yourself.mp3	FOOL YRSELF
+references/01 burn this moment into the retina of my eye.mp3	RETINA
+references/02 Gaviscon.mp3	GAVISCON
+references/08 Cock ver10.mp3	COCK VER10

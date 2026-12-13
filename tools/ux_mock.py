@@ -829,16 +829,6 @@ def message():
     return s
 
 
-def scope_edit():
-    """Turning the right encoder on SCOPE: the header becomes the edit line for 2 s; the plot runs on."""
-    s = scope("OVERLAY", head=False)
-    s.text(0, 0, ">TILT", F4)
-    s.text(24, 0, "4.5DB/OCT", F4)
-    s.text(128 - s.width("6/9", F4), 0, "6/9", F4)  # TARGET, CAPTURE, MATCH, VIEW, SOURCE, TILT ...
-    s.hline(0, 127, 6)  # solid rule: "editing", vs the plain header when not
-    return s
-
-
 def home_tempo():
     """HOME, BIG view: the two things to read from across a stage."""
     s = Screen()
@@ -1230,9 +1220,6 @@ def tabs_comp():
 SCREENS = [
     ("home", "HOME: tempo, grid, glitch; band and limiter GR; output; repeat count", home),
     ("home-bypass", "HOME with BYPASS on", lambda: home(bypass=True, glitch=False)),
-    ("scope-overlay", "SCOPE, OVERLAY: the reference dithered, the live trace over it; band differences", scope),
-    ("scope-diff", "SCOPE, DIFF: live minus the reference, +-RANGE/4", lambda: scope("DIFF")),
-    ("scope-avg", "SCOPE, AVG: the long-term average over the reference", lambda: scope("AVG")),
     ("touch", "Knob touched: name, value, knob vs CV", touch),
     ("touch-knob", "Knob touched, M3: name, value, knob position (CV not told apart yet)", touch_knob),
     ("eq", "EQ: output spectrum vs target, EQ curve, band handles, crossover splits", eq),
@@ -1257,7 +1244,6 @@ SCREENS = [
     ("preset-save", "PRESETS: three-step save to user slot U3", preset_save),
     ("boot", "Power-up: the splash's last frame; the page you left follows", boot),
     ("message", "A notice over HOME", message),
-    ("scope-edit", "SCOPE: editing a setting in the header", scope_edit),
     ("home-tempo", "HOME, BIG view: tempo, grid, glitch", home_tempo),
     ("eq-off", "EQ with the block switched off", eq_off),
     ("sat-off", "SAT with the block switched off", sat_off),
