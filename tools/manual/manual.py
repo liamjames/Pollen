@@ -220,8 +220,8 @@ OUTS = [("CV 1", "LFO 1", "GR LO", "gain reduction, low band", "v0.5"),
         ("CV 6", "LFO 6", "RANDOM", "new value each glitch, 0 … +5 V", ""),
         ("CL", "L TIME out", "CLOCK OUT", "CLK OUT division, 0 / +5 V", ""),
         ("CR", "R TIME out", "GLITCH GATE", "high while a glitch plays", "")]
-FLOW = [("IN L/R", None), ("IN", "ML"), ("GATE", ""), ("GLITCH", "K1 K2 FRZ"), ("TONE", "K3-K5"), ("COMP", "K6"),
-        ("SAT", "K7"), ("WIDTH", "K8"), ("LIMIT", "MR"), ("OUT L/R", None)]
+FLOW = [("IN L/R", None), ("IN", "ML"), ("GATE", ""), ("GLITCH", "K1 K2 FRZ"), ("SAT", "K7"), ("TONE", "K3-K5"),
+        ("COMP", "K6"), ("WIDTH", "K8"), ("LIMIT", "MR"), ("OUT L/R", None)]
 COLS = [["HOME", "MATCH", "CLOCK"], ["TONE", "COMP", "SAT"], ["LIMIT", "PRESETS", "CV"],
         ["MIDI", "KNOBS", "SYSTEM", "DEBUG"]]
 

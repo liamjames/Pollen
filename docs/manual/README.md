@@ -1,6 +1,6 @@
 # Pollen user manual
 
-Pollen is firmware for the dsp.coffee **Kali** Eurorack module. It turns the Kali into a glitch and beat-repeat engine followed by a mastering chain (EQ, a three-band compressor, saturation and a limiter), that listens to your mix and shows each knob where it would have to go to match a target.
+Pollen is firmware for the dsp.coffee **Kali** Eurorack module. It turns the Kali into a glitch and beat-repeat engine followed by a mastering chain (saturation, EQ, a three-band compressor and a limiter), that listens to your mix and shows each knob where it would have to go to match a target.
 
 ![The power-up screen](img/boot.png)
 

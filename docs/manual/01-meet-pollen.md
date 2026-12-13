@@ -3,14 +3,14 @@
 Pollen goes at the end of your case, between your mix and the mixer or recorder. It does two jobs:
 
 - **Glitch.** It keeps the last 43 seconds of audio and, for as long as you hold **FREEZE** (or a gate is high), cuts it into beat-synced repeats: rolls, stutters, reverses, tape stops, pitch drops and more. A clock on **SYNC** keeps every repeat on the grid.
-- **Master.** The result goes through an EQ, a three-band compressor, saturation, a width control and a lookahead limiter, so what leaves the case is loud, glued and safe.
+- **Master.** The result goes through saturation, an EQ, a three-band compressor, a width control and a lookahead limiter, so what leaves the case is loud, glued and safe.
 
 Pollen also listens. Each preset carries a **target**: the spectrum, balance, crest and width of a reference mix. While you play, Pollen works out where each mastering knob would have to sit for your mix to meet it, and shows you as you turn the knob. You decide whether to go there. [Targets](04-playing.md#targets) explains how.
 
 ## The signal path
 
 ```
-IN L/R ─> IN ─> GATE ─> GLITCH ─> TONE ─> COMP ─> SAT ─> WIDTH ─> LIMIT ─> OUT L/R
+IN L/R ─> IN ─> GATE ─> GLITCH ─> SAT ─> TONE ─> COMP ─> WIDTH ─> LIMIT ─> OUT L/R
           ML            FREEZE    K3-K5   K6      K7     K8       MR
                         K1 K2
 ```
