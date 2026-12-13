@@ -111,7 +111,7 @@ A knob that keeps moving for more than 2 seconds without a 1-second rest (an LFO
 
 ## Targets
 
-A **target** is what a reference mix measured: its spectrum, the balance of its low, mid and high bands, its crest (peak to loudness), its width and how hard each compressor band works. MATCH has a list of them, one for each reference track Pollen was tuned on, by name; a preset can also carry its own ([MATCH](05-pages.md#match)). A track can't show how hard its compressor worked, so with a track's target COMP and BALANCE aim at the loaded preset's gain reduction.
+A **target** is what a reference mix measured: its spectrum, the balance of its low, mid and high bands, its crest (peak to loudness), its width and how hard each compressor band works. MATCH has a list of them, one for each reference track Pollen was tuned on, by name; a preset can also carry its own ([MATCH](05-pages.md#match)). Picking one also sends the EQ's three frequencies drifting, over a few seconds, to where the bands fit it best. A track can't show how hard its compressor worked, so with a track's target COMP and BALANCE aim at the loaded preset's gain reduction.
 
 While you play, Pollen listens to the last 8 seconds of your mix through the chain and works out, four times a second, where each mastering knob would have to sit to meet the target. These are the knobs' **targets**:
 

@@ -495,3 +495,38 @@ TEST(match_rolling_through_the_engine)
     CHECK(out[m::kTargetLimit].value > 4.0f);
     CHECK(std::fabs(out[m::kTargetWidth].value - 1.0f) < 0.05f);
 }
+
+TEST(match_band_fit_finds_the_frequencies)
+{
+    // A target that differs from the live by a low shelf at 60 Hz (+6 dB), a bell at 2.5 kHz
+    // (-4 dB, Q 0.7) and a high shelf at 6 kHz (+4 dB), measured with the bands at 100 Hz,
+    // 1 kHz and 8 kHz, gains flat: the fit moves each frequency to within 1/6 octave of
+    // the real one and the residual falls.
+    m::ToneBands real{60.0, 2500.0, 0.7, 6000.0}, now{100.0, 1000.0, 0.7, 8000.0};
+    const m::ToneGains g{0.0, 6.0, -4.0, 4.0};
+    float diff[kCols];
+    for(int c = 0; c < kCols; ++c)
+        diff[c] = float(m::ToneDb(real, g, core::ScopeColumnHz(c)));
+    m::BandFit f;
+    f.Start(diff, nullptr, now, m::ToneGains{}, m::BandRanges{});
+    int guard = 0;
+    while(!f.Step() && ++guard < 1000)
+    {
+    }
+    const m::ToneBands b = f.Result();
+    METRIC("band fit: LOW %.0f Hz (60), MID %.0f Hz (2500), HIGH %.0f Hz (6000); residual %.2f -> %.2f dB RMS in %d "
+           "steps",
+           b.low_hz, b.mid_hz, b.high_hz, f.StartRms(), f.ResultRms(), f.Steps());
+    auto oct = [](double a, double x) { return std::fabs(std::log2(a / x)); };
+    CHECK(f.Done() && guard < 1000);
+    CHECK(oct(b.low_hz, 60.0) <= 1.0 / 6.0 + 1e-6 && oct(b.mid_hz, 2500.0) <= 1.0 / 6.0 + 1e-6
+          && oct(b.high_hz, 6000.0) <= 1.0 / 6.0 + 1e-6);
+    CHECK(f.ResultRms() < 0.3 * f.StartRms());
+
+    // already where they should be: nothing moves
+    f.Start(diff, nullptr, real, m::ToneGains{}, m::BandRanges{});
+    while(!f.Step())
+    {
+    }
+    CHECK(f.Result().low_hz == 60.0 && f.Result().mid_hz == 2500.0 && f.Result().high_hz == 6000.0);
+}

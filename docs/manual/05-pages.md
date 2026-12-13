@@ -39,7 +39,9 @@ Pick the target, and the one-shot MATCH. Tag `MAT`. [Targets](04-playing.md#targ
 ![MATCH, TARGET](img/match-target.png)
 *TARGET: FROTH's target is in use; the panel lists the ones either side.*
 
-**Picking a target.** `TARGET` is a list: `NONE`, then a target for each of the reference tracks Pollen was tuned on, each with a name that hints at its track (`RETINA`, `VENETIAN`, `GREEN RUSH` ...). Turn **VALUE** and the knobs' targets change at once: no confirm, since nothing about your sound changes until you move a knob or run MATCH. The list wraps round. The panel shows the targets either side, the one in use inverse.
+**Picking a target.** `TARGET` is a list: `NONE`, then a target for each of the reference tracks Pollen was tuned on, each with a name that hints at its track (`RETINA`, `VENETIAN`, `GREEN RUSH` ...). Turn **VALUE** and the knobs' targets change at once, with no confirm. The list wraps round.
+
+**The EQ's frequencies follow.** Once Pollen has heard a few seconds of music, `LOW FREQ`, `MID FREQ` and `HIGH FREQ` drift over 3 seconds to where the bands best fit the new target, each within its range, so the gain knobs have the right frequencies to work with. They stay where they are if that wouldn't fit clearly better. Turn one by hand while it drifts and that one stops. The same happens when PRESETS → `TAKE` `TARGET` loads another preset's target. The panel shows the targets either side, the one in use inverse.
 
 A song can't tell how hard its compressor worked, so a song's target leaves COMP and BALANCE aiming at the loaded preset's gain reduction (no target on them if the preset has none). A preset can also carry its own target: then `TARGET` shows the preset (`F3 PUNCH`) and nothing in the list is marked; turn right for the first song, left for `NONE`.
 
@@ -92,6 +94,7 @@ Tone shaping, drawn over the music it shapes and the target it aims at. Tag `TON
 - **The targets' curve** (dotted) is the response LOW, MID, HIGH and TILT are asking for. The gap between it and the solid curve is how far the knobs are from their targets.
 - **The band splits** are the compressor's crossovers, so you can place a shelf or a bell within or across a compressor band.
 - The value sits in the header (`+3.5`), and the item's position (`4/11`) in the plot's top right.
+- **The frequencies** drift to fit a new target when you pick one ([MATCH](#match)).
 - `BLOCK` switches the EQ on or off. Off, the curve is dotted; the spectrum keeps running.
 
 | Item | Range | Default | What it does |

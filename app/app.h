@@ -112,6 +112,8 @@ extern MatchRing       match_ring;
 void                   InitMatch();
 void                   RunMatch(ui::Ui& ui, uint32_t now, const core::Meters& m, const float* live);
 bool                   ChooseRefTarget(int k);
+// The EQ's frequencies drift to fit the target in use (after a new one loads).
+void                   FitBands();
 core::Target&          CurrentTarget();
 void                   SetTarget(const core::Target& t, int32_t from);
 void                   BootTarget();
