@@ -1414,7 +1414,13 @@ TEST(ui_touch_views_and_home_show_the_targets)
     CHECK(c.Get(3, 25) && c.Get(3, 31)); // the arrowhead at the left end
     s.Set(ParamId::kLimDrive, 0);
     touch(core::kK7, 0.4f); // SAT DRIVE: no target, today's touch view
-    CHECK(HasText(c, 82, 13, "KNOB 40%", ui::kFont4x6));
+    CHECK(HasText(c, 82, 13, "KNOB 40%", ui::kFont4x6) && !HasText(c, 82, 20, "NO TARGET", ui::kFont4x6));
+    touch(core::kK3, 0.6f); // LOW takes a target but has none: says so (NONE picked, then a song's)
+    CHECK(HasText(c, 82, 13, "KNOB 60%", ui::kFont4x6) && HasText(c, 82, 20, "NO TARGET", ui::kFont4x6));
+    s.Set(ParamId::kUiTarget, core::kTargetRef0);
+    touch(core::kK3, 0.65f);
+    CHECK(HasText(c, 82, 20, "TGT --", ui::kFont4x6));
+    s.Set(ParamId::kUiTarget, 0);
     u.Shift(true); // SHIFT + K5: TILT, its target on the line under SHIFT
     s.Set(ParamId::kTilt, -20);
     touch(core::kK5, 0.6f);

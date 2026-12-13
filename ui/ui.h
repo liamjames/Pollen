@@ -714,6 +714,10 @@ class Ui
 
     // The target a knob's touch view shows: its primary's, or with SHIFT its shift
     // parameter's; -1 for a knob with none (the glitch, SAT, the sweeps).
+    // A targeted knob with nothing to show: no target picked (MATCH -> TARGET), or none for
+    // this knob yet (still listening; COMP and BALANCE with a song's target and a preset
+    // without gain reduction).
+    const char* NoTargetText() const { return store_.Get(ParamId::kUiTarget) == 0 ? "NO TARGET" : "TGT --"; }
     static int TargetOf(int knob, bool shifted)
     {
         namespace mt = core::match;
@@ -934,6 +938,8 @@ class Ui
         const TargetSpot t = Spot(touch_knob_, true, 0.0f);
         if(t.show)
             TargetLines(c, t, 82, true);
+        else if(TargetOf(touch_knob_, true) >= 0)
+            c.Text(82, 22, NoTargetText(), kFont4x6);
         c.Rect(0, 28, 127, 31);
         const float span = static_cast<float>(d.max - d.min);
         const float f    = span > 0.0f ? static_cast<float>(raw - d.min) / span : 0.0f;
@@ -997,6 +1003,9 @@ class Ui
         if(!t.show)
             c.Text(82, y, line, kFont4x6);
         y += 7;
+        // a knob that takes a target, without one (not IN: its target needs no pick, only input)
+        if(!t.show && TargetOf(touch_knob_, false) >= 0 && touch_knob_ != core::kMiniL)
+            c.Text(82, y, NoTargetText(), kFont4x6);
         if(s.id == ParamId::kGlitchVariation)
         {
             const int32_t ty = core::SlotRaw(core::kKnobSlots[core::kK1], store_.Get(ParamId::kGlitchType), m.knob[core::kK1]);
