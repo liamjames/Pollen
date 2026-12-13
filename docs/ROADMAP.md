@@ -36,7 +36,7 @@ v1.0  M9         factory presets with targets, polish, docs, clean install
 
 ### Now: finish M7 part 1
 
-- MATCH as a plain list of built-in targets (one per reference track), MATCH (three turns) as its second item. Capture on the module and the plot page are removed; TONE keeps the spectrum against the target. COMP and BALANCE keep aiming at the loaded preset's gain reduction (P11).
+- MATCH as a plain list of built-in targets (one per reference track, named to allude to the song without its title: Q2), MATCH (three turns) as its second item. Capture on the module and the plot page are removed; TONE keeps the spectrum against the target. COMP and BALANCE keep aiming at the loaded preset's gain reduction (P11).
 - SHIFT + a knob shows its value.
 - A test build for the catch-up.
 
@@ -55,7 +55,7 @@ v1.0  M9         factory presets with targets, polish, docs, clean install
 | Power-up | Last state and page come back; safe boot; each BOOT setting; no thump; the splash and the tab strip as designed | [notes/M1.md](notes/M1.md) |
 | F3 | The gate and paced frames: noise only with nothing patched, as before | Fix list |
 
-**Done when:** every row passes, or what fails has a fix-list entry and is fixed. Then **v0.4** is tagged (the user pushes tags; this environment can't).
+**Done when:** every row passes, or what fails has a fix-list entry and is fixed. Then **v0.4** is tagged (Q1, decided; the user pushes tags, this environment can't).
 
 ### M7 part 2: CV, MIDI and the last UX pieces → v0.5 beta (M)
 
@@ -114,18 +114,18 @@ Small things that make it feel finished, gathered from the notes. Each lands in 
 | Analyser under 1% CPU | The emulator says 1.4%. If the module agrees: 20 frames a second, or the two FFTs on alternate frames | Catch-up |
 | CPU margin | About 71% expected of the 75% budget with a heavy glitch; if over, optimise the compressor first (G13) | Catch-up, M8 |
 | Memory headroom | DTCM holds 108 of its 112 KB: new buffers go to SDRAM or D2; measure the stacks | M8 |
-| Built-in target names | See Q2 below | M9 |
+| Built-in target names | Allude to the songs, not their titles (Q2) | Now, with the MATCH list |
 | One pass over every screen word | Spelling, units, notices; the same names as the manual and stickers | M9 |
 | Release notes on every tag | What changed and what's known not to work yet | From v0.4 |
 
 **Known and accepted, don't re-engineer:** a hand turning a knob for over 2 s without a pause loses the touch view; the SYNC button merges with a patched clock (hardware: the tracker ignores strays); the bootloader is reached only with the Patch SM's buttons, never from a menu.
 
-## Open questions
+## Decided 2026-12-13
 
-| ID | Question | Recommendation |
+| ID | Question | Decided (the user) |
 |---|---|---|
-| Q1 | Tag **v0.4** once the catch-up passes? | Yes: a known-good build to perform with while CV and MIDI are built, and one to go back to |
-| Q2 | The built-in targets are measured from commercial tracks and the repository is public. Name them after the songs, or by genre (`DNB 1`, `JUNGLE 2` ...)? | Genre names on the screen: short, and they mean something to anyone who didn't pick the tracks. Only measurements ship, never audio |
+| Q1 | Tag **v0.4** once the catch-up passes? | Yes |
+| Q2 | Names of the built-in targets, measured from the user's reference tracks (the repository is public) | Names that allude to the songs without being their titles (for example `RETINA`, `VENETIAN`). Only measurements ship, never audio |
 
 ## What the module sessions need
 
@@ -189,7 +189,7 @@ Considered and left for later, to keep v1.0 focused:
 
 ## Versions and releases
 
-- Tags: v0.1 (done), **v0.4** after the catch-up (Q1), **v0.5** beta, **v0.9** release candidate, **v1.0**. CI builds and publishes each one; the user pushes the tags. Each release lists what changed and what's known not to work yet.
+- Tags: v0.1 (done), **v0.4** after the catch-up (Q1, decided), **v0.5** beta, **v0.9** release candidate, **v1.0**. CI builds and publishes each one; the user pushes the tags. Each release lists what changed and what's known not to work yet.
 - `main` always builds; work happens on branches and lands through pull requests.
 - The settings format version goes up whenever a parameter's *meaning* changes (not when one is added: tagged storage handles that). Old settings then migrate or reset cleanly.
 
