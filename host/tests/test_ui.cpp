@@ -208,7 +208,7 @@ TEST(ui_pages_and_edits)
 
     CHECK(u.CurrentPage() == core::Page::kHome);
     // the ring (TARGETS.md): MATCH, CLOCK, TONE, COMP, SAT, LIMIT, PRESETS, then the rig's
-    // pages; it skips pages with nothing on them yet (CV), and wraps. No GLITCH page.
+    // pages (CV, KNOBS, SYSTEM), and wraps. No GLITCH page.
     go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kScope);
     go(Ev::kTurnLeft, 1);
@@ -218,8 +218,10 @@ TEST(ui_pages_and_edits)
     go(Ev::kTurnLeft, 4);
     CHECK(u.CurrentPage() == core::Page::kPresets);
     go(Ev::kTurnLeft, 1);
-    CHECK(u.CurrentPage() == core::Page::kKnobs); // CV skipped
-    go(Ev::kTurnLeft, -9);
+    CHECK(u.CurrentPage() == core::Page::kCv);
+    go(Ev::kTurnLeft, 1);
+    CHECK(u.CurrentPage() == core::Page::kKnobs);
+    go(Ev::kTurnLeft, -10);
     CHECK(u.CurrentPage() == core::Page::kSystem); // wrapped back past HOME
     // the left press is SHIFT and nothing else: a click or a hold changes nothing; SHIFT +
     // a left turn (either way) goes HOME
@@ -230,7 +232,7 @@ TEST(ui_pages_and_edits)
     go(Ev::kTurnLeft, -1);
     u.Shift(false);
     CHECK(u.CurrentPage() == core::Page::kHome);
-    CHECK(u.Enabled(core::Page::kScope) && !u.Enabled(core::Page::kGlitch) && !u.Enabled(core::Page::kCv));
+    CHECK(u.Enabled(core::Page::kScope) && !u.Enabled(core::Page::kGlitch) && u.Enabled(core::Page::kCv));
 
     // TONE: ON is the first item (the block); right turns edit and mark the preset edited
     go(Ev::kTurnLeft, 3);
@@ -1315,7 +1317,6 @@ TEST(ui_detail_off_shows_the_creative_settings)
     CountingHost h;
     ui::Ui       u(s, h);
     CHECK(s.Get(ParamId::kDetail) == 0);
-    CHECK(!u.Enabled(core::Page::kCv)); // (not built yet)
     struct Want
     {
         core::Page  page;
@@ -1328,6 +1329,7 @@ TEST(ui_detail_off_shows_the_creative_settings)
         {core::Page::kLimit, "BLOCK,LOOKAHEAD,RELEASE,REL MODE"},
         {core::Page::kClock, "CLK OUT,INT BPM,DOWNBEAT,GLT QUANT"},
         {core::Page::kSystem, "BYPASS,DETAIL,GATE,BRIGHTNESS,SAVER,BOOT,,"},
+        {core::Page::kCv, ",SOURCE,POLARITY,OFFSET,CLOCK R"},
         {core::Page::kKnobs, "TYPE,VARIATION,KNOB POP,DECAY,GLT FILTER"}, // the mastering BASEs are MATCH's
     };
     int worst = 0, wrong = 0;
@@ -1439,4 +1441,47 @@ TEST(ui_touch_views_and_home_show_the_targets)
     CHECK(HasText(c, 66 + 62 - ui::Canvas::Width("+4.5", ui::kFont4x6), 20, "+4.5", ui::kFont4x6));
     CHECK(HasText(c, 62 - ui::Canvas::Width("--", ui::kFont4x6), 8, "--", ui::kFont4x6));
     CHECK(c.Get(66 + 28 + 2, 10) && !c.Get(66 + 28 - 1, 10)); // CMP: 4 of 36 dB, filled right of the centre
+}
+
+TEST(ui_cv_page_picks_an_out)
+{
+    // CV (M7 part 2): OUT picks which out SOURCE, POLARITY and OFFSET show and edit; CLOCK R
+    // is one setting. The panel draws each out's voltage.
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    uint32_t     t  = 1000;
+    auto         go = [&](Ev e, int steps = 0) { u.Input({e, steps}, t += 10); };
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kCv));
+    CHECK(u.CurrentPage() == core::Page::kCv && u.CurrentItem().action == ui::Action::kOut && u.Out() == 0);
+    go(Ev::kTurnRight, 2); // OUT 3
+    CHECK(u.Out() == 2);
+    go(Ev::kClickRight); // SOURCE
+    CHECK(u.CurrentItem().id == ParamId::kCvSource);
+    go(Ev::kTurnRight, 4); // out 3's default GR HI (3), 4 on: DIFF H (7); an enum doesn't accelerate
+    CHECK(s.Get(core::OutId(ParamId::kCvSource, 2)) == 7);
+    CHECK(s.Get(core::OutId(ParamId::kCvSource, 0)) == 1 && s.Get(core::OutId(ParamId::kCvSource, 3)) == 4);
+    go(Ev::kClickRight); // POLARITY
+    go(Ev::kClickRight); // OFFSET
+    CHECK(u.CurrentItem().id == ParamId::kCvOffset);
+    for(int i = 0; i < 5; ++i)
+        go(Ev::kTurnRight, 1); // slow detents: one step each
+    CHECK(s.Get(core::OutId(ParamId::kCvOffset, 2)) == 5 && s.Get(core::OutId(ParamId::kCvOffset, 0)) == 0);
+    go(Ev::kClickRight); // CLOCK R
+    CHECK(u.CurrentItem().id == ParamId::kClockRSource && s.Get(ParamId::kClockRSource) == 1);
+
+    // the panel: a bar per out, up for positive, down for negative
+    ui::Canvas   c;
+    core::Meters m;
+    m.cv_volts[0] = 5.0f;
+    m.cv_volts[1] = -5.0f;
+    u.Draw(c, m, t += 10);
+    int up = 0, down = 0;
+    for(int y = 10; y < 16; ++y)
+        up += c.Get(83, y);
+    for(int y = 17; y < 23; ++y)
+        down += c.Get(91, y);
+    METRIC("CV panel: out 1 at +5 V lights %d px above 0 V, out 2 at -5 V %d px below", up, down);
+    CHECK(up >= 5 && down >= 5);
 }

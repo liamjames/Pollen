@@ -16,7 +16,7 @@ Where Pollen stands, what is left before v1.0, and how each step is checked. Re-
 | M5 Clock | Built (PRs 4, 8) | Tried before merging; its checklist not run yet |
 | M6 Glitch | Built (PR 9), then reworked for held play in M7 | The first version tried; the held version not yet |
 | M7 part 1 Target-first controls | Built (PR 12): targets, the knob map with SHIFT, the held glitch, DETAIL, MAKEUP AUTO, MATCH. **In progress:** MATCH becomes a list of targets measured from the user's 17 reference tracks; on-module capture and the spectrum plot page go; SHIFT's values shown | The match drill not run yet |
-| M7 part 2 CV and MIDI | Not started ([plans/M7.md](plans/M7.md)) | |
+| M7 part 2 CV and MIDI | CV page built on the host (2026-12-13; [notes/M7.md](notes/M7.md)); MIDI not started ([plans/M7.md](plans/M7.md)) | Not checked yet |
 | M8 Hardening, M9 Release | Not started ([plans/M8-M9.md](plans/M8-M9.md)) | |
 
 v0.2 and v0.3 were never tagged: M4 to M6 went straight into the target-first work. A lot is built that the module hasn't confirmed, so the next step is a catch-up on the module rather than more features.
@@ -62,7 +62,7 @@ v1.0  M9         factory presets with targets, polish, docs, clean install
 Plan and decisions: [plans/M7.md](plans/M7.md) (U1-U12).
 
 - **One hardware session first:** a diagnostics build finds the MIDI pins (needs a MIDI controller with a TRS cable or adapter) and holds each CV out at -5, 0 and +5 V (needs a multimeter). If MIDI can't be reached, v1.0 ships without it and says so (U5).
-- **CV page:** OUT (1-6, CL, CR), then SOURCE, POLARITY, OFFSET. Sources: gain reduction per band and the limiter's, the difference from the target in three bands, the glitch envelope and random, input and output level, beat and bar ramps. Defaults: 1-4 gain reduction, 5 envelope, 6 random, CL clock, CR glitch gate. Today only 5, 6 and the clock outs are driven.
+- **CV page:** OUT (1-6, CL, CR), then SOURCE, POLARITY, OFFSET. Sources: gain reduction per band and the limiter's, the difference from the target in three bands, the glitch envelope and random, input and output level, beat and bar ramps. Defaults: 1-4 gain reduction, 5 envelope, 6 random, CL clock, CR glitch gate. Built 2026-12-13 as OUT 1-6 plus a CLOCK R setting (OFF / GLITCH / BEAT / BAR / CLOCK); Clock L stays on CLOCK's CLK OUT.
 - **MIDI:** CC control of every parameter (a CC sets a knob's BASE), learn, program change for F1-F8 and U1-U16, MIDI clock as a clock source (CLOCK → SOURCE: AUTO / SYNC / MIDI). The learnt map belongs to the rig, never to a preset.
 - **The last UX pieces:** screen saver and pixel shift (SAVER is a setting but does nothing yet), encoder acceleration tuned on the module, the overload response's first step (the analyser slowed), every page drawn by `make screens` and compared in CI (the mock-ups retired).
 

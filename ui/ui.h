@@ -87,6 +87,7 @@ enum class Action : uint8_t
     kTarget,   // MATCH: the target in use; a turn picks a built-in reference target (or NONE)
     kMatch,    // MATCH: three turns set the BASEs onto the targets; one back within 10 s undoes
     kTakeWhat, // PRESETS: what LOAD takes, ALL / SOUND / TARGET
+    kOut,      // CV: which out (1-6) SOURCE, POLARITY and OFFSET show
 };
 
 struct Item
@@ -206,6 +207,7 @@ class Ui
     int  ItemCount(Page p) const { return count_[Index(p)]; }
     Item CurrentItem() const { return items_[Index(CurrentPage())][ItemIndex()]; }
     int  Band() const { return band_; }
+    int  Out() const { return out_; }
     int  ConfirmStep() const { return confirm_; }
     bool Enabled(Page p) const
     {
@@ -441,6 +443,8 @@ class Ui
                 items_[pi][n++] = {Action::kParam, block}; // ON first
             if(p == Page::kComp)
                 items_[pi][n++] = {Action::kBand, ParamId::kCount};
+            if(p == Page::kCv)
+                items_[pi][n++] = {Action::kOut, ParamId::kCount};
             if(p == Page::kScope) // MATCH: the target (a list), MATCH; the analyser's settings with DETAIL
             {
                 items_[pi][n++] = {Action::kTarget, ParamId::kCount};
@@ -465,6 +469,9 @@ class Ui
                     if((d.flags & core::flag::kBand) && (core::Def(i - 1).flags & core::flag::kBand)
                        && core::Def(i - 1).order == d.order)
                         continue; // bands 1 and 2: shown through BAND
+                    if((d.flags & core::flag::kOut) && (core::Def(i - 1).flags & core::flag::kOut)
+                       && core::Def(i - 1).order == d.order)
+                        continue; // outs 2-6: shown through OUT
                     items_[pi][n++] = {Action::kParam, d.id};
                 }
             if(p == Page::kPresets)
@@ -1045,7 +1052,9 @@ class Ui
     template <typename F>
     void ForBands(ParamId first, F f)
     {
-        if(!(core::Def(first).flags & core::flag::kBand))
+        if(core::Def(first).flags & core::flag::kOut)
+            f(core::OutId(first, out_));
+        else if(!(core::Def(first).flags & core::flag::kBand))
             f(first);
         else if(band_ == kBandAll)
             for(int b = 0; b < core::kNumBands; ++b)
@@ -1060,6 +1069,7 @@ class Ui
         switch(it.action)
         {
             case Action::kBand: band_ = ((band_ + steps) % 4 + 4) % 4; break;
+            case Action::kOut: out_ = ((out_ + steps) % core::kNumCvOuts + core::kNumCvOuts) % core::kNumCvOuts; break;
             case Action::kParam:
             {
                 const core::ParamDef& d    = core::Def(it.id);
@@ -1248,6 +1258,8 @@ class Ui
             ForBands(it.id, [&](ParamId id) { store_.Edit(id, core::Def(id).def); });
         else if(it.action == Action::kBand)
             band_ = 1;
+        else if(it.action == Action::kOut)
+            out_ = 0;
         confirm_ = 0;
     }
 
@@ -1257,11 +1269,18 @@ class Ui
     // under ALL).
     ParamId Shown(ParamId first) const
     {
+        if(core::Def(first).flags & core::flag::kOut)
+            return core::OutId(first, out_);
         if(!(core::Def(first).flags & core::flag::kBand))
             return first;
         return core::BandId(first, band_ == kBandAll ? 1 : band_);
     }
 
+    static const char* OutName(int o)
+    {
+        static const char* const k[] = {"1", "2", "3", "4", "5", "6"};
+        return k[o];
+    }
     static const char* BandName(int b)
     {
         static const char* const k[] = {"LO", "MD", "HI", "ALL"};
@@ -1276,6 +1295,7 @@ class Ui
         switch(it.action)
         {
             case Action::kBand: Join(out, cap, "BAND", BandName(band_), ""); return;
+            case Action::kOut: Join(out, cap, "OUT", OutName(out_), ""); return;
             case Action::kInitAll: Join(out, cap, "INIT ALL", "", ""); return;
             case Action::kTarget:
             {
@@ -1331,6 +1351,8 @@ class Ui
             case Action::kParam:
                 if(core::Def(it.id).flags & core::flag::kBand)
                     Join(name, sizeof(name), BandName(band_), core::Def(it.id).name, "");
+                else if(core::Def(it.id).flags & core::flag::kOut) // "3 SOURCE": out 3's
+                    Join(name, sizeof(name), OutName(out_), core::Def(it.id).name, "");
                 else if(p == Page::kKnobs && KnobSlotOf(it.id) >= 0) // "K7 SAT DRIVE": the knob's BASE
                     Join(name, sizeof(name), core::kKnobSlots[KnobSlotOf(it.id)].tag,
                          core::kKnobSlots[KnobSlotOf(it.id)].label, "");
@@ -1338,6 +1360,7 @@ class Ui
                     Join(name, sizeof(name), core::Def(it.id).name, "", "");
                 break;
             case Action::kBand: Join(name, sizeof(name), "BAND", "", ""); break;
+            case Action::kOut: Join(name, sizeof(name), "OUT", "", ""); break;
             case Action::kInitAll: Join(name, sizeof(name), "INIT ALL", "", ""); break;
             case Action::kVersion: Join(name, sizeof(name), "VERSION", "", ""); break;
             case Action::kSlot: Join(name, sizeof(name), "SLOT", "", ""); break;
@@ -1360,6 +1383,7 @@ class Ui
                 break;
             }
             case Action::kBand: FocusValue(c, BandName(band_), ""); break;
+            case Action::kOut: FocusValue(c, OutName(out_), ""); break;
             case Action::kVersion:
                 FocusValue(c, POLLEN_VERSION, "");
                 break;
@@ -1472,6 +1496,8 @@ class Ui
             PanelOff(c);
         else if(p == Page::kComp)
             DrawCompPanel(c, m);
+        else if(p == Page::kCv)
+            DrawCvPanel(c, m);
         else if(p == Page::kSystem)
             DrawCpuPanel(c, m);
         else if(p == Page::kSat)
@@ -1641,6 +1667,26 @@ class Ui
 
     // Per band: GR bar hanging from the top (0-12 dB), the band's character under it, a
     // line under the band(s) being edited.
+    // CV: the six outs' voltages, -5..+5 V about the dotted 0 V line, the selected out
+    // underlined.
+    void DrawCvPanel(Canvas& c, const core::Meters& m) const
+    {
+        constexpr int kMid = 16; // +5 V reaches row 10, -5 V row 22
+        c.HLine(80, 127, kMid, 3);
+        for(int o = 0; o < core::kNumCvOuts; ++o)
+        {
+            const int x = 81 + o * 8;
+            float     v = m.cv_volts[o];
+            v           = v < -5.0f ? -5.0f : v > 5.0f ? 5.0f : v;
+            const int h = static_cast<int>(std::lround(v / 5.0f * 6.0f));
+            if(h != 0)
+                c.Rect(x + 1, h > 0 ? kMid - h : kMid, x + 4, h > 0 ? kMid : kMid - h, true);
+            c.Text(x + 1, 24, OutName(o), kFont4x6);
+            if(o == out_)
+                c.HLine(x, x + 5, 31);
+        }
+    }
+
     void DrawCompPanel(Canvas& c, const core::Meters& m) const
     {
         static const char* const kChar[] = {"VCA", "FET", "OPT"};
@@ -2061,6 +2107,7 @@ class Ui
     int               count_[core::kNumPages] = {};
     int               item_[core::kNumPages]  = {};
     int               band_                   = 1;
+    int               out_                    = 0; // CV: the out shown, 0-5
     int               confirm_                = 0;
     char              notice_[24]             = {};
     uint32_t          notice_until_           = 0;

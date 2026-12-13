@@ -41,4 +41,4 @@ Pollen is still being built, milestone by milestone ([ROADMAP.md](../ROADMAP.md)
 | v0.5 | The target-first controls (targets, MATCH, SHIFT, the held glitch, DETAIL), then CV routing, MIDI, the screen saver, encoder acceleration |
 | v1.0 | Tuned factory presets, the finished manual |
 
-This manual describes the firmware as built: everything up to v0.3, and v0.5's target-first controls. Where something arrives later, it says so.
+This manual describes the firmware as built: everything up to v0.3, and v0.5's target-first controls and CV page. Where something arrives later, it says so.

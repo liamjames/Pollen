@@ -20,6 +20,7 @@
 namespace pollen::app
 {
 POLLEN_D2_BSS MatchRing match_ring;
+volatile float          cv_diff_db[3] = {};
 
 namespace
 {
@@ -254,6 +255,12 @@ void RunMatch(ui::Ui& ui, uint32_t now, const core::Meters& m, const float* live
         solved_ms = now;
         Solve(now, m, live);
         ui.Targets(targets);
+        float d[3] = {};
+        if(target.valid)
+            mt::Rolling::ToneBandDiffs(target, live, store.Physical(ParamId::kXoverLo),
+                                       store.Physical(ParamId::kXoverHi), d);
+        for(int b = 0; b < 3; ++b)
+            cv_diff_db[b] = d[b];
     }
     RunFit(now, live);
 }

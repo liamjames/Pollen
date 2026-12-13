@@ -753,6 +753,32 @@ class Rolling
         return true;
     }
 
+    // The CV outs' DIFF L / M / H (core/cv_sources.h): ToneDiff averaged over each
+    // compressor band's columns (LOW below xo_lo, MID to xo_hi, HIGH above), dB the target
+    // has more than the output. False (and zeros) with no target or no output.
+    static bool ToneBandDiffs(const Target& t, const float* live, float xo_lo, float xo_hi, float (&out)[3])
+    {
+        constexpr int kCols = ScopeData::kColumns;
+        bool          valid[kCols];
+        float         diff[kCols];
+        out[0] = out[1] = out[2] = 0.0f;
+        if(!live || !ToneDiff(t, live, diff, valid))
+            return false;
+        double sum[3] = {};
+        int    n[3]   = {};
+        for(int c = 0; c < kCols; ++c)
+            if(valid[c])
+            {
+                const double hz = ScopeColumnHz(c);
+                const int    b  = hz < static_cast<double>(xo_lo) ? 0 : hz < static_cast<double>(xo_hi) ? 1 : 2;
+                sum[b] += static_cast<double>(diff[c]);
+                ++n[b];
+            }
+        for(int b = 0; b < 3; ++b)
+            out[b] = n[b] ? static_cast<float>(sum[b] / n[b]) : 0.0f;
+        return true;
+    }
+
   private:
     // The tone targets: the difference (ToneDiff) fitted on TILT, then LOW and HIGH, then MID.
     void Tone(const Target& t, const SolveIn& in, float* fresh, bool* has, bool* reach) const

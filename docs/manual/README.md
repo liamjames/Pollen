@@ -14,7 +14,7 @@ Pollen is firmware for the dsp.coffee **Kali** Eurorack module. It turns the Kal
 6. [Clock](06-clock.md): patching a clock, taps, HOLD, Clock L
 7. [Glitch](07-glitch.md): holding FREEZE, the ten types, VARIATION, GLT QUANT
 8. [Presets and the saved state](08-presets.md): the sound and its target, TAKE, power-up, safe boot
-9. [CV and MIDI](09-cv-midi.md): the outputs now, routing and MIDI from v0.5
+9. [CV and MIDI](09-cv-midi.md): the outputs and the CV page; MIDI from v0.5
 10. [In a set](10-in-a-set.md): short recipes
 11. [Updating and troubleshooting](11-updating-troubleshooting.md)
 12. [Specifications](12-specifications.md)

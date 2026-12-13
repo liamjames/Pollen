@@ -289,7 +289,7 @@ Items in *italics* are listed only with SYSTEM → DETAIL on (M7, P3); the foote
 | SAT | SAT | Transfer curve: the TYPE's curve at the DRIVE playing now (BASE plus K7), input across, output up | BLOCK, TYPE, *DRIVE base*, MIX, *OUTPUT* |
 | LIMIT | LIM | GR history (5 s, newest at the right, 0-12 dB as COMP's bars; short peaks held so none fall between frames) | BLOCK, *CEILING, LIMIT base*, LOOKAHEAD, RELEASE, REL MODE, *TRUE PEAK* |
 | PRESETS | PRE | Slot list | SLOT (F1-F8, U1-U16), TAKE (ALL / SOUND / TARGET), LOAD (3 turns), SAVE (3 turns) |
-| CV | CV | Six output bars | OUT 1-6: SOURCE, POLARITY, OFFSET (18), then CLOCK L, CLOCK R (M7 part 2) |
+| CV | CV | Six output bars about 0 V, the edited out underlined | OUT (1-6, a selector like COMP's BAND), that out's SOURCE, POLARITY, OFFSET, then CLOCK R (M7 part 2; Clock L stays CLOCK's CLK OUT) |
 | MIDI | MID | Last message received | CHANNEL, LEARN, CLEAR LEARN (3 turns), PROG CHANGE, CLOCK SOURCE (M7 part 2) |
 | KNOBS | KNB | Knob positions: a bar per knob (the centred ones from the centre), the edited knob's number inverted | Each knob's BASE in panel order, named by the knob (`K7 SAT DRIVE`): K1 TYPE and K2 VARIATION, *K3-K8 and the minis' (the mastering BASEs: MATCH's)*; *COMP and WIDTH*, which have no other page, KNOB POP, DECAY (SHIFT + K2's BASE), GLT FILTER (SHIFT + K8's) |
 | SYSTEM | SYS | CPU now / peak | BYPASS, DETAIL, *IN TRIM (an offset under mini L), OUTPUT (0 dB; no knob since M7)*, GATE (input gate threshold, OFF / -89.9 to -40 dBFS, default -70), BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), *DEBUG PAGE*, INIT ALL (3 turns), version |

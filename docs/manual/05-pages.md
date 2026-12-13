@@ -212,17 +212,20 @@ Load and save the sound and its target. Tag `PRE`. [Presets](08-presets.md) expl
 
 ## CV
 
-*(From v0.5.)* Routes the six CV outs and the two clock outs. Tag `CV`. Until then the outs are fixed: see [CV and MIDI](09-cv-midi.md).
+What the six CV outs and **CLOCK R** send. Tag `CV`. [CV and MIDI](09-cv-midi.md#outputs) lists the sources.
 
-![CV page, planned](img/cv-out.png)
-*The planned page: OUT first, then that out's settings; the panel's bars show all six outs.*
+![CV](img/cv.png)
+*Out 3's SOURCE. The panel shows the six outs' voltages about 0 V, the out being edited underlined.*
 
 | Item | Range | Default | What it does |
 |---|---|---|---|
-| `OUT` | 1-6, CL, CR | 1 | Which out the next items edit |
-| `SOURCE` | OFF, GR LO/MD/HI/LIM, DIFF L/M/H, ENV, RANDOM, IN/OUT LVL, BEAT, BAR | | What it sends. The clock outs choose from CLOCK, GLITCH, BEAT and BAR |
-| `POLARITY` | + / − / ± | | Positive, negative or both ways |
-| `OFFSET` | −5 … +5 V | 0 | Added voltage |
+| `OUT` | 1 … 6 | 1 | Which out the next three items edit. The header names it: `3 SOURCE` |
+| `SOURCE` | OFF, GR LO/MD/HI/LIM, DIFF L/M/H, ENV, RANDOM, IN/OUT LVL, BEAT, BAR | GR LO, MD, HI, LIM, ENV, RANDOM (outs 1-6) | What the out sends. OFF sends OFFSET alone, a fixed voltage |
+| `POLARITY` | 0-5V / +-5V / 0--5V / INV | 0-5V (out 6 +-5V) | How the source becomes volts: 0 to +5 V, −5 to +5 V, 0 to −5 V, or +5 down to 0 V |
+| `OFFSET` | -5.0 … +5.0 V | 0.0 | Added after POLARITY. The jack stops at ±5 V |
+| `CLOCK R` | OFF / GLITCH / BEAT / BAR / CLOCK | GLITCH | **CLOCK R**'s gate: high while a glitch plays, a 10 ms pulse on every beat or on each bar's first beat, or the same clock as **CLOCK L** |
+
+**CLOCK L** sends the clock `CLK OUT` sets on [CLOCK](#clock). These settings belong to your rig: saved with the state, never in a preset.
 
 ## MIDI
 

@@ -56,9 +56,9 @@ Each type is a recipe and one amount. **K2 VARIATION**, from fully left to fully
 |---|---|
 | **GLITCH GATE** (Clock R) | High while a glitch plays |
 | **ENV** (CV 5) | The repeat envelope, 0 to +5 V: patch it to a filter or VCA elsewhere to follow the repeats |
-| **RANDOM** (CV 6) | A new random voltage, 0 to +5 V, at each glitch, held until the next |
+| **RANDOM** (CV 6) | A new random voltage, −5 to +5 V, at each glitch, held until the next |
 
-From v0.5 the CV page can send these to other outs ([CV and MIDI](09-cv-midi.md)).
+The CV page can send these from other outs too, or put something else on these jacks ([CV and MIDI](09-cv-midi.md#outputs)).
 
 > [!TIP]
 > For a build-up: **K1** to `ROLL`, **SHIFT + K1** to `1/8`, CLOCK → `GLT QUANT` to `BAR`. Hold **FREEZE** from the bar before the build and let go on the drop.

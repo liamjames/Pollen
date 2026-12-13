@@ -27,7 +27,7 @@ The pages form a ring. **PAGE turn** moves round it, and HOME is one turn from M
 HOME ─ MATCH ─ CLOCK ─ TONE ─ COMP ─ SAT ─ LIMIT ─ PRESETS ─ CV ─ MIDI ─ KNOBS ─ SYSTEM ─ (HOME)
 ```
 
-The order follows a set: watch and match, then shape the sound, then load a preset, then the rig's setup at the far end. CV and MIDI join the ring in v0.5; DEBUG joins it when you switch it on (SYSTEM → `DEBUG PAGE`). The glitch has no page: it's all on **FREEZE** and the knobs.
+The order follows a set: watch and match, then shape the sound, then load a preset, then the rig's setup at the far end. MIDI joins the ring in v0.5; DEBUG joins it when you switch it on (SYSTEM → `DEBUG PAGE`). The glitch has no page: it's all on **FREEZE** and the knobs.
 
 While you turn **PAGE**, the top of the screen shows the ring: the page you're on in the middle, two pages either side, and a dot for every page underneath, so you can see how far round you are. It goes 1.5 seconds after you stop.
 

@@ -348,6 +348,20 @@ int main(int argc, char** argv)
     r.LimiterHistory();
     r.Shot("limit-hist", "LIMIT: ceiling; the last 5 s of gain reduction in the panel");
 
+    r.Page(core::Page::kCv);
+    r.Item(ui::Action::kOut);
+    r.Turn(2); // out 3
+    r.Item(ui::Action::kParam, P::kCvSource);
+    {
+        // outs 1-4 gain reduction, 5 the glitch envelope, 6 random (the defaults)
+        const float v[] = {1.8f, 3.2f, 0.9f, 2.4f, 0.0f, -2.1f};
+        for(int o = 0; o < core::kNumCvOuts; ++o)
+            r.meters_.cv_volts[o] = v[o];
+    }
+    r.Shot("cv", "CV: out 3's SOURCE; the six outs' voltages in the panel, the edited one underlined");
+    for(float& v : r.meters_.cv_volts)
+        v = 0.0f;
+
     r.Page(core::Page::kKnobs);
     r.Item(ui::Action::kParam, P::kSatDrive);
     {
