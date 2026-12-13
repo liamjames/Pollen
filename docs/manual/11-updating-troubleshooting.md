@@ -47,8 +47,8 @@ Is there a cable in its CV jack? With a cable in, the knob scales the CV instead
 
 ### A knob's target says `MEASURING`, or nothing
 
+- `NO TARGET`: none is picked: choose one on MATCH → `TARGET`. `TGT --`: a target is picked but this knob has none yet (still listening), or it's COMP or BALANCE with a song's target and a preset without one.
 - `MEASURING` lasts until Pollen has heard 3 seconds of music since the knob or the target last changed. Quiet passages (20 dB under the loudest of the last 8 seconds) and glitches don't count.
-- The tone targets (LOW, MID, HIGH, TILT) need MATCH's `SOURCE` at `OUT` and `CHANNEL` at `MONO`, the defaults.
 - No target at all: the preset has none (factory presets don't yet). Pick a reference track on MATCH → `TARGET`, or load a preset's with PRESETS → `TAKE` `TARGET`. With a track's target, COMP and BALANCE show none unless the loaded preset has a target of its own: a track can't show its compression.
 - `BASE -6.5DB` instead of `UP` or `DOWN` means the knob can't reach the target from where its BASE is: give MATCH three turns, or set the BASE on KNOBS.
 

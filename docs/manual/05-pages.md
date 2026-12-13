@@ -55,13 +55,11 @@ A song can't tell how hard its compressor worked, so a song's target leaves COMP
 |---|---|---|---|
 | `TARGET` | NONE, then the reference tracks | NONE | The target the knobs aim at (above). A preset's own target shows as the preset |
 | `MATCH` | three turns | | Sets the knobs' BASEs to the targets (above). One turn back within 10 s undoes it |
-| `SOURCE` (DETAIL) | OUT / IN | OUT | What the analyser listens to: Pollen's output, or its input before the chain. The tone targets need OUT |
 | `TILT` (DETAIL) | 0 … 4.5 dB/oct | 4.5 | Slope added to TONE's spectrum so a balanced mix looks roughly flat. Applies to the target too |
 | `RANGE` (DETAIL) | 24 … 48 dB | 36 | How many dB TONE's spectrum covers |
-| `CHANNEL` (DETAIL) | MONO / L / R / SIDE | MONO | MONO is L+R. The tone targets need MONO |
 | `FALL` (DETAIL) | 5 … 60 dB/s | 20 | How fast the spectrum falls back, like a meter |
 
-The spectrum against the target is drawn on [TONE](#tone), under the EQ curve.
+The spectrum against the target is drawn on [TONE](#tone), under the EQ curve. The analyser always listens to Pollen's output in mono, as the tone targets need.
 
 ## CLOCK
 

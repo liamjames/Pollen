@@ -118,13 +118,12 @@ namespace
                 out[1][i] *= g;
             }
 
-        // SCOPE: OUT is what leaves the jacks, IN the converters
-        const bool    src_in = store.Get(core::ParamId::kScopeSource) == 1;
-        const int32_t ch     = store.Get(core::ParamId::kScopeChannel);
-        float         mono[kMaxBlock];
-        const int     n = static_cast<int>(size) < kMaxBlock ? static_cast<int>(size) : kMaxBlock;
+        // The analyser: always what leaves the jacks, in mono (the tone targets and TONE's
+        // spectrum need exactly that; SOURCE and CHANNEL retired 2026-12-13)
+        float     mono[kMaxBlock];
+        const int n = static_cast<int>(size) < kMaxBlock ? static_cast<int>(size) : kMaxBlock;
         for(int i = 0; i < n; ++i)
-            mono[i] = src_in ? core::ScopeMix(ch, in[0][i], in[1][i]) : core::ScopeMix(ch, out[0][i], out[1][i]);
+            mono[i] = core::ScopeMix(0, out[0][i], out[1][i]);
         scope_ring.Push(mono, n);
 
         if(reset_cpu_peaks)

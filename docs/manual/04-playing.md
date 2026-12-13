@@ -130,6 +130,7 @@ Turn one of these knobs and its touch view shows its target:
 
 - `TGT -1.5DB` is the target, and `DOWN 7.4DB` (or `UP`) how far to turn. Within half a dB (1 dB for COMP, BALANCE and IN, 5% for WIDTH) it says `MATCH`, inverted.
 - **The tick** on the bar marks where the knob would hit the target. It is hollow while the target is still being measured, and an arrow at the bar's end means the target is beyond the knob's travel.
+- `NO TARGET` means none is picked (MATCH → `TARGET`); `TGT --` that this knob has none yet.
 - `MEASURING` shows for 3 seconds of music after a change. A target holds still while you turn its knob and for 3 seconds after, so it never runs away from your hand. Quiet passages and glitches don't count.
 - `BASE -6.5DB` means the knob can't reach the target from its BASE. MATCH's three turns fix that for every knob at once.
 

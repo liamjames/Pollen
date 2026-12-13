@@ -364,11 +364,11 @@ namespace detail
         // CAPTURE (a UI action).
         Enum(ParamId::kScopeView, "VIEW", names::kScopeView, 0, Page::kNone, 0, kSaved), // retired with the plot (2026-12-13)
         Enum(ParamId::kScopeSlot, "SLOT", names::kScopeSlot, 0, Page::kNone, 1, kSaved),
-        Enum(ParamId::kScopeSource, "SOURCE", names::kScopeSrc, 0, Page::kScope, 3, kSaved | kDetail),
+        Enum(ParamId::kScopeSource, "SOURCE", names::kScopeSrc, 0, Page::kNone, 3, kSaved), // retired: the analyser hears OUT (2026-12-13)
         Lin(ParamId::kScopeAvg, "AVG TIME", 30, 100, 50, 0.1f, Unit::kSec, Page::kNone, 4, kSaved | kDetail),
         Lin(ParamId::kScopeTilt, "TILT", 0, 9, 9, 0.5f, Unit::kDbOct, Page::kScope, 5, kSaved | kDetail),
         Lin(ParamId::kScopeRange, "RANGE", 2, 4, 3, 12.0f, Unit::kDb, Page::kScope, 6, kSaved | kDetail),
-        Enum(ParamId::kScopeChannel, "CHANNEL", names::kScopeChan, 0, Page::kScope, 7, kSaved | kDetail),
+        Enum(ParamId::kScopeChannel, "CHANNEL", names::kScopeChan, 0, Page::kNone, 7, kSaved), // retired: in mono (2026-12-13)
         Enum(ParamId::kScopeNorm, "NORMALISE", names::kOffOn, 1, Page::kNone, 8, kSaved | kDetail),
         Lin(ParamId::kScopeFall, "FALL", 5, 60, 20, 1.0f, Unit::kDbSec, Page::kScope, 9, kSaved | kDetail),
 

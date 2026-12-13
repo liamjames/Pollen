@@ -12,10 +12,8 @@ Every setting, page by page, with its range and default exactly as the screen sh
 |---|---|---|---|---|---|
 | `TARGET` | NONE, then the reference tracks | NONE |  |  |  |
 | `MATCH` | three turns |  |  |  |  |
-| `SOURCE` | OUT / IN | OUT |  | DETAIL |  |
 | `TILT` | 0 … 4.5 dB/oct | 4.5 |  | DETAIL |  |
 | `RANGE` | 24 … 48 dB | 36 |  | DETAIL |  |
-| `CHANNEL` | MONO / L / R / SIDE | MONO |  | DETAIL |  |
 | `FALL` | 5 … 60 dB/s | 20 |  | DETAIL |  |
 
 ### CLOCK

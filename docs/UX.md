@@ -92,7 +92,7 @@ The right encoder on HOME switches between **HOME views**:
 
 The target's page: pick it, and MATCH. A plain list page since 2026-12-13 (Liam: the plot page and on-module takes were too fiddly; the spectrum against the target stays on TONE). Tag `MAT`.
 
-Items: **TARGET** (a list), **MATCH**; with DETAIL, SOURCE, TILT, RANGE, CHANNEL and FALL, the analyser's settings for TONE's spectrum and the tone targets. VIEW, SLOT, FROM, AVG TIME and NORMALISE retired (the ids stay).
+Items: **TARGET** (a list), **MATCH**; with DETAIL, TILT, RANGE and FALL, the display settings of TONE's spectrum. VIEW, SLOT, FROM, AVG TIME and NORMALISE retired (the ids stay); SOURCE and CHANNEL too (2026-12-13): the analyser always hears OUT in mono, which the tone targets need (a SOURCE left on IN from M4's checks had silently switched them off).
 
 - **TARGET:** `NONE`, then the built-in reference targets, one per reference track by name (`core/ref_targets.h`, made on the host by `make ref-targets` from the tracks listed in `tools/ref_targets.tsv`). A turn picks one at once (no confirm: nothing about the sound changes) and marks the preset changed (`*`); the list wraps. A track's target has no gain reduction, so COMP and BALANCE keep the loaded preset's (`core::RefTarget`), or have no target. A preset's own target shows as the preset (`F3 PUNCH`), outside the list: right goes to the first track, left to `NONE`. The panel lists the targets either side, the one in use inverse.
 - **MATCH:** three turns set the BASEs of LOW, MID, HIGH, COMP, WIDTH and LIMIT so each knob where it sits lands on its target, and TILT and BALANCE to theirs (not IN, whose ends are fixed). Targets still measuring are left. One turn back within 10 s undoes it (`UNDONE`). Notice `MATCHED`, or `STILL MEASURING` / `NO TARGET`.
@@ -118,7 +118,7 @@ TONE is a plot page, like MATCH: the curve is drawn over the music it shapes, ag
 |---|---|
 | Header (6x8, y 0-8) | `TONE` tag, the parameter name, its value inverse at the right (≤ 4 characters: `1.0K`, `+5.0`, `0.7`), beat pips |
 | Plot (y 10-31, 22 px x 128 columns) | 20 Hz-20 kHz, log scale, the same columns as MATCH |
-| Output spectrum | 25% dither area: MATCH's live trace of the output (after its TILT), so the EQ's effect shows up in it. MATCH's SOURCE and CHANNEL, 0 dB at the plot's top and MATCH's RANGE down to its bottom |
+| Output spectrum | 25% dither area: MATCH's live trace of the output (after its TILT), so the EQ's effect shows up in it. OUT in mono, 0 dB at the plot's top and MATCH's RANGE down to its bottom |
 | Target | Dashed line (2 on, 2 off) that inverts what it crosses: the target's spectrum. None with no target |
 | Targets' curve | (M7) Dotted, with a cleared 3 x 3 round each dot, under the solid curve: the response LOW, MID, HIGH and TILT ask for. The gap to the solid curve is how far the knobs are from their targets |
 | EQ response | Solid line with a 1 px cleared halo, 0 dB at the middle row, ±12 dB over the plot: the sum of HPF, LOW, MID, HIGH and TILT as played (BASEs plus K3-K5 and the SHIFT layers), drawn from the analog shapes the filters are held to (within 0.21 dB of the digital EQ: never more than a pixel) |
@@ -282,7 +282,7 @@ Items in *italics* are listed only with SYSTEM → DETAIL on (M7, P3); the foote
 | Page | Tag | Panel | Parameters |
 |---|---|---|---|
 | HOME | — | (meters) | — (right encoder: view METERS / BIG / MATCH) |
-| MATCH | MAT | Target list | TARGET (NONE, the reference tracks), MATCH (3 turns, one back undoes), *SOURCE (OUT/IN), TILT, RANGE, CHANNEL, FALL* |
+| MATCH | MAT | Target list | TARGET (NONE, the reference tracks), MATCH (3 turns, one back undoes), *TILT, RANGE, FALL* |
 | CLOCK | CLK | Tempo; `JIT 0.3MS` when locked, else LOCKING / HOLD, or `INT TEMPO` + `TAP ON SYNC` with nothing patched; the last 12 edges scrolling 4 px a pulse (a stray a short tick). On DOWNBEAT: the bar's beats as the lock counts them, the one playing filled, `1` under the downbeat | *PPQN (1, 2, 4, 8, 24), BAR LEN (1-16)*, CLK OUT (OFF, BAR, 1/2 ... 1/32, PULSE), *OUT DELAY (AUTO = the audio's latency, the default, the footer showing `= 4.2MS`; or 0-50 ms)*, INT BPM (40-300; taps set it), DOWNBEAT (each detent moves beat 1 by a beat; not saved, 0 at each new lock), GLT QUANT (OFF / GRID / BEAT / BAR), *GRID (SHIFT + K1's BASE)* |
 | TONE | TON | (whole-screen plot: spectrum, target, targets' curve, response, handles, band splits) | BLOCK, HPF, *HPF SLOPE, LOW GAIN*, LOW FREQ, *MID GAIN*, MID FREQ, MID Q, *HIGH GAIN*, HIGH FREQ, *TILT* |
 | COMP | CMP | GR and character per band, edited band underlined | BLOCK, BAND (LO/MD/HI/ALL), then for that band: CHARACTER (VCA/FET/OPTO), *THRESHOLD*, RATIO, *KNEE*, ATTACK, RELEASE, *MAKEUP (AUTO default), SOLO, MUTE*; then *XOVER LO, XOVER HI*, STEREO, *SC HPF, BALANCE* |

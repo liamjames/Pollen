@@ -103,10 +103,9 @@ float ScopeCpu() { return frame.cpu; }
 
 const float* ScopeAverageOut()
 {
-    // the tone targets compare the output's average: not while the scope shows IN or a
-    // single channel
-    const bool out = store.Get(ParamId::kScopeSource) == 0 && store.Get(ParamId::kScopeChannel) == 0;
-    return out && frame.frames > 0 ? frame.avg : nullptr;
+    // the tone targets compare the output's average (the analyser always hears OUT in mono:
+    // SOURCE and CHANNEL retired, 2026-12-13)
+    return frame.frames > 0 ? frame.avg : nullptr;
 }
 
 } // namespace pollen::app
