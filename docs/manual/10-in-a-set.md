@@ -26,7 +26,7 @@ Switch SYSTEM → `DETAIL` on. On COMP, raise `SC HPF` to 80-120 Hz. The low ban
 
 ## Match a reference
 
-1. **PAGE turn** to MATCH. On `TARGET`, turn **VALUE** to the reference track you want to sound like (`JUNGLIST`, `EMERALD` ...). The knobs aim at it at once.
+1. **PAGE turn** to MATCH. On `TARGET`, turn **VALUE** to the reference track you want to sound like (`RETINA`, `VENETIAN`, `GREEN RUSH` ...). The knobs aim at it at once.
 2. Play your own mix. Give it 3 seconds: knobs show `MEASURING` until then.
 3. **PAGE turn** to HOME and **VALUE turn** to the MATCH view. Each bar shows how far a knob is from its target, and which way.
 4. Turn the knobs that are furthest off. Each one's touch view says `UP 3.0DB` or `DOWN`, and `MATCH` when you're there. Or, on MATCH, give `MATCH` three turns to set them all at once; one turn back within 10 seconds undoes it.

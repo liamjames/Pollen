@@ -37,9 +37,9 @@ The MATCH view is the one to leave up in a set: a glance shows which knob to rea
 Pick the target, and the one-shot MATCH. Tag `MAT`. [Targets](04-playing.md#targets) explains what a target is.
 
 ![MATCH, TARGET](img/match-target.png)
-*TARGET: DUFFY's target is in use; the panel lists the ones either side.*
+*TARGET: FROTH's target is in use; the panel lists the ones either side.*
 
-**Picking a target.** `TARGET` is a list: `NONE`, then a target for each of the reference tracks Pollen was tuned on, by name (`EYELESS`, `JUNGLIST`, `EMERALD` ...). Turn **VALUE** and the knobs' targets change at once: no confirm, since nothing about your sound changes until you move a knob or run MATCH. The list wraps round. The panel shows the targets either side, the one in use inverse.
+**Picking a target.** `TARGET` is a list: `NONE`, then a target for each of the reference tracks Pollen was tuned on, each with a name that hints at its track (`RETINA`, `VENETIAN`, `GREEN RUSH` ...). Turn **VALUE** and the knobs' targets change at once: no confirm, since nothing about your sound changes until you move a knob or run MATCH. The list wraps round. The panel shows the targets either side, the one in use inverse.
 
 A song can't tell how hard its compressor worked, so a song's target leaves COMP and BALANCE aiming at the loaded preset's gain reduction (no target on them if the preset has none). A preset can also carry its own target: then `TARGET` shows the preset (`F3 PUNCH`) and nothing in the list is marked; turn right for the first song, left for `NONE`.
 
