@@ -10,10 +10,8 @@ Every setting, page by page, with its range and default exactly as the screen sh
 
 | Item | Range | Default | Knob | Listed | In presets |
 |---|---|---|---|---|---|
-| `TARGET` | read only |  |  |  |  |
-| `CAPTURE` | turn right: OUT, left: IN |  |  |  |  |
+| `TARGET` | NONE, then the reference tracks | NONE |  |  |  |
 | `MATCH` | three turns |  |  |  |  |
-| `VIEW` | OVERLAY / DIFF / AVG | OVERLAY |  |  |  |
 | `SOURCE` | OUT / IN | OUT |  | DETAIL |  |
 | `TILT` | 0 … 4.5 dB/oct | 4.5 |  | DETAIL |  |
 | `RANGE` | 24 … 48 dB | 36 |  | DETAIL |  |
@@ -203,7 +201,6 @@ For stickers over the stock labels. Each knob's CV jack follows its knob, so one
 | PPQN | Pulses per quarter note: how many clock pulses make one beat |
 | Rig | Settings that belong to your setup rather than the sound: SYSTEM, CLOCK, CV, MIDI, the scope's display, IN's offset, OUTPUT |
 | SHIFT | **PAGE** held: each big knob moves its second setting |
-| Take | A 10-second listen on MATCH (`CAPTURE`) that becomes the target |
-| Target | What a reference measured (spectrum, band balance, crest, width, compression), carried by a preset; and the knob positions that would meet it, shown as you turn |
+| Target | What a reference measured (spectrum, band balance, crest, width, compression), picked from MATCH's list of reference tracks or carried by a preset; and the knob positions that would meet it, shown as you turn |
 | Three turns | The `-` `>` `>>` `GO` confirm for anything you can't undo |
 | Touch view | The full-screen view of a knob's value, and its target, while you turn it |

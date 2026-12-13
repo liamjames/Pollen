@@ -176,7 +176,7 @@ enum class ParamId : uint16_t
     kCompBalance, // SHIFT + K6: COMP's drive tilted between the low and high bands
     kGlitchTone,  // SHIFT + K8: the GLITCH FILTER, -100 (LP) .. 0 (off) .. +100 (HP)
     kDetail,      // SYSTEM: DETAIL, every setting on the pages (off: the creative ones)
-    kUiTarget,    // whose target is in use: 0 none, 1-24 a preset's (kUiPreset's numbers), 25 a take of IN, 26 of OUT
+    kUiTarget,    // whose target is in use: 0 none, 1-24 a preset's (kUiPreset's numbers), 25/26 a take (retired), 32+ a built-in reference
 
     kCount
 };
@@ -201,8 +201,10 @@ struct ParamDef
     int32_t            knob_range; // kKnob: raw steps across the knob's travel
 };
 
-// kUiTarget's values past the presets' 1-24: the target came from a take (MATCH -> CAPTURE).
-constexpr int32_t kTargetTakeIn = 25, kTargetTakeOut = 26;
+// kUiTarget's values past the presets' 1-24: 25/26 a take of IN / OUT (MATCH -> CAPTURE,
+// retired 2026-12-13: a state saved with one still loads it); from kTargetRef0, built-in
+// reference target k (core/ref_targets.h; room for 64).
+constexpr int32_t kTargetTakeIn = 25, kTargetTakeOut = 26, kTargetRef0 = 32, kTargetRefMax = kTargetRef0 + 63;
 
 namespace names
 {
@@ -360,7 +362,7 @@ namespace detail
 
         // SCOPE (SCOPE.md, Spectrum scope): the rig's, saved, never in a preset. Order 2 is
         // CAPTURE (a UI action).
-        Enum(ParamId::kScopeView, "VIEW", names::kScopeView, 0, Page::kScope, 0, kSaved),
+        Enum(ParamId::kScopeView, "VIEW", names::kScopeView, 0, Page::kNone, 0, kSaved), // retired with the plot (2026-12-13)
         Enum(ParamId::kScopeSlot, "SLOT", names::kScopeSlot, 0, Page::kNone, 1, kSaved),
         Enum(ParamId::kScopeSource, "SOURCE", names::kScopeSrc, 0, Page::kScope, 3, kSaved | kDetail),
         Lin(ParamId::kScopeAvg, "AVG TIME", 30, 100, 50, 0.1f, Unit::kSec, Page::kNone, 4, kSaved | kDetail),
@@ -422,7 +424,7 @@ namespace detail
         Lin(ParamId::kGlitchTone, "GLT FILTER", -100, 100, 0, 0.01f, Unit::kPct, Page::kKnobs, 12, kSound),
         // DETAIL (TARGETS.md, P3): off, the pages show what you'd choose; on, everything
         Enum(ParamId::kDetail, "DETAIL", names::kOffOn, 0, Page::kSystem, 0, kSaved),
-        Lin(ParamId::kUiTarget, "TARGET", 0, kTargetTakeOut, 0, 1.0f, Unit::kNone, Page::kNone, 0, kSaved),
+        Lin(ParamId::kUiTarget, "TARGET", 0, kTargetRefMax, 0, 1.0f, Unit::kNone, Page::kNone, 0, kSaved),
     };
 
     struct Table

@@ -11,12 +11,15 @@
 #include <cstdint>
 #include <cstring>
 
+#include "core/ref_targets.h"
 #include "core/scope.h"
 
 namespace pollen::core
 {
 struct Target
 {
+    static constexpr int16_t kNoGr = -32768; // gr[]: none (a reference track's: COMP keeps the preset's)
+
     bool     valid = false;
     RefTrace trace;            // the spectrum: 128 columns, 0.5 dB about a 0.1 dB level
     int16_t  loud     = 0;     // RMS loudness, 0.1 dBFS
@@ -29,6 +32,7 @@ struct Target
     float PlrDb() const { return 0.1f * static_cast<float>(plr); }
     float SideMid() const { return 0.0001f * static_cast<float>(side_mid); }
     float GrDb(int b) const { return 0.1f * static_cast<float>(gr[b]); }
+    bool  HasGr() const { return gr[0] != kNoGr && gr[1] != kNoGr && gr[2] != kNoGr; }
     // The spectrum at a column, untilted dB (as the analyser's).
     float Db(int c) const
     {
@@ -187,5 +191,26 @@ class TargetTaker
     double   peak_, power_, side_, mid_, gr_[3];
     uint32_t frames_, windows_, grs_;
 };
+
+// The built-in targets (core/ref_targets.h, MATCH's list): reference k as a target, with the
+// gain reduction of `gr_from` if it has one (a track can't show its compression: COMP and
+// BALANCE keep aiming at the preset's).
+constexpr int kRefNameMax = 11; // the MATCH page's name, in 7x10 across the focus area
+inline Target RefTarget(int k, const Target& gr_from)
+{
+    Target t;
+    if(k < 0 || k >= kNumRefTargets)
+        return t;
+    const RefTargetData& d = kRefTargets[k];
+    t.valid                = true;
+    t.trace.level          = d.level;
+    std::memcpy(t.trace.shape, d.shape, sizeof t.trace.shape);
+    t.loud     = d.loud;
+    t.plr      = d.plr;
+    t.side_mid = d.side_mid;
+    for(int b = 0; b < 3; ++b)
+        t.gr[b] = gr_from.valid && gr_from.HasGr() ? gr_from.gr[b] : Target::kNoGr;
+    return t;
+}
 
 } // namespace pollen::core

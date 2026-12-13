@@ -270,39 +270,16 @@ int main(int argc, char** argv)
     r.ScopeFrames(true);
 
     r.Page(core::Page::kScope);
-    r.Wait(ui::Ui::kEditMs);
-    r.Shot("scope-overlay", "MATCH, OVERLAY: the target dithered (at the live level), the live trace over it; band differences in the header");
-    r.store_.Set(P::kScopeView, 1);
-    r.Shot("scope-diff", "MATCH, DIFF: live minus the target, +-9 dB (RANGE / 4)");
-    r.store_.Set(P::kScopeView, 2);
-    r.Shot("scope-avg", "MATCH, AVG: the long-term average over the target");
-    r.store_.Set(P::kScopeView, 0);
-    r.Item(ui::Action::kParam, P::kScopeTilt);
-    r.Shot("scope-edit", "MATCH: the edit line for 2 s after the right encoder moves; the plot runs on");
+    r.store_.Set(P::kUiTarget, core::kTargetRef0 + 5); // the sixth built-in reference
+    r.Shot("match-target", "MATCH: TARGET, a list of the built-in reference targets (the songs); a turn picks one");
     r.store_.Set(P::kUiTarget, 3);
-    r.Item(ui::Action::kTarget);
-    r.Shot("match-target", "MATCH: TARGET, whose target is in use (F3 PUNCH's, loaded with it)");
-    r.Item(ui::Action::kCapture);
-    r.Do(Ev::kTurnRight, 2);
-    r.Shot("match-capture-confirm", "MATCH: CAPTURE over a target takes three turns (right OUT, left IN)");
-    r.Do(Ev::kTurnRight, -2);
-    r.ui_.Taking(2, 4.0f);
-    r.Shot("match-capture", "MATCH: a 10 s take of OUT, 4 s in; the rule fills; a turn stops it (kept from 5 s)");
-    r.Wait(ui::Ui::kEditMs);
-    r.Shot("match-taking", "MATCH at rest during a take");
-    r.ui_.Taking(0, 0.0f);
+    r.Shot("match-target-preset", "MATCH: TARGET from the loaded preset (F3 PUNCH's), outside the list");
     r.Item(ui::Action::kMatch);
     r.Do(Ev::kTurnRight, 2);
     r.Shot("match-match", "MATCH: MATCH, two turns of three (sets every BASE onto its target; one back undoes for 10 s)");
     r.Do(Ev::kTurnRight, -1);
     r.store_.Set(P::kUiTarget, 0);
-    r.Wait(ui::Ui::kEditMs);
-    r.Do(Ev::kHoldRight);
-    r.store_.Set(P::kScopeSource, 1);
-    r.Shot("scope-frozen", "SCOPE frozen (hold right); SOURCE IN");
-    r.Do(Ev::kHoldRight);
-    r.store_.Set(P::kScopeSource, 0);
-    r.Wait(ui::Ui::kEditMs);
+    r.Item(ui::Action::kTarget);
     r.ScopeFrames(false); // the EQ shots before eq-scope are M3's, without the spectrum
     r.store_.Set(P::kBypass, 1);
     r.Shot("home-bypass", "HOME with BYPASS on");
@@ -600,10 +577,8 @@ int main(int argc, char** argv)
     r.Block();
     r.Turning(core::Page::kEq);
     r.Shot("tabs-eq", "The strip over EQ; the item position (3/10) in the plot's corner");
-    r.ScopeFrames(true);
     r.Turning(core::Page::kScope);
-    r.Shot("tabs-scope", "The strip over SCOPE's header");
-    r.ScopeFrames(false);
+    r.Shot("tabs-scope", "The strip over MATCH's header");
     r.store_.Set(P::kUiHomeView, 0);
     r.Do(Ev::kTurnLeft, -1);
     r.Shot("tabs-home", "Back on HOME: the strip on its top row, no rule (the meters start at row 8); SYS before it");

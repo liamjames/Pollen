@@ -111,7 +111,7 @@ A knob that keeps moving for more than 2 seconds without a 1-second rest (an LFO
 
 ## Targets
 
-A **target** is what a reference mix measured: its spectrum, the balance of its low, mid and high bands, its crest (peak to loudness), its width and how hard each compressor band works. Every preset can carry one; you can also take one from any track on MATCH ([MATCH](05-pages.md#match)).
+A **target** is what a reference mix measured: its spectrum, the balance of its low, mid and high bands, its crest (peak to loudness), its width and how hard each compressor band works. MATCH has a list of them, one for each reference track Pollen was tuned on, by name; a preset can also carry its own ([MATCH](05-pages.md#match)). A track can't show how hard its compressor worked, so with a track's target COMP and BALANCE aim at the loaded preset's gain reduction.
 
 While you play, Pollen listens to the last 8 seconds of your mix through the chain and works out, four times a second, where each mastering knob would have to sit to meet the target. These are the knobs' **targets**:
 
@@ -145,7 +145,7 @@ HOME's MATCH view shows all eight at once ([HOME](05-pages.md#home)). Targets on
 
 Anything you can't undo asks for three turns of **VALUE**: `-` `>` `>>` `GO`. The small text says what the last turn will do. Turning back, clicking to another item or leaving the page cancels it.
 
-This guards **LOAD** and **SAVE** on PRESETS, **MATCH** and a **CAPTURE** that would replace a target on MATCH, and **INIT ALL** on SYSTEM: a stray nudge mid-set can't wipe anything.
+This guards **LOAD** and **SAVE** on PRESETS, **MATCH** on MATCH, and **INIT ALL** on SYSTEM: a stray nudge mid-set can't wipe anything.
 
 ## Notices
 

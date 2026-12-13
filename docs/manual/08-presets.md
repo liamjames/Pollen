@@ -5,7 +5,7 @@
 A preset holds **the sound and its target**.
 
 - **The sound:** the glitch settings, the EQ, every compressor band (character, settings, solo and mute), the crossovers, `STEREO` and `SC HPF`, the saturation, the width, the limiter, whether each block is on, and the BASE of every knob but **IN**.
-- **The target:** what a reference mix measured: its spectrum, loudness, crest (peak to loudness), width and each compressor band's average gain reduction. It is what the knobs' targets aim at ([Targets](04-playing.md#targets)). A preset saved before targets existed has none: it loads with `NONE` until you take one.
+- **The target:** what a reference mix measured: its spectrum, loudness, crest (peak to loudness), width and each compressor band's average gain reduction. It is what the knobs' targets aim at ([Targets](04-playing.md#targets)). A preset saved before targets existed has none: it loads with `NONE` until you pick one on MATCH. Picking a reference track's target marks the preset changed (`*`); SAVE keeps it with the sound.
 
 It doesn't hold **the rig**: SYSTEM (with **IN**'s offset, `IN TRIM`, and `OUTPUT`), CLOCK, the CV routing, the scope's display settings and `KNOB POP`. Those stay as they are when you load a preset, so loading one never breaks your patch or changes your level.
 
@@ -47,7 +47,7 @@ On PRESETS:
 ![TAKE](img/preset-take.png)
 *TAKE at TARGET: only PUNCH's target will load.*
 
-HOME's top row shows the loaded preset, with `*` once you've changed anything a preset holds since loading or saving it, a new take included.
+HOME's top row shows the loaded preset, with `*` once you've changed anything a preset holds since loading or saving it, a new target included.
 
 > [!TIP]
 > Because knobs add to the BASE, a turned knob keeps pushing the new preset just as it pushed the old one. Nothing jumps when you load mid-set.

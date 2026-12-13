@@ -11,6 +11,12 @@
 //       measures again. Prints how close each round gets, and the settings for `render`.
 //   match comp IN.wav [--preset NAME] [key=value ...] [--from S]
 //       COMP's drive from 0 to 24 dB against the loudness spreads (the COMP target's candidates).
+//   match targets OUT.h A.wav@NAME [B.wav@NAME ...]
+//       The built-in targets (core/ref_targets.h): each track's spectrum, loudness, PLR and
+//       side/mid as the rolling targets measure them (8 s windows, the same PLR as
+//       Rolling::MeasuredPlr), the median over its loud passages (8 s windows within 6 dB of
+//       its loudest), the spectrum averaged over the same passages. No gain reduction: a
+//       finished track doesn't show how hard a compressor worked (COMP keeps the preset's).
 //
 // 48 kHz WAV (convert first: ffmpeg -i x.flac -ar 48000 -c:a pcm_f32le x.wav).
 #include <algorithm>
@@ -384,11 +390,140 @@ int CmdComp(const std::string& in_path, pollen::EngineParams p, double at)
     return 0;
 }
 
+// ---- targets: the built-in reference targets ----------------------------------------------
+struct RefOut
+{
+    std::string           name;
+    pollen::core::Target  t;
+    double                loud_spread = 0; // p90 - p10 of the loud windows' loudness (dB)
+    int                   loud_windows = 0, windows = 0;
+};
+
+RefOut MeasureRef(const host::Wav& w, const std::string& name)
+{
+    const size_t n = w.l.size(), W = 240; // 5 ms
+    const size_t nw = n / W;
+    std::vector<double> pk(nw), pw(nw), sd(nw), md(nw);
+    for(size_t k = 0; k < nw; ++k)
+    {
+        double a = 0, b = 0, s2 = 0, m2 = 0;
+        for(size_t i = k * W; i < (k + 1) * W; ++i)
+        {
+            const double l = w.l[i], r = w.r[i];
+            a = std::max({a, std::fabs(l), std::fabs(r)});
+            b += 0.5 * (l * l + r * r);
+            s2 += 0.25 * (l - r) * (l - r);
+            m2 += 0.25 * (l + r) * (l + r);
+        }
+        pk[k] = a, pw[k] = b / W, sd[k] = s2 / W, md[k] = m2 / W;
+    }
+    // 8 s windows (1600 of 5 ms) every 1 s (200)
+    struct Win { size_t a; double loud, plr, sm; };
+    std::vector<Win> wins;
+    for(size_t a = 0; a + 1600 <= nw; a += 200)
+    {
+        double top = 0, p = 0, s2 = 0, m2 = 0;
+        for(size_t k = a; k < a + 1600; ++k)
+            top = std::max(top, pk[k]), p += pw[k], s2 += sd[k], m2 += md[k];
+        const double loud = Db10(p / 1600.0);
+        wins.push_back({a, loud, 20.0 * std::log10(top + 1e-30) - loud, m2 > 0 ? s2 / m2 : 0.0});
+    }
+    RefOut o;
+    o.name = name;
+    o.windows = int(wins.size());
+    if(wins.empty())
+        return o;
+    double best = -1e9;
+    for(const Win& x : wins)
+        best = std::max(best, x.loud);
+    std::vector<double> loud, plr, sm;
+    std::vector<bool>   use(nw, false);
+    for(const Win& x : wins)
+        if(x.loud >= best - 6.0)
+        {
+            loud.push_back(x.loud), plr.push_back(x.plr), sm.push_back(x.sm);
+            for(size_t k = x.a; k < x.a + 1600; ++k)
+                use[k] = true;
+        }
+    o.loud_windows = int(loud.size());
+    o.loud_spread  = Pct(loud, 0.9) - Pct(loud, 0.1);
+    // the spectrum: the analyser's frames over the loud passages
+    static pollen::dsp::Spectrum<> sp;
+    sp.Init(float(kFs));
+    pollen::core::TargetTaker taker;
+    std::vector<float> mono(512);
+    for(size_t i = 0; i + 512 <= n; i += 512)
+    {
+        for(size_t j = 0; j < 512; ++j)
+            mono[j] = 0.5f * (w.l[i + j] + w.r[i + j]);
+        if(sp.Push(mono.data(), 512) && use[std::min(nw - 1, (i + 511) / W)])
+            taker.Frame(sp.Raw());
+    }
+    taker.Window(1.0f, 1.0f, 0.0f, 1.0f); // (only its spectrum is used)
+    pollen::core::Target t = taker.Finish();
+    t.loud     = pollen::core::target::Tenths(Pct(loud, 0.5));
+    t.plr      = pollen::core::target::Tenths(Pct(plr, 0.5));
+    const long smq = std::lround(Pct(sm, 0.5) * 10000.0);
+    t.side_mid = uint16_t(std::clamp(smq, 0L, 65535L));
+    for(int16_t& g : t.gr)
+        g = pollen::core::Target::kNoGr;
+    o.t = t;
+    return o;
+}
+
+int CmdTargets(const std::string& out_path, const std::vector<std::string>& args)
+{
+    std::vector<RefOut> refs;
+    for(const std::string& a : args)
+    {
+        const size_t at = a.rfind('@');
+        if(at == std::string::npos)
+            return std::fprintf(stderr, "%s: want FILE.wav@NAME\n", a.c_str()), 2;
+        const std::string path = a.substr(0, at), name = a.substr(at + 1);
+        if(name.empty() || name.size() > pollen::core::kRefNameMax)
+            return std::fprintf(stderr, "%s: a name of 1-%d characters\n", name.c_str(), pollen::core::kRefNameMax), 2;
+        host::Wav   w;
+        std::string err;
+        if(!host::ReadWav(path.c_str(), w, err) || w.rate != 48000)
+            return std::fprintf(stderr, "%s: can't read a 48 kHz WAV\n", path.c_str()), 2;
+        refs.push_back(MeasureRef(w, name));
+        const RefOut& r = refs.back();
+        std::printf("  %-12s loud %6.1f dBFS  PLR %5.1f dB  side/mid %.3f  (%d of %d windows, loudness spread %.1f dB)\n",
+                    r.name.c_str(), double(r.t.LoudDb()), double(r.t.PlrDb()), double(r.t.SideMid()), r.loud_windows,
+                    r.windows, r.loud_spread);
+    }
+    std::sort(refs.begin(), refs.end(), [](const RefOut& a, const RefOut& b) { return a.name < b.name; });
+    FILE* f = std::fopen(out_path.c_str(), "w");
+    if(f == nullptr)
+        return std::fprintf(stderr, "can't write %s\n", out_path.c_str()), 2;
+    std::fprintf(f, "// Pollen core: the built-in targets, one per reference track (the user's, 2026-12-12).\n"
+                    "// Generated by `make ref-targets` (host/match.cpp, match targets): do not edit by hand.\n"
+                    "// Each track's spectrum, loudness, PLR and side/mid over its loud passages; no gain\n"
+                    "// reduction (COMP and BALANCE keep the preset's). The tracks are in the project files,\n"
+                    "// not the repository.\n#pragma once\n#include <cstdint>\n\nnamespace pollen::core\n{\n"
+                    "struct RefTargetData\n{\n    const char* name;\n    int16_t     level, loud, plr;\n"
+                    "    uint16_t    side_mid;\n    int8_t      shape[128];\n};\n\n"
+                    "inline constexpr RefTargetData kRefTargets[] = {\n");
+    for(const RefOut& r : refs)
+    {
+        std::fprintf(f, "    {\"%s\", %d, %d, %d, %u,\n     {", r.name.c_str(), r.t.trace.level, r.t.loud, r.t.plr,
+                     unsigned(r.t.side_mid));
+        for(int c = 0; c < kCols; ++c)
+            std::fprintf(f, "%d%s", r.t.trace.shape[c], c + 1 < kCols ? (c % 24 == 23 ? ",\n      " : ", ") : "");
+        std::fprintf(f, "}},\n");
+    }
+    std::fprintf(f, "};\ninline constexpr int kNumRefTargets = %d;\n\n} // namespace pollen::core\n", int(refs.size()));
+    std::fclose(f);
+    std::printf("wrote %s (%zu targets)\n", out_path.c_str(), refs.size());
+    return 0;
+}
+
 int Usage()
 {
     std::fprintf(stderr, "usage: match measure A.wav [B.wav ...] [--from S]\n"
                          "       match drill REF.wav IN.wav [--preset NAME] [key=value ...] [--from S] [--rounds N]\n"
-                         "       match comp IN.wav [--preset NAME] [key=value ...] [--from S]\n");
+                         "       match comp IN.wav [--preset NAME] [key=value ...] [--from S]\n"
+                         "       match targets OUT.h A.wav@NAME [B.wav@NAME ...]\n");
     return 2;
 }
 } // namespace
@@ -398,6 +533,8 @@ int main(int argc, char** argv)
     if(argc < 3)
         return Usage();
     const std::string        cmd = argv[1];
+    if(cmd == "targets")
+        return argc >= 4 ? CmdTargets(argv[2], std::vector<std::string>(argv + 3, argv + argc)) : Usage();
     pollen::EngineParams     p   = host::Base();
     std::string              preset = "(base)";
     double                   at     = -1.0;

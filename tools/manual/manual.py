@@ -107,11 +107,9 @@ def pages():
     return [
         dict(name="HOME", tag="HOM", img="home-match.png", what="Tempo, preset, glitch box; METERS, BIG or the targets (MATCH).",
              items=[], enc=[("VALUE", "turn", "view: METERS / BIG / MATCH")]),
-        dict(name="MATCH", tag="MAT", img="scope-overlay.png", what="The target: take one, MATCH to it, its spectrum against yours.",
-             items=with_items("MATCH", [item("TARGET", "read only", order=-3),
-                                        item("CAPTURE", "turn right: OUT, left: IN", order=-2),
-                                        item("MATCH", "three turns", order=-1)]),
-             enc=[("VALUE", "turn", "edit line over the plot"), ("VALUE", "hold", "freeze")]),
+        dict(name="MATCH", tag="MAT", img="match-target.png", what="Pick a target (a reference track) and MATCH the knobs to it.",
+             items=with_items("MATCH", [item("TARGET", "NONE, then the reference tracks", "NONE", order=-2),
+                                        item("MATCH", "three turns", order=-1)])),
         dict(name="CLOCK", tag="CLK", img="clock.png", what="Clock in on SYNC, taps, Clock L out.",
              items=with_items("CLOCK", [item("SOURCE", "AUTO / SYNC / MIDI", "AUTO", m7=True, order=-1)],
                               patch={"DOWNBEAT": dict(dflt="0 (not saved)")})),
@@ -294,7 +292,7 @@ def quick_reference(version):
 <tr><td class="k">FRZ</td><td><span class="stk">GLITCH</span><small>FREEZE</small></td><td>hold: the glitch plays from the next GLT QUANT point until you let go</td></tr></table>
 <p class="nb">Button and jack are one input: a press and a gate do the same thing.</p>
 <h5>Three turns for anything you can't undo</h5>
-<div class="three"><span>−</span><span>&gt;</span><span>&gt;&gt;</span><span class="go">GO</span><em>LOAD · SAVE · MATCH · CAPTURE over a target · INIT ALL</em></div>
+<div class="three"><span>−</span><span>&gt;</span><span>&gt;&gt;</span><span class="go">GO</span><em>LOAD · SAVE · MATCH · INIT ALL</em></div>
 <h5>Power-up</h5>
 <ul class="pu"><li>Last state returns, audio fades in over 100 ms. Any encoder skips the 3.6 s splash.</li>
 <li><b>Hold PAGE while powering up</b>: safe boot from defaults (nothing erased).</li>

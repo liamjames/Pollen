@@ -102,18 +102,16 @@ void            GateStampsInterrupt();
 // match.cpp (M7, docs/plans/TARGETS.md): the rolling targets and the target in use. The
 // callback pushes 5 ms windows (core::match::WindowSum) into match_ring; the main loop's
 // RunMatch keeps the last 8 s, solves the targets and hands them to the UI (`live`: the
-// analyser's average of the output, or null, ScopeAverageOut). A take (MATCH -> CAPTURE,
-// MatchTake 1 IN / 2 OUT, 0 stops it) points the scope at its source (take_source, read by
-// the callback) and gets its frames through MatchFrame. SetTarget makes a target current
-// (the scope's slot 0 shows it; kUiTarget says whose: `from`); BootTarget after power-up.
+// analyser's average of the output, or null, ScopeAverageOut). SetTarget makes a target
+// current (TONE's plot shows its spectrum; kUiTarget says whose: `from`); ChooseRefTarget
+// one of the built-in reference targets (MATCH -> TARGET; -1 none); BootTarget after
+// power-up.
 constexpr int kMatchRing = 256; // 1.28 s of windows: the main loop never stalls that long (16 KB)
 using MatchRing = core::ItemRing<core::match::Window, kMatchRing>;
 extern MatchRing       match_ring;
-extern volatile int8_t take_source;
 void                   InitMatch();
 void                   RunMatch(ui::Ui& ui, uint32_t now, const core::Meters& m, const float* live);
-bool                   MatchTake(int source);
-void                   MatchFrame(const float* raw_db);
+bool                   ChooseRefTarget(int k);
 core::Target&          CurrentTarget();
 void                   SetTarget(const core::Target& t, int32_t from);
 void                   BootTarget();

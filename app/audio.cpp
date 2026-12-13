@@ -69,11 +69,12 @@ namespace
     // Rebuild the engine's settings if the store or a knob moved.
     void Follow(bool commanded)
     {
-        core::KnobInputs k = ReadKnobs();
+        const core::KnobInputs raw = ReadKnobs();
+        core::KnobInputs       k   = raw;
         shift.Process(k, store); // SHIFT: the primaries hold, the knobs move their shift parameters
-        float                  pos[core::Meters::kKnobs];
-        core::KnobPositions(k, pos);
-        publisher.Knobs(pos); // for the touch view
+        float pos[core::Meters::kKnobs];
+        core::KnobPositions(raw, pos); // where the knobs really are: SHIFT holds k still, and the
+        publisher.Knobs(pos);          // touch view has to see a shifted knob turn
         bool knob = false;
         for(int i = 0; i < core::kNumKnobs; ++i)
             knob = knob || Moved(k[i], knobs_applied[i]);
@@ -117,11 +118,9 @@ namespace
                 out[1][i] *= g;
             }
 
-        // SCOPE: OUT is what leaves the jacks, IN the converters; a take (MATCH -> CAPTURE)
-        // listens to its own source, in MONO
-        const int8_t  take   = take_source;
-        const bool    src_in = take != 0 ? take == 1 : store.Get(core::ParamId::kScopeSource) == 1;
-        const int32_t ch     = take != 0 ? 0 : store.Get(core::ParamId::kScopeChannel);
+        // SCOPE: OUT is what leaves the jacks, IN the converters
+        const bool    src_in = store.Get(core::ParamId::kScopeSource) == 1;
+        const int32_t ch     = store.Get(core::ParamId::kScopeChannel);
         float         mono[kMaxBlock];
         const int     n = static_cast<int>(size) < kMaxBlock ? static_cast<int>(size) : kMaxBlock;
         for(int i = 0; i < n; ++i)

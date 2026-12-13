@@ -26,12 +26,11 @@ Switch SYSTEM → `DETAIL` on. On COMP, raise `SC HPF` to 80-120 Hz. The low ban
 
 ## Match a reference
 
-1. Play a reference track into Pollen, through its main section.
-2. On MATCH, **VALUE click** until the header reads `>CAPTURE`, then turn **VALUE** one detent **left** (three if there's a target already): a 10-second take of the input. `TARGET TAKEN` confirms it.
-3. Play your own mix. Give it 3 seconds: knobs show `MEASURING` until then.
-4. **PAGE turn** to HOME and **VALUE turn** to the MATCH view. Each bar shows how far a knob is from its target, and which way.
-5. Turn the knobs that are furthest off. Each one's touch view says `UP 3.0DB` or `DOWN`, and `MATCH` when you're there. Or, on MATCH, give `MATCH` three turns to set them all at once; one turn back within 10 seconds undoes it.
-6. **SAVE** into a user slot keeps the target with the sound, for next time.
+1. **PAGE turn** to MATCH. On `TARGET`, turn **VALUE** to the reference track you want to sound like (`RETINA`, `VENETIAN`, `GREEN RUSH` ...). The knobs aim at it at once.
+2. Play your own mix. Give it 3 seconds: knobs show `MEASURING` until then.
+3. **PAGE turn** to HOME and **VALUE turn** to the MATCH view. Each bar shows how far a knob is from its target, and which way.
+4. Turn the knobs that are furthest off. Each one's touch view says `UP 3.0DB` or `DOWN`, and `MATCH` when you're there. Or, on MATCH, give `MATCH` three turns to set them all at once; one turn back within 10 seconds undoes it.
+5. **SAVE** into a user slot keeps the target with the sound, for next time.
 
 > [!TIP]
 > Already have a preset whose target you like? PRESETS → `TAKE` `TARGET`, then LOAD: you get its target and keep your sound.
