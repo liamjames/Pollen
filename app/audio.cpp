@@ -10,11 +10,15 @@
 // of the engine glides to its new settings itself.
 //
 // The glitch (M6): its recorder is 2^21 frames (43.7 s, 16 MB) in SDRAM; the clock gives
-// it the grid and FREEZE's edges each block. Clock R is high while a glitch plays, CV 5
-// is its repeat envelope (0 to +5 V), CV 6 a random value each glitch (0 to +5 V); M7's
-// CV page will reroute them.
+// it the grid and FREEZE's edges each block.
+//
+// The CV outs (M7 part 2, the CV page): once a block each out's SOURCE through its
+// POLARITY and OFFSET (core/cv_sources.h); DIFF L / M / H come from the main loop
+// (cv_diff_db, match.cpp). CLOCK R's gate by CLOCK R: OFF, GLITCH (high while a glitch
+// plays), BEAT / BAR (a kPulseMs pulse at each beat / beat 1), CLOCK (Clock L's).
 #include <cmath>
 #include "app/app.h"
+#include "core/cv_sources.h"
 #include "core/engine_map.h"
 #include "core/scope.h"
 #include "dsp/engine.h"
@@ -39,6 +43,11 @@ namespace
     core::match::WindowSum match_sum; // the rolling targets' 5 ms windows (match.cpp)
     uint32_t             fade_left    = 0, fade_len = 1; // samples of fade-in to go
     float                cycles_block = 1.0f;            // CPU cycles in one block's time
+    core::LevelFollower  in_level, out_level;               // CV: IN LVL, OUT LVL
+    constexpr float      kPulseMs    = 10.0f;               // CLOCK R's BEAT / BAR pulse
+    int                  pulse_left  = 0;                   // samples of it to go
+    int                  pulse_len   = 480;
+    int64_t              beat_seen   = 0;                   // the whole beat at the last block
 
     core::KnobInputs ReadKnobs()
     {
@@ -88,6 +97,59 @@ namespace
         Apply();
     }
 
+    // The CV outs and Clock R, from this block's meters and the grid at its first sample.
+    using core::ParamId;
+    void CvBlock(const EngineMeters& m, const dsp::glitch::GridIn& grid, int size)
+    {
+        core::CvInputs in;
+        for(int b = 0; b < 3; ++b)
+        {
+            in.gr_db[b]   = m.band_gr_db[b];
+            in.diff_db[b] = cv_diff_db[b];
+        }
+        in.lim_gr_db      = m.limiter_gr_db;
+        in.env            = m.glitch_env;
+        in.random         = 2.0f * m.glitch_random - 1.0f;
+        in.in_db          = in_level.Process(std::fmax(m.trim_peak[0], m.trim_peak[1]));
+        in.out_db         = out_level.Process(std::fmax(m.out_peak[0], m.out_peak[1]));
+        const double beat = grid.beat;
+        const double bar  = static_cast<double>(grid.bar > 0 ? grid.bar : 4);
+        in.beat_phase     = static_cast<float>(beat - std::floor(beat));
+        in.bar_phase      = static_cast<float>((beat - bar * std::floor(beat / bar)) / bar);
+
+        float volts[core::kNumCvOuts];
+        for(int o = 0; o < core::kNumCvOuts; ++o)
+        {
+            const auto s = static_cast<core::CvSource>(live.Get(core::OutId(ParamId::kCvSource, o)));
+            const auto p = static_cast<core::CvPolarity>(live.Get(core::OutId(ParamId::kCvPolarity, o)));
+            volts[o]     = core::CvVolts(s, p, live.Physical(core::OutId(ParamId::kCvOffset, o)), in);
+            hw.SetCvOut(kali::CV_OUT_1 + o, volts[o]); // outs 1-4 send over SPI only when the code changes
+        }
+        publisher.CvVolts(volts);
+
+        // Clock R: BEAT and BAR start a pulse when the grid crosses a beat (or a bar's first)
+        const int32_t cr    = live.Get(ParamId::kClockRSource);
+        const auto    whole = static_cast<int64_t>(std::floor(beat));
+        if(whole != beat_seen)
+        {
+            const int64_t b = static_cast<int64_t>(bar);
+            if(cr == 2 || (cr == 3 && ((whole % b) + b) % b == 0))
+                pulse_left = pulse_len;
+            beat_seen = whole;
+        }
+        bool gate = false;
+        switch(cr)
+        {
+            case 1: gate = m.glitch_playing; break;
+            case 2:
+            case 3: gate = pulse_left > 0; break;
+            case 4: gate = clock_l_high; break;
+            default: break;
+        }
+        pulse_left = pulse_left > size ? pulse_left - size : 0;
+        hw.SetClockOut(kali::CLOCK_R, gate);
+    }
+
     void Callback(daisy::AudioHandle::InputBuffer in, daisy::AudioHandle::OutputBuffer out, size_t size)
     {
         const uint32_t t0 = kali::Cycles::Now();
@@ -101,9 +163,7 @@ namespace
         EngineMeters m;
         engine.SetTiming(grid, freeze);
         engine.Process(in, out, static_cast<int>(size), m);
-        hw.SetClockOut(kali::CLOCK_R, m.glitch_playing);
-        hw.SetCvOut(kali::CV_OUT_5, 5.0f * m.glitch_env);
-        hw.SetCvOut(kali::CV_OUT_6, 5.0f * m.glitch_random);
+        CvBlock(m, grid, static_cast<int>(size));
         core::match::Window w;
         if(match_sum.Add(m.sums, m.band_gr_db, m.glitch_playing, w))
             match_ring.Push(w); // full: the main loop is stalled, the window dropped
@@ -151,6 +211,9 @@ void StartAudio()
     cycles_block = static_cast<float>(daisy::System::GetSysClkFreq()) * block / fs;
     ClockInit(fs, cycles_block / block);
     publisher.Init(block / fs);
+    in_level.Init(fs / block);
+    out_level.Init(fs / block);
+    pulse_len = static_cast<int>(kPulseMs * 0.001f * fs);
     fade_len  = static_cast<uint32_t>(kFadeInMs * 0.001f * fs);
     fade_left = fade_len;
 

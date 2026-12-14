@@ -9,6 +9,7 @@
 //
 // Memory: the ring and the rolling state are in the D2 SRAM (POLLEN_D2_BSS): DTCM is full.
 // NOLOAD sections aren't zeroed at power-up: InitMatch clears them.
+#include <cmath>
 #include <cstring>
 #include "app/app.h"
 #include "core/engine_map.h"
@@ -19,6 +20,7 @@
 namespace pollen::app
 {
 POLLEN_D2_BSS MatchRing match_ring;
+volatile float          cv_diff_db[3] = {};
 
 namespace
 {
@@ -33,6 +35,109 @@ namespace
     POLLEN_D2_BSS float             knob_seen[core::kNumKnobs];
     POLLEN_D2_BSS int32_t           raw_seen[mt::kNumTargets];
     uint32_t                        solved_ms = 0, limit_ms = 0;
+    POLLEN_D2_BSS mt::ToneBands     solved_bands; // the EQ as the last solve saw it
+    POLLEN_D2_BSS mt::ToneGains     solved_gains;
+
+    // The band fit (the user, 2026-12-13): a new target sends LOW FREQ, MID FREQ and HIGH
+    // FREQ drifting to where the bands best fit it, over kGlideMs. Waits for the tone
+    // targets (3 s of programme), searches a candidate per main-loop pass (mt::BandFit,
+    // about a second in all), then glides each frequency's raw value along a smoothstep.
+    // A frequency the hand moves meanwhile is left to the hand.
+    enum class Fit : uint8_t
+    {
+        kIdle,
+        kWaiting,
+        kSearching,
+        kGliding,
+    };
+    constexpr uint32_t kGlideMs = 3000, kGlideTickMs = 40;
+    constexpr ParamId  kFreqParam[3] = {ParamId::kLowFreq, ParamId::kBellFreq, ParamId::kHighFreq};
+    POLLEN_D2_BSS mt::BandFit band_fit;
+    Fit                       fit = Fit::kIdle;
+    uint32_t                  glide_start = 0, glide_tick = 0;
+    int32_t                   glide_from[3], glide_to[3], glide_last[3];
+    bool                      glide_on[3];
+
+    mt::BandRanges Ranges()
+    {
+        auto hz = [](ParamId id, bool hi) {
+            const core::ParamDef& d = core::Def(id);
+            return static_cast<double>(core::ToPhysical(id, hi ? d.max : d.min));
+        };
+        mt::BandRanges r;
+        r.low_lo  = hz(ParamId::kLowFreq, false);
+        r.low_hi  = hz(ParamId::kLowFreq, true);
+        r.mid_lo  = hz(ParamId::kBellFreq, false);
+        r.mid_hi  = hz(ParamId::kBellFreq, true);
+        r.high_lo = hz(ParamId::kHighFreq, false);
+        r.high_hi = hz(ParamId::kHighFreq, true);
+        return r;
+    }
+
+    void RunFit(uint32_t now, const float* live)
+    {
+        switch(fit)
+        {
+            case Fit::kIdle: return;
+            case Fit::kWaiting:
+            {
+                const mt::KnobTarget& low = targets.t[mt::kTargetLow];
+                if(live == nullptr || !target.valid || !low.has || low.measuring)
+                    return;
+                float diff[core::ScopeData::kColumns];
+                bool  valid[core::ScopeData::kColumns];
+                if(!mt::Rolling::ToneDiff(target, live, diff, valid))
+                    return;
+                band_fit.Start(diff, valid, solved_bands, solved_gains, Ranges(), mt::Rolling::kToneRange);
+                fit = Fit::kSearching;
+                return;
+            }
+            case Fit::kSearching:
+            {
+                if(!band_fit.Step())
+                    return;
+                const mt::ToneBands b    = band_fit.Result();
+                const double        hz[3] = {b.low_hz, b.mid_hz, b.high_hz};
+                for(int k = 0; k < 3; ++k)
+                {
+                    glide_from[k] = glide_last[k] = store.Get(kFreqParam[k]);
+                    glide_to[k]   = core::Clamp(kFreqParam[k], core::ToRaw(kFreqParam[k], static_cast<float>(hz[k])));
+                    glide_on[k]   = glide_to[k] != glide_from[k];
+                }
+                glide_start = glide_tick = now;
+                fit                      = Fit::kGliding;
+                return;
+            }
+            case Fit::kGliding:
+            {
+                if(now - glide_tick < kGlideTickMs)
+                    return;
+                glide_tick    = now;
+                const float x = static_cast<float>(now - glide_start) / static_cast<float>(kGlideMs);
+                const float t = x >= 1.0f ? 1.0f : x * x * (3.0f - 2.0f * x);
+                bool        any = false;
+                for(int k = 0; k < 3; ++k)
+                {
+                    if(!glide_on[k])
+                        continue;
+                    if(store.Get(kFreqParam[k]) != glide_last[k]) // the hand took it
+                    {
+                        glide_on[k] = false;
+                        continue;
+                    }
+                    const int32_t raw = glide_from[k]
+                                        + static_cast<int32_t>(std::lround(t * static_cast<float>(glide_to[k] - glide_from[k])));
+                    if(raw != glide_last[k])
+                        store.Edit(kFreqParam[k], raw);
+                    glide_last[k] = raw;
+                    any           = any || raw != glide_to[k];
+                }
+                if(!any || x >= 1.0f)
+                    fit = Fit::kIdle;
+                return;
+            }
+        }
+    }
 
     // The parameter each target moves, for "the control moved" (its BASE, or the knob).
     constexpr ParamId kTargetParam[mt::kNumTargets] = {ParamId::kLowGain,   ParamId::kBellGain,    ParamId::kHighGain,
@@ -57,6 +162,8 @@ namespace
         in.gains.mid      = e.eq.bell_db;
         in.gains.high     = e.eq.high_db;
         in.gains.tilt     = e.eq.tilt_db;
+        solved_bands      = in.bands;
+        solved_gains      = in.gains;
         in.lim_drive      = e.limiter.drive_db;
         in.ceiling_db     = e.limiter.ceiling_db;
         in.lim_release_ms = e.limiter.release_ms;
@@ -94,7 +201,10 @@ void InitMatch()
         k = 0.0f;
     for(int32_t& r : raw_seen)
         r = 0;
+    fit = Fit::kIdle;
 }
+
+void FitBands() { fit = Fit::kWaiting; }
 
 core::Target& CurrentTarget() { return target; }
 
@@ -124,12 +234,14 @@ bool ChooseRefTarget(int k)
     {
         SetTarget(core::Target(), 0);
         store.Edit(ParamId::kUiEdited, 1);
+        fit = Fit::kIdle;
         return true;
     }
     if(k >= core::kNumRefTargets)
         return false;
     SetTarget(core::RefTarget(k, preset_target), core::kTargetRef0 + k);
     store.Edit(ParamId::kUiEdited, 1);
+    FitBands(); // the EQ's frequencies drift to fit it
     return true;
 }
 
@@ -143,7 +255,14 @@ void RunMatch(ui::Ui& ui, uint32_t now, const core::Meters& m, const float* live
         solved_ms = now;
         Solve(now, m, live);
         ui.Targets(targets);
+        float d[3] = {};
+        if(target.valid)
+            mt::Rolling::ToneBandDiffs(target, live, store.Physical(ParamId::kXoverLo),
+                                       store.Physical(ParamId::kXoverHi), d);
+        for(int b = 0; b < 3; ++b)
+            cv_diff_db[b] = d[b];
     }
+    RunFit(now, live);
 }
 
 } // namespace pollen::app

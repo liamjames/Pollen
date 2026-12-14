@@ -93,13 +93,73 @@ namespace detail
 // 5 kHz), then LOW and HIGH on what's left (each over its own end of the spectrum, from its
 // shelf's centre outwards an octave and a half), then MID on what's left about MID FREQ.
 // Columns with valid[c] false (the floor) are left out; valid may be null.
-inline ToneGains FitTone(const float* diff, const bool* valid, const ToneBands& b, const ToneGains& now,
-                         double range = 18.0)
+namespace detail
 {
-    float want[detail::kCols];
-    for(int c = 0; c < detail::kCols; ++c) // the response that would remove the difference
-        want[c] = static_cast<float>(ToneDb(b, now, ScopeColumnHz(c)) + static_cast<double>(diff[c]));
+    // All four gains at once, least squares over every valid column (Gauss-Newton, three
+    // steps, a touch of damping): the band fit's measure of how well a set of frequencies
+    // can meet `want`. (The targets use FitTone's one-job-each order, which is steadier
+    // but not a least-squares fit of the whole.)
+    inline ToneGains FitJoint(const float* want, const bool* valid, const ToneBands& b, double range)
+    {
+        ToneGains g;
+        double* x[4] = {&g.tilt, &g.low, &g.mid, &g.high};
+        for(int it = 0; it < 3; ++it)
+        {
+            double a[4][5] = {};
+            for(int c = 0; c < kCols; ++c)
+            {
+                if(valid && !valid[c])
+                    continue;
+                const double f  = ScopeColumnHz(c);
+                const double y0 = ToneDb(b, g, f);
+                double       d[4];
+                for(int k = 0; k < 4; ++k)
+                {
+                    const double x0 = *x[k];
+                    *x[k]           = x0 + 0.25;
+                    d[k]            = (ToneDb(b, g, f) - y0) / 0.25;
+                    *x[k]           = x0;
+                }
+                const double r = static_cast<double>(want[c]) - y0;
+                for(int i = 0; i < 4; ++i)
+                {
+                    for(int j = 0; j < 4; ++j)
+                        a[i][j] += d[i] * d[j];
+                    a[i][4] += d[i] * r;
+                }
+            }
+            for(int i = 0; i < 4; ++i)
+                a[i][i] += 1e-3 + 1e-6 * a[i][i];
+            for(int i = 0; i < 4; ++i) // Gaussian elimination (the matrix is positive definite)
+            {
+                for(int j = i + 1; j < 4; ++j)
+                {
+                    const double m = a[j][i] / a[i][i];
+                    for(int k = i; k < 5; ++k)
+                        a[j][k] -= m * a[i][k];
+                }
+            }
+            double step[4];
+            for(int i = 3; i >= 0; --i)
+            {
+                double v = a[i][4];
+                for(int j = i + 1; j < 4; ++j)
+                    v -= a[i][j] * step[j];
+                step[i] = v / a[i][i];
+            }
+            for(int k = 0; k < 4; ++k)
+            {
+                *x[k] += step[k];
+                *x[k] = *x[k] < -range ? -range : *x[k] > range ? range : *x[k];
+            }
+        }
+        return g;
+    }
+} // namespace detail
 
+// FitTone on `want`, the response that would remove the difference (dB per column).
+inline ToneGains FitToneWant(const float* want, const bool* valid, const ToneBands& b, double range = 18.0)
+{
     ToneGains g; // flat, then each control in turn
     g.tilt = detail::FitOne(
         b, g, [](ToneGains& t) -> double& { return t.tilt; }, want, valid, detail::ColOf(200.0),
@@ -116,6 +176,192 @@ inline ToneGains FitTone(const float* diff, const bool* valid, const ToneBands& 
         detail::ColOf(b.mid_hz * w), -range, range);
     return g;
 }
+
+inline ToneGains FitTone(const float* diff, const bool* valid, const ToneBands& b, const ToneGains& now,
+                         double range = 18.0)
+{
+    float want[detail::kCols];
+    for(int c = 0; c < detail::kCols; ++c) // the response that would remove the difference
+        want[c] = static_cast<float>(ToneDb(b, now, ScopeColumnHz(c)) + static_cast<double>(diff[c]));
+    return FitToneWant(want, valid, b, range);
+}
+
+// The EQ's frequencies fitted to a target (the user, 2026-12-13: when a new target loads,
+// LOW FREQ, MID FREQ and HIGH FREQ drift to where the bands best fit it, so nobody has to
+// hunt for them live). A coordinate search: each band in turn (LOW, HIGH, MID; three
+// passes) tries every candidate in its range 1/6 octave apart, with the four gains refitted
+// for each (detail::FitJoint), and keeps the one with the smallest residual. Nothing moves
+// unless the result fits clearly better (10% less residual) than the bands as they were. One candidate per Step(): the main loop spreads the work (each is one FitTone).
+//
+// The bands keep apart (the user, 2026-12-14: a fit once took MID to 100 Hz, and the next
+// target pulled two bands into the mids together): LOW, MID and HIGH stay in that order,
+// each at least kMinGapOct above the one below. A candidate closer than that isn't tried,
+// and bands that start closer (set by hand, or by an older build's fit) are first spread
+// apart, so the result is always spaced, even when nothing else moves.
+struct BandRanges
+{
+    double low_lo = 30.0, low_hi = 300.0, mid_lo = 100.0, mid_hi = 7900.0, high_lo = 2000.0, high_hi = 16000.0;
+};
+
+class BandFit
+{
+  public:
+    static constexpr double kStep = 1.122462048309373; // 2^(1/6)
+    static constexpr int    kPasses = 3;
+    static constexpr double kFitLoHz = 40.0, kFitHiHz = 12000.0;
+    static constexpr double kMinGapOct = 2.0; // a +6 dB band shows about 0.8 dB at its neighbour (1.5 dB at 1.5 octaves)
+    static constexpr double kMinGap    = 4.0;                // 2^kMinGapOct
+
+    BandFit() {}
+
+    // LOW, MID, HIGH in order, each kMinGap above the last (a tiny tolerance for the
+    // parameters' rounding).
+    static bool Spaced(const ToneBands& b)
+    {
+        return b.mid_hz >= b.low_hz * kMinGap * 0.999 && b.high_hz >= b.mid_hz * kMinGap * 0.999;
+    }
+    // b within the ranges and spaced, moving as little as it can: MID up from LOW, HIGH up
+    // from MID; if HIGH runs out of range, it comes back down and pushes MID and LOW down.
+    static ToneBands Spread(ToneBands b, const BandRanges& r)
+    {
+        auto clamp = [](double x, double lo, double hi) { return x < lo ? lo : x > hi ? hi : x; };
+        b.low_hz  = clamp(b.low_hz, r.low_lo, r.low_hi);
+        b.mid_hz  = clamp(b.mid_hz, r.mid_lo, r.mid_hi);
+        b.high_hz = clamp(b.high_hz, r.high_lo, r.high_hi);
+        if(b.mid_hz < b.low_hz * kMinGap)
+            b.mid_hz = b.low_hz * kMinGap;
+        if(b.mid_hz > r.mid_hi)
+        {
+            b.mid_hz = r.mid_hi;
+            b.low_hz = b.mid_hz / kMinGap < b.low_hz ? b.mid_hz / kMinGap : b.low_hz;
+        }
+        if(b.high_hz < b.mid_hz * kMinGap)
+            b.high_hz = b.mid_hz * kMinGap;
+        if(b.high_hz > r.high_hi)
+        {
+            b.high_hz = r.high_hi;
+            if(b.mid_hz > b.high_hz / kMinGap)
+                b.mid_hz = b.high_hz / kMinGap;
+            if(b.low_hz > b.mid_hz / kMinGap)
+                b.low_hz = b.mid_hz / kMinGap;
+        }
+        return b;
+    }
+
+    // diff and gains as FitTone takes them; b: the bands in place while it was measured.
+    void Start(const float* diff, const bool* valid, const ToneBands& b, const ToneGains& now, const BandRanges& r,
+               double range = 12.0)
+    {
+        for(int c = 0; c < detail::kCols; ++c)
+        {
+            // not the extremes: sub-bass and the top octave differ between any two masters
+            // (and an MP3's top stops at 16 kHz), and would pull the shelves to their ends
+            const double hz = ScopeColumnHz(c);
+            want_[c]  = static_cast<float>(ToneDb(b, now, hz) + static_cast<double>(diff[c]));
+            valid_[c] = (valid == nullptr || valid[c]) && hz >= kFitLoHz && hz <= kFitHiHz;
+        }
+        r_ = r;
+        range_ = range;
+        const ToneBands s = Spread(b, r); // the bands as they were, spaced
+        best_b_ = s;
+        start_b_ = s;
+        best_e_ = Residual(s);
+        start_e_ = best_e_;
+        pass_ = 0;
+        band_ = 0;
+        f_    = Lo(0);
+        cur_e_ = best_e_;
+        done_ = false;
+        steps_ = 0;
+        band_first_ = true;
+    }
+
+    // One candidate; true when the search has finished.
+    bool Step()
+    {
+        if(done_)
+            return true;
+        ToneBands t = best_b_;
+        Hz(t, band_)  = f_;
+        ++steps_;
+        if(Spaced(t)) // too close to a neighbour: not a candidate
+        {
+            const double e = Residual(t);
+            if(e < band_best_e_ || band_first_)
+            {
+                band_best_e_ = e;
+                band_best_f_ = f_;
+                band_first_  = false;
+            }
+        }
+        f_ *= kStep;
+        if(f_ > Hi(band_) * 1.0001)
+        {
+            if(!band_first_ && band_best_e_ < cur_e_)
+            {
+                Hz(best_b_, band_) = band_best_f_;
+                cur_e_             = band_best_e_;
+                best_e_            = band_best_e_;
+            }
+            band_first_ = true;
+            if(++band_ == 3)
+            {
+                band_ = 0;
+                if(++pass_ == kPasses)
+                {
+                    // not worth a move unless it clearly fits better (10% of the residual)
+                    if(best_e_ > 0.9 * start_e_)
+                    {
+                        best_b_ = start_b_;
+                        best_e_ = start_e_;
+                    }
+                    done_ = true;
+                    return true;
+                }
+            }
+            f_ = Lo(band_);
+        }
+        return false;
+    }
+    bool      Done() const { return done_; }
+    ToneBands Result() const { return best_b_; }
+    // RMS residual (dB) before and after.
+    double StartRms() const { return start_e_; }
+    double ResultRms() const { return best_e_; }
+    int    Steps() const { return steps_; }
+
+  private:
+    // The order: LOW, HIGH, MID (the shelves set the ends, the bell what's left).
+    double& Hz(ToneBands& b, int k) const { return k == 0 ? b.low_hz : k == 1 ? b.high_hz : b.mid_hz; }
+    double  Hz(const ToneBands& b, int k) const { return k == 0 ? b.low_hz : k == 1 ? b.high_hz : b.mid_hz; }
+    double  Lo(int k) const { return k == 0 ? r_.low_lo : k == 1 ? r_.high_lo : r_.mid_lo; }
+    double  Hi(int k) const { return k == 0 ? r_.low_hi : k == 1 ? r_.high_hi : r_.mid_hi; }
+
+    double Residual(const ToneBands& b) const
+    {
+        const ToneGains g = detail::FitJoint(want_, valid_, b, range_);
+        double          e = 0.0;
+        int             n = 0;
+        for(int c = 0; c < detail::kCols; ++c)
+        {
+            if(!valid_[c])
+                continue;
+            const double d = static_cast<double>(want_[c]) - ToneDb(b, g, ScopeColumnHz(c));
+            e += d * d;
+            ++n;
+        }
+        return n > 0 ? std::sqrt(e / n) : 0.0;
+    }
+
+    float      want_[detail::kCols] = {};
+    bool       valid_[detail::kCols] = {};
+    BandRanges r_;
+    ToneBands  best_b_, start_b_;
+    double     range_ = 12.0, best_e_ = 0.0, start_e_ = 0.0, cur_e_ = 0.0, f_ = 0.0;
+    double     band_best_e_ = 0.0, band_best_f_ = 0.0;
+    int        pass_ = 0, band_ = 0, steps_ = 0;
+    bool       done_ = true, band_first_ = true;
+};
 
 // ------------------------------------------------------------------------------- limiter
 
@@ -527,29 +773,67 @@ class Rolling
         return v < lo ? lo : v > hi ? hi : v;
     }
 
-    // The tone targets: the target's spectrum level-matched to the live average (over
-    // 100 Hz-5 kHz), the difference fitted on TILT, then LOW and HIGH, then MID.
-    void Tone(const Target& t, const SolveIn& in, float* fresh, bool* has, bool* reach) const
+  public:
+    // The target's spectrum level-matched to the live average (over 100 Hz-5 kHz), minus
+    // the live: what the tone controls have to add (dB per column). False with nothing to
+    // compare. valid[c]: both above the analyser's floor.
+    static bool ToneDiff(const Target& t, const float* live, float* diff, bool* valid)
     {
         constexpr int kCols = ScopeData::kColumns;
-        bool          valid[kCols];
-        double        off = 0.0;
-        int           n   = 0;
+        double        off   = 0.0;
+        int           n     = 0;
         for(int c = 0; c < kCols; ++c)
         {
-            valid[c] = in.live[c] > ScopeData::kFloorDb + 1.0f && t.Db(c) > ScopeData::kFloorDb + 1.0f;
+            valid[c] = live[c] > ScopeData::kFloorDb + 1.0f && t.Db(c) > ScopeData::kFloorDb + 1.0f;
             if(valid[c] && InNormBand(c))
             {
-                off += static_cast<double>(in.live[c] - t.Db(c));
+                off += static_cast<double>(live[c] - t.Db(c));
                 ++n;
             }
         }
         if(n == 0)
-            return;
+            return false;
         off /= n;
-        float diff[kCols];
         for(int c = 0; c < kCols; ++c)
-            diff[c] = static_cast<float>(static_cast<double>(t.Db(c)) + off - static_cast<double>(in.live[c]));
+            diff[c] = static_cast<float>(static_cast<double>(t.Db(c)) + off - static_cast<double>(live[c]));
+        return true;
+    }
+
+    // The CV outs' DIFF L / M / H (core/cv_sources.h): ToneDiff averaged over each
+    // compressor band's columns (LOW below xo_lo, MID to xo_hi, HIGH above), dB the target
+    // has more than the output. False (and zeros) with no target or no output.
+    static bool ToneBandDiffs(const Target& t, const float* live, float xo_lo, float xo_hi, float (&out)[3])
+    {
+        constexpr int kCols = ScopeData::kColumns;
+        bool          valid[kCols];
+        float         diff[kCols];
+        out[0] = out[1] = out[2] = 0.0f;
+        if(!live || !ToneDiff(t, live, diff, valid))
+            return false;
+        double sum[3] = {};
+        int    n[3]   = {};
+        for(int c = 0; c < kCols; ++c)
+            if(valid[c])
+            {
+                const double hz = ScopeColumnHz(c);
+                const int    b  = hz < static_cast<double>(xo_lo) ? 0 : hz < static_cast<double>(xo_hi) ? 1 : 2;
+                sum[b] += static_cast<double>(diff[c]);
+                ++n[b];
+            }
+        for(int b = 0; b < 3; ++b)
+            out[b] = n[b] ? static_cast<float>(sum[b] / n[b]) : 0.0f;
+        return true;
+    }
+
+  private:
+    // The tone targets: the difference (ToneDiff) fitted on TILT, then LOW and HIGH, then MID.
+    void Tone(const Target& t, const SolveIn& in, float* fresh, bool* has, bool* reach) const
+    {
+        constexpr int kCols = ScopeData::kColumns;
+        bool          valid[kCols];
+        float         diff[kCols];
+        if(!ToneDiff(t, in.live, diff, valid))
+            return;
         const ToneGains g  = FitTone(diff, valid, in.bands, in.gains, 18.0);
         const double    v[4] = {g.low, g.mid, g.high, g.tilt};
         const int       id[4] = {kTargetLow, kTargetMid, kTargetHigh, kTargetTilt};

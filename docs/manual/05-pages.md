@@ -39,7 +39,9 @@ Pick the target, and the one-shot MATCH. Tag `MAT`. [Targets](04-playing.md#targ
 ![MATCH, TARGET](img/match-target.png)
 *TARGET: FROTH's target is in use; the panel lists the ones either side.*
 
-**Picking a target.** `TARGET` is a list: `NONE`, then a target for each of the reference tracks Pollen was tuned on, each with a name that hints at its track (`RETINA`, `VENETIAN`, `GREEN RUSH` ...). Turn **VALUE** and the knobs' targets change at once: no confirm, since nothing about your sound changes until you move a knob or run MATCH. The list wraps round. The panel shows the targets either side, the one in use inverse.
+**Picking a target.** `TARGET` is a list: `NONE`, then a target for each of the reference tracks Pollen was tuned on, named mostly by artist or genre and listed alphabetically (`CHASE`, `DRUQZ`, `FOLKTRONIC1` ... `SNARES 2`). Turn **VALUE** and the knobs' targets change at once, with no confirm. The list wraps round.
+
+**The EQ's frequencies follow.** Once Pollen has heard a few seconds of music, `LOW FREQ`, `MID FREQ` and `HIGH FREQ` drift over 3 seconds to where the bands best fit the new target, each within its range, so the gain knobs have the right frequencies to work with. The three always stay in order at least two octaves apart, so one band's gain hardly touches its neighbour's (a band at +6 dB shows under 1 dB at the next one's frequency); bands you've set closer than that are spread apart. Otherwise they stay where they are if moving wouldn't fit clearly better. Turn one by hand while it drifts and that one stops. The same happens when PRESETS → `TAKE` `TARGET` loads another preset's target. The panel shows the targets either side, the one in use inverse.
 
 A song can't tell how hard its compressor worked, so a song's target leaves COMP and BALANCE aiming at the loaded preset's gain reduction (no target on them if the preset has none). A preset can also carry its own target: then `TARGET` shows the preset (`F3 PUNCH`) and nothing in the list is marked; turn right for the first song, left for `NONE`.
 
@@ -92,6 +94,7 @@ Tone shaping, drawn over the music it shapes and the target it aims at. Tag `TON
 - **The targets' curve** (dotted) is the response LOW, MID, HIGH and TILT are asking for. The gap between it and the solid curve is how far the knobs are from their targets.
 - **The band splits** are the compressor's crossovers, so you can place a shelf or a bell within or across a compressor band.
 - The value sits in the header (`+3.5`), and the item's position (`4/11`) in the plot's top right.
+- **The frequencies** drift to fit a new target when you pick one ([MATCH](#match)).
 - `BLOCK` switches the EQ on or off. Off, the curve is dotted; the spectrum keeps running.
 
 | Item | Range | Default | What it does |
@@ -209,17 +212,20 @@ Load and save the sound and its target. Tag `PRE`. [Presets](08-presets.md) expl
 
 ## CV
 
-*(From v0.5.)* Routes the six CV outs and the two clock outs. Tag `CV`. Until then the outs are fixed: see [CV and MIDI](09-cv-midi.md).
+What the six CV outs and **CLOCK R** send. Tag `CV`. [CV and MIDI](09-cv-midi.md#outputs) lists the sources.
 
-![CV page, planned](img/cv-out.png)
-*The planned page: OUT first, then that out's settings; the panel's bars show all six outs.*
+![CV](img/cv.png)
+*Out 3's SOURCE. The panel shows the six outs' voltages about 0 V, the out being edited underlined.*
 
 | Item | Range | Default | What it does |
 |---|---|---|---|
-| `OUT` | 1-6, CL, CR | 1 | Which out the next items edit |
-| `SOURCE` | OFF, GR LO/MD/HI/LIM, DIFF L/M/H, ENV, RANDOM, IN/OUT LVL, BEAT, BAR | | What it sends. The clock outs choose from CLOCK, GLITCH, BEAT and BAR |
-| `POLARITY` | + / − / ± | | Positive, negative or both ways |
-| `OFFSET` | −5 … +5 V | 0 | Added voltage |
+| `OUT` | 1 … 6 | 1 | Which out the next three items edit. The header names it: `3 SOURCE` |
+| `SOURCE` | OFF, GR LO/MD/HI/LIM, DIFF L/M/H, ENV, RANDOM, IN/OUT LVL, BEAT, BAR | GR LO, MD, HI, LIM, ENV, RANDOM (outs 1-6) | What the out sends. OFF sends OFFSET alone, a fixed voltage |
+| `POLARITY` | 0-5V / +-5V / 0--5V / INV | 0-5V (out 6 +-5V) | How the source becomes volts: 0 to +5 V, −5 to +5 V, 0 to −5 V, or +5 down to 0 V |
+| `OFFSET` | -5.0 … +5.0 V | 0.0 | Added after POLARITY. The jack stops at ±5 V |
+| `CLOCK R` | OFF / GLITCH / BEAT / BAR / CLOCK | GLITCH | **CLOCK R**'s gate: high while a glitch plays, a 10 ms pulse on every beat or on each bar's first beat, or the same clock as **CLOCK L** |
+
+**CLOCK L** sends the clock `CLK OUT` sets on [CLOCK](#clock). These settings belong to your rig: saved with the state, never in a preset.
 
 ## MIDI
 

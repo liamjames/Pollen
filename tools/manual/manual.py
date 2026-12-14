@@ -44,7 +44,7 @@ CHAPTERS = ["01-meet-pollen.md", "02-install.md", "03-first-patch.md", "04-playi
 
 # ---- the parameter table --------------------------------------------------------------------
 UNITS = {0: "", 1: "dB", 2: "Hz", 3: "ms", 4: "%", 5: "", 6: "min", 7: "s", 8: "dB/oct", 9: "dB/s",
-         10: "BPM", 11: "beats"}
+         10: "BPM", 11: "beats", 12: "V"}
 F_KNOB, F_PRESET, F_BAND, F_DETAIL = 1, 8, 64, 512
 PAGE_NUM = {"HOME": 1, "MATCH": 2, "CLOCK": 4, "TONE": 5, "COMP": 6, "SAT": 7, "LIMIT": 8,
             "CV": 9, "KNOBS": 10, "PRESETS": 11, "SYSTEM": 12, "DEBUG": 13}
@@ -126,10 +126,11 @@ def pages():
              items=[item("SLOT", "F1-F8 factory, U1-U16 user", order=0), item("TAKE", "ALL / SOUND / TARGET", "ALL", order=0.5),
                     item("LOAD", "three turns", order=1),
                     item("SAVE", "three turns, user slots only", order=2)]),
-        dict(name="CV", tag="CV", img="cv-out.png", status="v0.5", what="Routes the six CV outs and two clock outs.",
-             items=[item("OUT", "1-6, CL, CR", "1", True, 0),
-                    item("SOURCE", "OFF, GR LO/MD/HI/LIM, DIFF L/M/H, ENV, RANDOM, IN/OUT LVL, BEAT, BAR", "", True, 1),
-                    item("POLARITY", "+ / − / ±", "", True, 2), item("OFFSET", "−5 … +5 V", "0", True, 3)]),
+        dict(name="CV", tag="CV", img="cv.png", what="What the six CV outs and Clock R send.",
+             items=with_items("CV", [item("OUT", "1 … 6", "1", order=0)],
+                              patch={"SOURCE": dict(rng="OFF, GR LO/MD/HI/LIM, DIFF L/M/H, ENV, RANDOM, IN/OUT LVL, BEAT, BAR",
+                                                    dflt="GR LO, MD, HI, LIM, ENV, RANDOM (outs 1-6)"),
+                                     "POLARITY": dict(dflt="0-5V (out 6 +-5V)")})),
         dict(name="MIDI", tag="MID", img="midi.png", status="v0.5", what="CC learn and program change on the TRS jack.",
              items=[item("CHANNEL", "1-16 / OMNI", "1", True, 0), item("LEARN", "OFF / ON", "OFF", True, 1),
                     item("CLEAR LEARN", "three turns", "", True, 2), item("PROG CHANGE", "OFF / ON", "ON", True, 3)]),
@@ -212,16 +213,16 @@ KNOBS = [("K1", "META 1", "TYPE", "the ten glitch types, then RANDOM · ⇧ GRID
          ("K8", "MIX", "WIDTH", "0 … 200%, centred · ⇧ the glitch's filter"),
          ("ML", "LFO ADJ", "IN", "silent, −48 … +12 dB, unity at 80% · no CV"),
          ("MR", "DELAY ADJ", "LIMIT", "0 … 30 dB into the limiter · no CV")]
-OUTS = [("CV 1", "LFO 1", "GR LO", "gain reduction, low band", "v0.5"),
-        ("CV 2", "LFO 2", "GR MID", "gain reduction, mid band", "v0.5"),
-        ("CV 3", "LFO 3", "GR HI", "gain reduction, high band", "v0.5"),
-        ("CV 4", "LFO 4", "GR LIM", "limiter gain reduction", "v0.5"),
-        ("CV 5", "LFO 5", "ENV", "repeat envelope, 0 … +5 V", ""),
-        ("CV 6", "LFO 6", "RANDOM", "new value each glitch, 0 … +5 V", ""),
+OUTS = [("CV 1", "LFO 1", "GR LO", "gain reduction, low band · any source (CV page)", ""),
+        ("CV 2", "LFO 2", "GR MID", "gain reduction, mid band · any source", ""),
+        ("CV 3", "LFO 3", "GR HI", "gain reduction, high band · any source", ""),
+        ("CV 4", "LFO 4", "GR LIM", "limiter gain reduction · any source", ""),
+        ("CV 5", "LFO 5", "ENV", "repeat envelope, 0 … +5 V · any source", ""),
+        ("CV 6", "LFO 6", "RANDOM", "new value each glitch, ±5 V · any source", ""),
         ("CL", "L TIME out", "CLOCK OUT", "CLK OUT division, 0 / +5 V", ""),
-        ("CR", "R TIME out", "GLITCH GATE", "high while a glitch plays", "")]
-FLOW = [("IN L/R", None), ("IN", "ML"), ("GATE", ""), ("GLITCH", "K1 K2 FRZ"), ("TONE", "K3-K5"), ("COMP", "K6"),
-        ("SAT", "K7"), ("WIDTH", "K8"), ("LIMIT", "MR"), ("OUT L/R", None)]
+        ("CR", "R TIME out", "GLITCH GATE", "CLOCK R: glitch, beat, bar or clock", "")]
+FLOW = [("IN L/R", None), ("IN", "ML"), ("GATE", ""), ("GLITCH", "K1 K2 FRZ"), ("SAT", "K7"), ("TONE", "K3-K5"),
+        ("COMP", "K6"), ("WIDTH", "K8"), ("LIMIT", "MR"), ("OUT L/R", None)]
 COLS = [["HOME", "MATCH", "CLOCK"], ["TONE", "COMP", "SAT"], ["LIMIT", "PRESETS", "CV"],
         ["MIDI", "KNOBS", "SYSTEM", "DEBUG"]]
 
@@ -309,7 +310,7 @@ def quick_reference(version):
 <li><b>Small square</b> left of the pips: a glitch is playing.</li>
 <li>A turned knob shows itself and its target for 1.2 s (KNOB POP).</li></ul>
 <img src="img/touch-low.png" alt="Touch view with a target" class="mini"></section></div>
-<footer class="qf"><span><i class="ms">v0.5</i> CV routing and MIDI, planned</span><span>github.com/liamjames/pollen · docs/manual</span></footer>
+<footer class="qf"><span><i class="ms">v0.5</i> MIDI, planned</span><span>github.com/liamjames/pollen · docs/manual</span></footer>
 </div></div>'''
     side_b = f'''<div class="sheet" id="sheetB"><div class="sh">
 <header class="qh b"><div><h3>Quick reference · every page</h3>

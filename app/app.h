@@ -98,6 +98,7 @@ void            ClockInit(float sample_rate, float cycles_per_sample);
 core::ClockView ClockBlock(int size, int latency, dsp::glitch::GridIn& grid,
                            dsp::glitch::GateIn& freeze); // latency: the engine's, in samples
 void            GateStampsInterrupt();
+extern volatile bool clock_l_high; // Clock L's gate as ClockBlock last set it (CLOCK R = CLOCK mirrors it)
 
 // match.cpp (M7, docs/plans/TARGETS.md): the rolling targets and the target in use. The
 // callback pushes 5 ms windows (core::match::WindowSum) into match_ring; the main loop's
@@ -112,6 +113,11 @@ extern MatchRing       match_ring;
 void                   InitMatch();
 void                   RunMatch(ui::Ui& ui, uint32_t now, const core::Meters& m, const float* live);
 bool                   ChooseRefTarget(int k);
+// The EQ's frequencies drift to fit the target in use (after a new one loads).
+void                   FitBands();
+// The CV outs' DIFF L / M / H: the target minus the output in each compressor band, dB,
+// worked out by RunMatch (4 a second), read by the callback (0 with no target).
+extern volatile float  cv_diff_db[3];
 core::Target&          CurrentTarget();
 void                   SetTarget(const core::Target& t, int32_t from);
 void                   BootTarget();

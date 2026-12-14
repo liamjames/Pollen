@@ -20,7 +20,7 @@ Pollen uses the Kali's controls for different jobs from the stock firmware, so t
 | Right encoder | | **VALUE** |
 | SYNC button and jack | SYNC | **CLOCK / TAP** |
 | FREEZE button and jack | FREEZE | **GLITCH** |
-| CV outs 1-4 | LFO 1-4 | **GR LO**, **GR MID**, **GR HI**, **GR LIM** *(from v0.5)* |
+| CV outs 1-4 | LFO 1-4 | **GR LO**, **GR MID**, **GR HI**, **GR LIM** |
 | CV out 5 | LFO 5 | **ENV** |
 | CV out 6 | LFO 6 | **RANDOM** |
 | Clock out L | L TIME | **CLOCK OUT** |

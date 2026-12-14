@@ -12,6 +12,8 @@
 
 namespace pollen::app
 {
+volatile bool clock_l_high = false;
+
 namespace
 {
     core::ClockTracker tracker;
@@ -101,7 +103,8 @@ core::ClockView ClockBlock(int size, int latency, dsp::glitch::GridIn& grid, dsp
                               : static_cast<double>(store.Physical(ParamId::kClockDelay)) * 0.001 * static_cast<double>(fs);
     const int     bar   = grid.bar;
     const auto   div   = static_cast<core::ClockDiv>(store.Get(ParamId::kClockOut));
-    hw.SetClockOut(kali::CLOCK_L, clock_out.Process(tracker, sample_now, div, bar, delay));
+    clock_l_high = clock_out.Process(tracker, sample_now, div, bar, delay);
+    hw.SetClockOut(kali::CLOCK_L, clock_l_high);
 
     core::ClockView v = core::MakeView(tracker, sample_now, bar);
     v.delay_ms        = static_cast<float>(delay * 1000.0 / static_cast<double>(fs));

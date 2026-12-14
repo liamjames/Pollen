@@ -27,7 +27,7 @@ The pages form a ring. **PAGE turn** moves round it, and HOME is one turn from M
 HOME ─ MATCH ─ CLOCK ─ TONE ─ COMP ─ SAT ─ LIMIT ─ PRESETS ─ CV ─ MIDI ─ KNOBS ─ SYSTEM ─ (HOME)
 ```
 
-The order follows a set: watch and match, then shape the sound, then load a preset, then the rig's setup at the far end. CV and MIDI join the ring in v0.5; DEBUG joins it when you switch it on (SYSTEM → `DEBUG PAGE`). The glitch has no page: it's all on **FREEZE** and the knobs.
+The order follows a set: watch and match, then shape the sound, then load a preset, then the rig's setup at the far end. MIDI joins the ring in v0.5; DEBUG joins it when you switch it on (SYSTEM → `DEBUG PAGE`). The glitch has no page: it's all on **FREEZE** and the knobs.
 
 While you turn **PAGE**, the top of the screen shows the ring: the page you're on in the middle, two pages either side, and a dot for every page underneath, so you can see how far round you are. It goes 1.5 seconds after you stop.
 
@@ -111,7 +111,7 @@ A knob that keeps moving for more than 2 seconds without a 1-second rest (an LFO
 
 ## Targets
 
-A **target** is what a reference mix measured: its spectrum, the balance of its low, mid and high bands, its crest (peak to loudness), its width and how hard each compressor band works. MATCH has a list of them, one for each reference track Pollen was tuned on, by name; a preset can also carry its own ([MATCH](05-pages.md#match)). A track can't show how hard its compressor worked, so with a track's target COMP and BALANCE aim at the loaded preset's gain reduction.
+A **target** is what a reference mix measured: its spectrum, the balance of its low, mid and high bands, its crest (peak to loudness), its width and how hard each compressor band works. MATCH has a list of them, one for each reference track Pollen was tuned on, by name; a preset can also carry its own ([MATCH](05-pages.md#match)). Picking one also sends the EQ's three frequencies drifting, over a few seconds, to where the bands fit it best. A track can't show how hard its compressor worked, so with a track's target COMP and BALANCE aim at the loaded preset's gain reduction.
 
 While you play, Pollen listens to the last 8 seconds of your mix through the chain and works out, four times a second, where each mastering knob would have to sit to meet the target. These are the knobs' **targets**:
 
