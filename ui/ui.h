@@ -1235,7 +1235,7 @@ class Ui
             return t - core::kTargetRef0 + 1;
         return -1;
     }
-    // A list entry's name: `NONE`, `RETINA`.
+    // A list entry's name: `NONE`, `CHASE`.
     static const char* ChoiceName(int choice)
     {
         return choice >= 1 && choice <= core::kNumRefTargets ? core::kRefTargets[choice - 1].name : "NONE";

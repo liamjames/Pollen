@@ -39,7 +39,7 @@ Pick the target, and the one-shot MATCH. Tag `MAT`. [Targets](04-playing.md#targ
 ![MATCH, TARGET](img/match-target.png)
 *TARGET: FROTH's target is in use; the panel lists the ones either side.*
 
-**Picking a target.** `TARGET` is a list: `NONE`, then a target for each of the reference tracks Pollen was tuned on, each with a name that hints at its track (`RETINA`, `VENETIAN`, `GREEN RUSH` ...). Turn **VALUE** and the knobs' targets change at once, with no confirm. The list wraps round.
+**Picking a target.** `TARGET` is a list: `NONE`, then a target for each of the reference tracks Pollen was tuned on, named mostly by artist or genre and listed alphabetically (`CHASE`, `DRUQZ`, `FOLKTRONIC1` ... `SNARES 2`). Turn **VALUE** and the knobs' targets change at once, with no confirm. The list wraps round.
 
 **The EQ's frequencies follow.** Once Pollen has heard a few seconds of music, `LOW FREQ`, `MID FREQ` and `HIGH FREQ` drift over 3 seconds to where the bands best fit the new target, each within its range, so the gain knobs have the right frequencies to work with. They stay where they are if that wouldn't fit clearly better. Turn one by hand while it drifts and that one stops. The same happens when PRESETS → `TAKE` `TARGET` loads another preset's target. The panel shows the targets either side, the one in use inverse.
 
