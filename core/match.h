@@ -192,6 +192,12 @@ inline ToneGains FitTone(const float* diff, const bool* valid, const ToneBands& 
 // passes) tries every candidate in its range 1/6 octave apart, with the four gains refitted
 // for each (detail::FitJoint), and keeps the one with the smallest residual. Nothing moves
 // unless the result fits clearly better (10% less residual) than the bands as they were. One candidate per Step(): the main loop spreads the work (each is one FitTone).
+//
+// The bands keep apart (the user, 2026-12-14: a fit once took MID to 100 Hz, and the next
+// target pulled two bands into the mids together): LOW, MID and HIGH stay in that order,
+// each at least kMinGapOct above the one below. A candidate closer than that isn't tried,
+// and bands that start closer (set by hand, or by an older build's fit) are first spread
+// apart, so the result is always spaced, even when nothing else moves.
 struct BandRanges
 {
     double low_lo = 30.0, low_hi = 300.0, mid_lo = 100.0, mid_hi = 7900.0, high_lo = 2000.0, high_hi = 16000.0;
@@ -203,8 +209,44 @@ class BandFit
     static constexpr double kStep = 1.122462048309373; // 2^(1/6)
     static constexpr int    kPasses = 3;
     static constexpr double kFitLoHz = 40.0, kFitHiHz = 12000.0;
+    static constexpr double kMinGapOct = 2.0; // a +6 dB band shows about 0.8 dB at its neighbour (1.5 dB at 1.5 octaves)
+    static constexpr double kMinGap    = 4.0;                // 2^kMinGapOct
 
     BandFit() {}
+
+    // LOW, MID, HIGH in order, each kMinGap above the last (a tiny tolerance for the
+    // parameters' rounding).
+    static bool Spaced(const ToneBands& b)
+    {
+        return b.mid_hz >= b.low_hz * kMinGap * 0.999 && b.high_hz >= b.mid_hz * kMinGap * 0.999;
+    }
+    // b within the ranges and spaced, moving as little as it can: MID up from LOW, HIGH up
+    // from MID; if HIGH runs out of range, it comes back down and pushes MID and LOW down.
+    static ToneBands Spread(ToneBands b, const BandRanges& r)
+    {
+        auto clamp = [](double x, double lo, double hi) { return x < lo ? lo : x > hi ? hi : x; };
+        b.low_hz  = clamp(b.low_hz, r.low_lo, r.low_hi);
+        b.mid_hz  = clamp(b.mid_hz, r.mid_lo, r.mid_hi);
+        b.high_hz = clamp(b.high_hz, r.high_lo, r.high_hi);
+        if(b.mid_hz < b.low_hz * kMinGap)
+            b.mid_hz = b.low_hz * kMinGap;
+        if(b.mid_hz > r.mid_hi)
+        {
+            b.mid_hz = r.mid_hi;
+            b.low_hz = b.mid_hz / kMinGap < b.low_hz ? b.mid_hz / kMinGap : b.low_hz;
+        }
+        if(b.high_hz < b.mid_hz * kMinGap)
+            b.high_hz = b.mid_hz * kMinGap;
+        if(b.high_hz > r.high_hi)
+        {
+            b.high_hz = r.high_hi;
+            if(b.mid_hz > b.high_hz / kMinGap)
+                b.mid_hz = b.high_hz / kMinGap;
+            if(b.low_hz > b.mid_hz / kMinGap)
+                b.low_hz = b.mid_hz / kMinGap;
+        }
+        return b;
+    }
 
     // diff and gains as FitTone takes them; b: the bands in place while it was measured.
     void Start(const float* diff, const bool* valid, const ToneBands& b, const ToneGains& now, const BandRanges& r,
@@ -220,9 +262,10 @@ class BandFit
         }
         r_ = r;
         range_ = range;
-        best_b_ = b;
-        start_b_ = b;
-        best_e_ = Residual(b);
+        const ToneBands s = Spread(b, r); // the bands as they were, spaced
+        best_b_ = s;
+        start_b_ = s;
+        best_e_ = Residual(s);
         start_e_ = best_e_;
         pass_ = 0;
         band_ = 0;
@@ -240,18 +283,21 @@ class BandFit
             return true;
         ToneBands t = best_b_;
         Hz(t, band_)  = f_;
-        const double e = Residual(t);
         ++steps_;
-        if(e < band_best_e_ || band_first_)
+        if(Spaced(t)) // too close to a neighbour: not a candidate
         {
-            band_best_e_ = e;
-            band_best_f_ = f_;
-            band_first_  = false;
+            const double e = Residual(t);
+            if(e < band_best_e_ || band_first_)
+            {
+                band_best_e_ = e;
+                band_best_f_ = f_;
+                band_first_  = false;
+            }
         }
         f_ *= kStep;
         if(f_ > Hi(band_) * 1.0001)
         {
-            if(band_best_e_ < cur_e_)
+            if(!band_first_ && band_best_e_ < cur_e_)
             {
                 Hz(best_b_, band_) = band_best_f_;
                 cur_e_             = band_best_e_;

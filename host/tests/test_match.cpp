@@ -498,11 +498,11 @@ TEST(match_rolling_through_the_engine)
 
 TEST(match_band_fit_finds_the_frequencies)
 {
-    // A target that differs from the live by a low shelf at 60 Hz (+6 dB), a bell at 2.5 kHz
+    // A target that differs from the live by a low shelf at 60 Hz (+6 dB), a bell at 1.2 kHz
     // (-4 dB, Q 0.7) and a high shelf at 6 kHz (+4 dB), measured with the bands at 100 Hz,
-    // 1 kHz and 8 kHz, gains flat: the fit moves each frequency to within 1/6 octave of
+    // 600 Hz and 10 kHz, gains flat: the fit moves each frequency to within 1/6 octave of
     // the real one and the residual falls.
-    m::ToneBands real{60.0, 2500.0, 0.7, 6000.0}, now{100.0, 1000.0, 0.7, 8000.0};
+    m::ToneBands real{60.0, 1200.0, 0.7, 6000.0}, now{100.0, 600.0, 0.7, 10000.0};
     const m::ToneGains g{0.0, 6.0, -4.0, 4.0};
     float diff[kCols];
     for(int c = 0; c < kCols; ++c)
@@ -514,12 +514,12 @@ TEST(match_band_fit_finds_the_frequencies)
     {
     }
     const m::ToneBands b = f.Result();
-    METRIC("band fit: LOW %.0f Hz (60), MID %.0f Hz (2500), HIGH %.0f Hz (6000); residual %.2f -> %.2f dB RMS in %d "
+    METRIC("band fit: LOW %.0f Hz (60), MID %.0f Hz (1200), HIGH %.0f Hz (6000); residual %.2f -> %.2f dB RMS in %d "
            "steps",
            b.low_hz, b.mid_hz, b.high_hz, f.StartRms(), f.ResultRms(), f.Steps());
     auto oct = [](double a, double x) { return std::fabs(std::log2(a / x)); };
     CHECK(f.Done() && guard < 1000);
-    CHECK(oct(b.low_hz, 60.0) <= 1.0 / 6.0 + 1e-6 && oct(b.mid_hz, 2500.0) <= 1.0 / 6.0 + 1e-6
+    CHECK(oct(b.low_hz, 60.0) <= 1.0 / 6.0 + 1e-6 && oct(b.mid_hz, 1200.0) <= 1.0 / 6.0 + 1e-6
           && oct(b.high_hz, 6000.0) <= 1.0 / 6.0 + 1e-6);
     CHECK(f.ResultRms() < 0.3 * f.StartRms());
 
@@ -528,5 +528,72 @@ TEST(match_band_fit_finds_the_frequencies)
     while(!f.Step())
     {
     }
-    CHECK(f.Result().low_hz == 60.0 && f.Result().mid_hz == 2500.0 && f.Result().high_hz == 6000.0);
+    CHECK(f.Result().low_hz == 60.0 && f.Result().mid_hz == 1200.0 && f.Result().high_hz == 6000.0);
+}
+
+TEST(match_band_fit_keeps_the_bands_apart)
+{
+    // The user, 2026-12-14: one target took MID to about 100 Hz, the next pulled two bands
+    // into the mids together. Whatever the target and wherever the bands start, the result
+    // keeps LOW < MID < HIGH, each at least two octaves above the one below, within range.
+    auto oct = [](double a, double x) { return std::log2(a / x); };
+    const m::BandRanges r;
+
+    // the case on the module: LOW 60 Hz, MID dragged down to 100 Hz; the target wants a low
+    // shelf and a bell both around 300-400 Hz
+    {
+        const m::ToneBands real{300.0, 400.0, 0.7, 8000.0}, now{60.0, 100.0, 0.7, 8000.0};
+        const m::ToneGains g{0.0, 5.0, 4.0, -3.0};
+        float diff[kCols];
+        for(int c = 0; c < kCols; ++c)
+            diff[c] = float(m::ToneDb(real, g, core::ScopeColumnHz(c)));
+        m::BandFit f;
+        f.Start(diff, nullptr, now, m::ToneGains{}, r);
+        while(!f.Step())
+        {
+        }
+        const m::ToneBands b = f.Result();
+        METRIC("band fit from MID at 100 Hz, target bands at 300 / 400 Hz: LOW %.0f, MID %.0f, HIGH %.0f Hz (gaps %.2f, "
+               "%.2f octaves)",
+               b.low_hz, b.mid_hz, b.high_hz, oct(b.mid_hz, b.low_hz), oct(b.high_hz, b.mid_hz));
+        CHECK(m::BandFit::Spaced(b));
+    }
+
+    // random targets and starts, half of the starts too close together
+    uint32_t seed = 12345u;
+    auto     rnd  = [&](double lo, double hi) {
+        seed = seed * 1664525u + 1013904223u;
+        return lo * std::pow(hi / lo, double(seed >> 8) / double(1u << 24));
+    };
+    auto gain = [&] { return rnd(1.0, 13.0) - 7.0; };
+    int  bad = 0, moved = 0, worst_steps = 0;
+    double min_gap = 99.0;
+    for(int k = 0; k < 60; ++k)
+    {
+        const m::ToneBands real{rnd(30, 300), rnd(100, 7900), 0.7, rnd(2000, 16000)};
+        m::ToneBands       now{rnd(30, 300), rnd(100, 7900), 0.7, rnd(2000, 16000)};
+        if(k % 2)
+            now.mid_hz = now.low_hz * rnd(1.1, 2.0); // a start on top of LOW
+        const m::ToneGains g{0.0, gain(), gain(), gain()};
+        float diff[kCols];
+        for(int c = 0; c < kCols; ++c)
+            diff[c] = float(m::ToneDb(real, g, core::ScopeColumnHz(c)));
+        m::BandFit f;
+        f.Start(diff, nullptr, now, m::ToneGains{}, r);
+        while(!f.Step())
+        {
+        }
+        const m::ToneBands b = f.Result();
+        const bool in_range = b.low_hz >= r.low_lo * 0.999 && b.low_hz <= r.low_hi * 1.001 && b.mid_hz >= r.mid_lo * 0.999
+                              && b.mid_hz <= r.mid_hi * 1.001 && b.high_hz >= r.high_lo * 0.999
+                              && b.high_hz <= r.high_hi * 1.001;
+        bad += !(m::BandFit::Spaced(b) && in_range);
+        moved += b.low_hz != now.low_hz || b.mid_hz != now.mid_hz || b.high_hz != now.high_hz;
+        worst_steps = std::max(worst_steps, f.Steps());
+        min_gap     = std::min(min_gap, std::min(oct(b.mid_hz, b.low_hz), oct(b.high_hz, b.mid_hz)));
+    }
+    METRIC("band fit, 60 random targets (half starting with MID on LOW): %d unspaced or out of range, closest gap %.2f "
+           "octaves, %d moved, at most %d candidates",
+           bad, min_gap, moved, worst_steps);
+    CHECK(bad == 0 && min_gap >= 2.0 - 0.01);
 }
