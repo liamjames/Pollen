@@ -51,9 +51,12 @@ namespace detail
     // One control's gain fitted to `want` (dB per column) by least squares over the
     // columns [c0, c1], everything else held at `g`. Gauss-Newton on the exact response,
     // three steps (the shelves' dB is close to linear in their gain, so it converges in two).
+    // ridge: a pull towards 0 dB (in the units of the sum of squared slopes, one column at
+    // full slope = 1), so that a control whose shape barely reaches the columns it is fitted
+    // on doesn't run to its end for a small difference there.
     template <typename Pick>
     double FitOne(const ToneBands& b, ToneGains g, Pick pick, const float* want, const bool* valid, int c0, int c1,
-                  double lo, double hi)
+                  double lo, double hi, double ridge = 0.0)
     {
         double& x = pick(g);
         for(int it = 0; it < 3; ++it)
@@ -72,6 +75,8 @@ namespace detail
                 num += d * (static_cast<double>(want[c]) - y0);
                 den += d * d;
             }
+            num -= ridge * x;
+            den += ridge;
             if(den <= 1e-12)
                 break;
             x += num / den;
@@ -157,34 +162,102 @@ namespace detail
     }
 } // namespace detail
 
-// FitTone on `want`, the response that would remove the difference (dB per column).
-inline ToneGains FitToneWant(const float* want, const bool* valid, const ToneBands& b, double range = 18.0)
+// FitTone on `want`, the response that would remove the difference (dB per column). ridge
+// damps LOW, MID and HIGH (detail::FitOne), not TILT, whose shape spans its whole range.
+inline ToneGains FitToneWant(const float* want, const bool* valid, const ToneBands& b, double range = 18.0,
+                             double ridge = 0.0)
 {
     ToneGains g; // flat, then each control in turn
     g.tilt = detail::FitOne(
         b, g, [](ToneGains& t) -> double& { return t.tilt; }, want, valid, detail::ColOf(200.0),
-        detail::ColOf(5000.0), -range, range);
+        detail::ColOf(5000.0), -range, range); // TILT reaches all its columns: undamped
     g.low = detail::FitOne(
         b, g, [](ToneGains& t) -> double& { return t.low; }, want, valid, 0, detail::ColOf(b.low_hz * 2.83),
-        -range, range);
+        -range, range, ridge);
     g.high = detail::FitOne(
         b, g, [](ToneGains& t) -> double& { return t.high; }, want, valid, detail::ColOf(b.high_hz / 2.83),
-        detail::kCols - 1, -range, range);
+        detail::kCols - 1, -range, range, ridge);
     const double w = std::pow(2.0, 1.0 / b.mid_q); // about the bell's width either side
     g.mid          = detail::FitOne(
         b, g, [](ToneGains& t) -> double& { return t.mid; }, want, valid, detail::ColOf(b.mid_hz / w),
-        detail::ColOf(b.mid_hz * w), -range, range);
+        detail::ColOf(b.mid_hz * w), -range, range, ridge);
     return g;
 }
 
-inline ToneGains FitTone(const float* diff, const bool* valid, const ToneBands& b, const ToneGains& now,
-                         double range = 18.0)
+// The tone controls' mean response (dB) over the columns ToneDiff matches levels on
+// (100 Hz-5 kHz, valid ones). ToneDiff's level match takes the EQ's own level change out of
+// the difference, so the response that would remove it is the EQ's shape less this mean:
+// otherwise each fit starts from the last one's level, and a cut (or boost) in the mids
+// carries into the next fit as a cut everywhere, compounding until the gains reach their
+// ends (the user, 2026-12-16: bands pulled as low as they go).
+inline double NormMeanDb(const ToneBands& b, const ToneGains& g, const bool* valid)
 {
-    float want[detail::kCols];
-    for(int c = 0; c < detail::kCols; ++c) // the response that would remove the difference
-        want[c] = static_cast<float>(ToneDb(b, now, ScopeColumnHz(c)) + static_cast<double>(diff[c]));
-    return FitToneWant(want, valid, b, range);
+    double s = 0.0;
+    int    n = 0;
+    for(int c = 0; c < ScopeData::kColumns; ++c)
+        if(InNormBand(c) && (valid == nullptr || valid[c]))
+        {
+            s += ToneDb(b, g, ScopeColumnHz(c));
+            ++n;
+        }
+    return n > 0 ? s / n : 0.0;
 }
+
+inline ToneGains FitTone(const float* diff, const bool* valid, const ToneBands& b, const ToneGains& now,
+                         double range = 18.0, double ridge = 0.0)
+{
+    float        want[detail::kCols];
+    const double mean = NormMeanDb(b, now, valid);
+    for(int c = 0; c < detail::kCols; ++c) // the response that would remove the difference
+        want[c] = static_cast<float>(ToneDb(b, now, ScopeColumnHz(c)) - mean + static_cast<double>(diff[c]));
+    return FitToneWant(want, valid, b, range, ridge);
+}
+
+// What the analyser's 8 s average holds of the tone controls (the user, 2026-12-16: after
+// MATCH the targets ran on past where they should stop). The average takes a while to hear
+// a change of the EQ; the targets are worked out from it as if it held the EQ as set now,
+// so for its first seconds a target asked for the change again on top of itself (about
+// half again 6 s after a move, when the targets come back), and a second MATCH, or a
+// hand following the ticks, went past it towards the gain's end. EqAverage follows the
+// response the way the average does (a one-pole on its power, the analyser's time), and
+// Correct() puts the live average where it would be had the EQ always been as it is now.
+class EqAverage
+{
+  public:
+    EqAverage() {}
+    void Reset() { has_ = false; }
+
+    // Every dt_s seconds, the tone controls as they are.
+    void Update(const ToneBands& b, const ToneGains& g, float dt_s, float avg_s)
+    {
+        const double a = 1.0 - std::exp(-static_cast<double>(dt_s) / static_cast<double>(avg_s));
+        for(int c = 0; c < ScopeData::kColumns; ++c)
+        {
+            const double p = std::pow(10.0, ToneDb(b, g, ScopeColumnHz(c)) / 10.0);
+            p_[c]          = has_ ? p_[c] + (p - p_[c]) * a : p;
+        }
+        has_ = true;
+    }
+
+    // live (the analyser's average, untilted dB) as if the EQ had been at b, g all along.
+    void Correct(const float* live, const ToneBands& b, const ToneGains& g, float* out) const
+    {
+        for(int c = 0; c < ScopeData::kColumns; ++c)
+        {
+            if(!has_ || live[c] <= ScopeData::kFloorDb + 1.0f)
+            {
+                out[c] = live[c];
+                continue;
+            }
+            const double now = ToneDb(b, g, ScopeColumnHz(c));
+            out[c]           = static_cast<float>(static_cast<double>(live[c]) + now - 10.0 * std::log10(p_[c]));
+        }
+    }
+
+  private:
+    double p_[ScopeData::kColumns] = {};
+    bool   has_                    = false;
+};
 
 // The EQ's frequencies fitted to a target (the user, 2026-12-13: when a new target loads,
 // LOW FREQ, MID FREQ and HIGH FREQ drift to where the bands best fit it, so nobody has to
@@ -252,12 +325,13 @@ class BandFit
     void Start(const float* diff, const bool* valid, const ToneBands& b, const ToneGains& now, const BandRanges& r,
                double range = 12.0)
     {
+        const double mean = NormMeanDb(b, now, valid); // as FitTone
         for(int c = 0; c < detail::kCols; ++c)
         {
             // not the extremes: sub-bass and the top octave differ between any two masters
             // (and an MP3's top stops at 16 kHz), and would pull the shelves to their ends
             const double hz = ScopeColumnHz(c);
-            want_[c]  = static_cast<float>(ToneDb(b, now, hz) + static_cast<double>(diff[c]));
+            want_[c]  = static_cast<float>(ToneDb(b, now, hz) - mean + static_cast<double>(diff[c]));
             valid_[c] = (valid == nullptr || valid[c]) && hz >= kFitLoHz && hz <= kFitHiHz;
         }
         r_ = r;
@@ -646,6 +720,10 @@ class Rolling
   public:
     static constexpr float kGateDb = 20.0f, kSeconds = 8.0f, kWindowS = 0.005f;
     static constexpr float kToneRange = 12.0f, kCompMax = 36.0f, kBalanceMax = 12.0f, kLimitMax = 30.0f;
+    // The tone fit's damping (FitOne's ridge; the user, 2026-12-16: light). On the reference
+    // tracks against each other it took the gains at their ends after one MATCH from 39 of
+    // 256 to 11, for 0.06 dB more residual (host/match_sim.cpp).
+    static constexpr double kToneRidge = 3.0;
 
     Rolling() { Clear(); }
 
@@ -834,7 +912,9 @@ class Rolling
         float         diff[kCols];
         if(!ToneDiff(t, in.live, diff, valid))
             return;
-        const ToneGains g  = FitTone(diff, valid, in.bands, in.gains, 18.0);
+        for(int c = 0; c < kCols; ++c) // not the extremes, as the band fit (BandFit::Start)
+            valid[c] = valid[c] && ScopeColumnHz(c) >= BandFit::kFitLoHz && ScopeColumnHz(c) <= BandFit::kFitHiHz;
+        const ToneGains g  = FitTone(diff, valid, in.bands, in.gains, 18.0, kToneRidge);
         const double    v[4] = {g.low, g.mid, g.high, g.tilt};
         const int       id[4] = {kTargetLow, kTargetMid, kTargetHigh, kTargetTilt};
         for(int k = 0; k < 4; ++k)
