@@ -10,6 +10,7 @@
 #   make manual-check            the manual against the code: ranges, defaults, screens, every parameter
 #   make manual-update           copy the manual's screens into docs/manual/img, regenerate its appendix
 #   make match                   build/host/match: the rolling targets on real tracks (measure, drill, comp)
+#   make match-sim               build/host/match_sim: the module's MATCH loop on a track (targets, band fit, MATCH presses)
 #   make ref-targets             core/ref_targets.h, MATCH's built-in targets, from the reference tracks (ffmpeg)
 #   make renders                 the listening corpus (tools/make_corpus.py) through every preset -> build/renders
 #   make glitch-renders          the corpus's drums and mix through every glitch type, held, at VARIATION
@@ -36,7 +37,7 @@ TEST_SRC  := $(filter-out host/tests/strict_check.cpp,$(TEST_SRC))
 HEADERS   := $(wildcard dsp/*.h dsp/*/*.h core/*.h ui/*.h host/tests/*.h host/*.h)
 
 
-.PHONY: host-test strict arm-check arm-test render match ref-targets renders glitch-renders screens manual manual-check manual-update manual-pdf cpu-host cpu-emu firmware libdaisy flash clean
+.PHONY: host-test strict arm-check arm-test render match match-sim ref-targets renders glitch-renders screens manual manual-check manual-update manual-pdf cpu-host cpu-emu firmware libdaisy flash clean
 
 host-test: $(BUILD)/tests strict
 	$(BUILD)/tests
@@ -70,6 +71,12 @@ $(BUILD)/render: host/render.cpp $(HEADERS)
 	$(CXX) $(TOOL_FLAGS) -o $@ host/render.cpp -lm
 
 match: $(BUILD)/match
+
+match-sim: $(BUILD)/match_sim
+
+$(BUILD)/match_sim: host/match_sim.cpp $(HEADERS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(TOOL_FLAGS) -o $@ host/match_sim.cpp -lm
 
 ref-targets: $(BUILD)/match
 	tools/ref_targets.sh $(REFS)
