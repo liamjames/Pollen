@@ -34,6 +34,7 @@
 #include "ui/canvas.h"
 #include "ui/format.h"
 #include "ui/input.h"
+#include "ui/saver.h"
 #include "ui/splash.h"
 #include "ui/touch.h"
 #include "ui/widgets.h"
@@ -239,6 +240,8 @@ class Ui
         const int k = watch_.Update(now, pos);
         if(k < 0)
             return;
+        saving_ = false; // a knob wakes the saver; it has moved the sound, so its touch view shows
+        awake_  = now;
         switch(store_.Get(ParamId::kKnobPop))
         {
             case 0: // TOUCH
@@ -269,6 +272,13 @@ class Ui
 
     void Input(const Event& e, uint32_t now)
     {
+        if(waking_ || saving_) // the touch that woke the saver does nothing else
+        {
+            saving_ = false;
+            awake_  = now;
+            return;
+        }
+        awake_ = now;
         Refresh();
         touch_until_ = now; // the encoders work on the page: show it
         last_input_  = now;
@@ -307,6 +317,40 @@ class Ui
         }
     }
 
+    // The screen saver (UX.md, Live-use details; ui/saver.h): after SAVER minutes with no
+    // encoder or knob touched, a field of grass and daisies with petals on the wind, at a
+    // third of BRIGHTNESS. Any encoder turn or press wakes it, and that touch does nothing
+    // else: its events are dropped until both encoders have been let go and kWakeMs has
+    // passed. A knob turned by hand wakes it too, and shows its touch view (the knob has
+    // already moved the sound). Notices still show over it.
+    static constexpr uint32_t kWakeMs = 400;
+    // The encoders' raw state, every poll before its events go to Input().
+    void Wake(bool down, bool turned, uint32_t now)
+    {
+        const bool active = down || turned;
+        if(active)
+        {
+            if(saving_)
+            {
+                saving_ = false;
+                waking_ = true;
+                woke_   = now;
+            }
+            awake_ = now;
+        }
+        else if(waking_ && quiet_ && now - woke_ >= kWakeMs) // quiet for two polls: a release's click is dropped
+            waking_ = false;
+        quiet_ = !active;
+    }
+    bool Saving() const { return saving_; }
+    // The BRIGHTNESS level the screen should have now: a third while the saver runs.
+    int32_t Brightness() const
+    {
+        const int32_t b = store_.Get(ParamId::kBrightness);
+        const int32_t d = (b + 1) / 3;
+        return saving_ ? (d < 1 ? 1 : d) : b;
+    }
+
     // Screen pacing (fix list F3): every frame's I2C traffic reaches the audio input, so the
     // screen is only sent as often as it needs to be. A page with a live spectrum (SCOPE,
     // the EQ plot, HOME's SCOPE view) keeps the scope's rate, as do the touch view and the
@@ -316,6 +360,8 @@ class Ui
     static constexpr uint32_t kFastFrameMs = 33, kIdleFrameMs = 100, kBusyMs = 1000;
     uint32_t FrameMs(uint32_t now) const
     {
+        if(saving_)
+            return saver::kFrameMs;
         const Page p    = CurrentPage();
         const bool live = p == Page::kEq || p == Page::kClock
                           || glitch_.playing || glitch_.waiting; // the box, the marker, WAIT's bar
@@ -326,6 +372,7 @@ class Ui
     // What has to run on every tick of the main loop, whether or not a frame is drawn.
     void Track(const core::Meters& m, uint32_t now)
     {
+        TrackSaver(now);
         TrackLimiter(m, now);
         glitch_ = m.glitch;
         const bool stopped = clock_.state == static_cast<uint8_t>(core::ClockState::kLocked)
@@ -352,6 +399,13 @@ class Ui
         Refresh();
         c.Clear();
         Track(m, now);
+        if(saving_)
+        {
+            saver::Draw(c, now - saver_start_);
+            if(static_cast<int32_t>(notice_until_ - now) > 0)
+                ::pollen::ui::Notice(c, notice_);
+            return;
+        }
         const Page p = CurrentPage();
         if(Touching(now))
             DrawTouch(c, m);
@@ -385,6 +439,20 @@ class Ui
 
   private:
     static int Index(Page p) { return static_cast<int>(p); }
+
+    // The saver starts SAVER minutes after the last touch, and stays on until a touch (the
+    // flag, not the clock, so it outlasts the millisecond counter's wrap).
+    void TrackSaver(uint32_t now)
+    {
+        const int32_t minutes = store_.Get(ParamId::kSaver);
+        if(minutes <= 0)
+            saving_ = false;
+        else if(!saving_ && now - awake_ >= static_cast<uint32_t>(minutes) * 60000u)
+        {
+            saving_      = true;
+            saver_start_ = now;
+        }
+    }
 
     // SHIFT in the header, outlined, over the page's name (on HOME over the preset's).
     static void ShiftMark(Canvas& c, bool home)
@@ -2089,6 +2157,12 @@ class Ui
     bool              shift_       = false; // SHIFT held
     bool              detail_      = false; // the lists were built with DETAIL on
     bool              touch_shift_ = false; // the touch view shows the knob's shift parameter
+    uint32_t          awake_       = 0;     // the last touch: the saver counts from here
+    uint32_t          saver_start_ = 0;
+    uint32_t          woke_        = 0;     // when a touch woke the saver
+    bool              saving_      = false;
+    bool              waking_      = false; // dropping the touch that woke it
+    bool              quiet_       = true;  // nothing down or turned at the last Wake()
 };
 
 } // namespace pollen::ui

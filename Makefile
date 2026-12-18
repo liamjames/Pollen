@@ -6,6 +6,7 @@
 #   make arm-check               the same with arm-none-eabi-g++ for the Cortex-M7 (toolchain on PATH)
 #   make render                  build/host/render: WAV in -> Pollen -> WAV out (render --list for presets)
 #   make screens                 every page drawn by the real ui/ code -> build/screens/*.png
+#   make saver-gif               the screen saver's frames -> docs/ux/saver*.gif (Pillow)
 #   make manual                  the user manual and quick reference as HTML -> build/manual (pip install markdown)
 #   make manual-check            the manual against the code: ranges, defaults, screens, every parameter
 #   make manual-update           copy the manual's screens into docs/manual/img, regenerate its appendix
@@ -36,7 +37,7 @@ TEST_SRC  := $(filter-out host/tests/strict_check.cpp,$(TEST_SRC))
 HEADERS   := $(wildcard dsp/*.h dsp/*/*.h core/*.h ui/*.h host/tests/*.h host/*.h)
 
 
-.PHONY: host-test strict arm-check arm-test render match ref-targets renders glitch-renders screens manual manual-check manual-update manual-pdf cpu-host cpu-emu firmware libdaisy flash clean
+.PHONY: host-test strict arm-check arm-test render match ref-targets renders glitch-renders screens saver-gif manual manual-check manual-update manual-pdf cpu-host cpu-emu firmware libdaisy flash clean
 
 host-test: $(BUILD)/tests strict
 	$(BUILD)/tests
@@ -106,6 +107,13 @@ glitch-renders: $(BUILD)/render
 screens: $(BUILD)/screens
 	@mkdir -p build/screens
 	$(BUILD)/screens build/screens
+
+saver-gif: $(BUILD)/saver_frames
+	python3 tools/saver_gif.py $(BUILD)/saver_frames docs/ux
+
+$(BUILD)/saver_frames: host/saver_frames.cpp $(HEADERS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(TOOL_FLAGS) -o $@ host/saver_frames.cpp -lm
 
 $(BUILD)/screens: host/screens.cpp $(HEADERS)
 	@mkdir -p $(BUILD)
