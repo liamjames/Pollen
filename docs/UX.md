@@ -394,9 +394,9 @@ At power-up:
 
 - **Glanceability:** in a set, HOME (BIG or MATCH) and the touch view are the screens read from a distance. Both use the 11x18 font for the one thing that matters.
 - **Screen saver and burn-in:**
-  - After SAVER minutes with no encoder or knob activity (default 10), the contrast drops to a third.
-  - Any touch restores it at once.
-  - HOME shifts its whole layout by 1 px every 5 minutes (a 2 x 2 px cycle).
+  - After SAVER minutes with no encoder or knob activity (default 10), the page gives way to the screen saver at a third of the brightness: a slow pan along a field of grass like the splash's, a daisy now and then, a far bank of grass at half the speed, and petals tumbling across the sky on the wind; every 26 s the breeze swells and leans the grass over (Liam, 2026-12-18; `ui/saver.h`, [plans/SAVER.md](plans/SAVER.md)). Nothing on it stands still. 10 frames a second, as an idle page.
+  - Any encoder turn or press wakes it at once, and that touch does nothing else (no page turn, no edit). A knob turned by hand wakes it too and shows its touch view, since the knob has already moved the sound. Notices still show over it. FREEZE, CV and the clock don't wake it.
+  - HOME shifts its whole layout by 1 px every 5 minutes (a 2 x 2 px cycle). *(Not built yet.)*
   - Labels are the main burn-in risk, since meters move.
 - **Frame rate:** pages with a live spectrum (MATCH, TONE), the touch view, the tab strip and the second after an encoder moves get 30 frames a second; everything else (HOME's MATCH view among them) idles at 10, since each frame's I2C traffic reaches the audio input (fix list F3).
 - **Brightness:** SYSTEM → BRIGHTNESS sets the SSD1306 contrast. Dark stages want it low.

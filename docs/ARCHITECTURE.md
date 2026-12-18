@@ -247,7 +247,7 @@ Pollen's 64 KB of QSPI, at `0x7E0000`, is sixteen 4 KB sectors. It stays clear o
 - `ui::Canvas` is a 512-byte framebuffer in SSD1306 page order. Pages draw into it with libDaisy's font data, using the [UX.md](UX.md) rules: clipped text regions, padded inverse text, no inverted small font.
 - The firmware copies the canvas to the OLED with the **burst transport**, one I2C transaction per 128-byte page, and only when the frame changed. The host copies the same canvas to a PNG.
 - `make screens` (`host/screens.cpp`) draws the real pages to PNG, reaching each through input events. Until every page is real, the `tools/ux_mock.py` mock-ups stay the design reference; `tools/compare_screens.py` checks the real screens against the mock-ups that share their data (in CI).
-- **Contrast and saver:** the SSD1306 contrast command (`0x81`) sets brightness. The screen saver dims the screen, and HOME shifts by 1 px every few minutes against OLED burn-in (see UX.md).
+- **Contrast and saver:** the SSD1306 contrast command (`0x81`) sets brightness. The screen saver (`ui/saver.h`) replaces the page with a moving field at a third of the brightness, and HOME is to shift by 1 px every few minutes against OLED burn-in (see UX.md).
 
 ## Build and CI
 

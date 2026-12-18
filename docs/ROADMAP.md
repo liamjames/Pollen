@@ -64,7 +64,7 @@ Plan and decisions: [plans/M7.md](plans/M7.md) (U1-U12).
 - **One hardware session first:** a diagnostics build finds the MIDI pins (needs a MIDI controller with a TRS cable or adapter) and holds each CV out at -5, 0 and +5 V (needs a multimeter). If MIDI can't be reached, v1.0 ships without it and says so (U5).
 - **CV page:** OUT (1-6, CL, CR), then SOURCE, POLARITY, OFFSET. Sources: gain reduction per band and the limiter's, the difference from the target in three bands, the glitch envelope and random, input and output level, beat and bar ramps. Defaults: 1-4 gain reduction, 5 envelope, 6 random, CL clock, CR glitch gate. Today only 5, 6 and the clock outs are driven.
 - **MIDI:** CC control of every parameter (a CC sets a knob's BASE), learn, program change for F1-F8 and U1-U16, MIDI clock as a clock source (CLOCK → SOURCE: AUTO / SYNC / MIDI). The learnt map belongs to the rig, never to a preset.
-- **The last UX pieces:** screen saver and pixel shift (SAVER is a setting but does nothing yet), encoder acceleration tuned on the module, the overload response's first step (the analyser slowed), every page drawn by `make screens` and compared in CI (the mock-ups retired).
+- **The last UX pieces:** HOME's pixel shift (the screen saver is built: `ui/saver.h`), encoder acceleration tuned on the module, the overload response's first step (the analyser slowed), every page drawn by `make screens` and compared in CI (the mock-ups retired).
 
 **Done when:**
 
@@ -108,7 +108,7 @@ Small things that make it feel finished, gathered from the notes. Each lands in 
 
 | Item | Why | When |
 |---|---|---|
-| Screen saver and pixel shift | SAVER does nothing yet; OLEDs burn in over long sets | M7 part 2 |
+| HOME's pixel shift | The screen saver is built (2026-12-18), not yet run on the module; HOME's labels still sit still while you play | M7 part 2 |
 | Encoder acceleration tuned | Long ranges (frequencies, BPM) should cross in a flick, one slow detent always one step | M7 part 2 |
 | Retired settings out of sight | Their ids stay as storage keys, but no page, manual table or MIDI map should show them | M7 part 2 |
 | Analyser under 1% CPU | The emulator says 1.4%. If the module agrees: 20 frames a second, or the two FFTs on alternate frames | Catch-up |

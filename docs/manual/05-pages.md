@@ -268,7 +268,7 @@ Settings for the whole module. Tag `SYS`.
 | `OUTPUT` (DETAIL) | -60 … 0 dB | 0 | The output level, for a rig that wants less than 0 dBFS. Saved with the rig, not in presets |
 | `GATE` | OFF … -40 dB | -70 | Input gate: below this level the input is silenced, so the knobs' gain doesn't lift the noise floor with nothing playing |
 | `BRIGHTNESS` | 1 … 16 | 8 | Screen brightness |
-| `SAVER` | OFF … 60 min | 10 | *(From v0.5.)* Minutes without a touch before the screen dims to a third |
+| `SAVER` | OFF … 60 min | 10 | Minutes without a touch before the screen saver: petals drifting over a field of grass and daisies, at a third of the brightness, so nothing burns into the screen. Any encoder or knob wakes it; the turn or press that wakes it does nothing else |
 | `BOOT` | LAST … U16 | LAST | What power-up starts from: LAST (as you left it), INIT (defaults) or a preset. See [Power-up](08-presets.md#power-up) |
 | `DEBUG PAGE` (DETAIL) | OFF / ON | OFF | Adds the DEBUG page to the ring |
 | `INIT ALL` | three turns | | Resets every setting to its default. Presets are kept |

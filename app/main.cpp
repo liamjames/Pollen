@@ -10,6 +10,7 @@
 //
 // The main loop: encoder turns and presses -> ui::InputModel -> ui::Ui; meters and knobs
 // every 33 ms, a frame as often as the page needs (Ui::FrameMs: 33 or 100 ms); brightness; autosave 3 s after the last edit.
+// After SYSTEM -> SAVER minutes untouched, the screen saver (ui/saver.h) at a third of the brightness.
 #include <cmath>
 #include <cstring>
 #include "app/app.h"
@@ -399,6 +400,7 @@ int main()
         in.right_down  = hw.encoder[kali::ENC_RIGHT].Pressed();
         in.left_steps  = static_cast<int>(hw.TakeEncoderTurns(kali::ENC_LEFT));
         in.right_steps = static_cast<int>(hw.TakeEncoderTurns(kali::ENC_RIGHT));
+        ui.Wake(in.left_down || in.right_down, in.left_steps != 0 || in.right_steps != 0, now); // the saver
         shift.SetDown(in.left_down); // SHIFT: from the moment it goes down (TARGETS.md)
         ui.Shift(in.left_down);      // the header's SHIFT, the touch view, SHIFT + turn to HOME
         ui::Event events[ui::InputModel::kMaxEvents];
@@ -437,7 +439,7 @@ int main()
                 const uint32_t us = (kali::Cycles::Now() - c0) / (System::GetSysClkFreq() / 1000000u);
                 ui.SetDebug(us, overload_level);
             }
-            const int32_t b = store.Get(ParamId::kBrightness);
+            const int32_t b = ui.Brightness(); // a third while the saver runs
             if(b != brightness)
             {
                 brightness = b;
