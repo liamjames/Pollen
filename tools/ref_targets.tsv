@@ -1,22 +1,23 @@
 # The built-in targets (MATCH's list): the user's reference tracks (2026-12-12) and their
-# names on the screen (up to 11 characters): names that allude to each song without being
-# its title (the user, 2026-12-13). Paths are under the project files
+# names on the screen (up to 11 characters), listed alphabetically on MATCH. Names given
+# by the user 2026-12-14 (mostly the artist or genre, easier to find than the 2026-12-13
+# allusions); FOLKTRONIC1/2 lose their space to fit 11. Paths are under the project files
 # (REFS, default /mnt/project-files); `make ref-targets` converts each to 48 kHz and writes
 # core/ref_targets.h. The tracks aren't in the repository.
-03 Eyeless.flac	SIGHTLESS
-03 Sleepwalking.flac	SOMNAMBULE
-04 Duffy.flac	VENETIAN
-05 Bubble.flac	FROTH
-05 It's All Nothing Until It's Everything.flac	EVERYTHING
-06 Ultraviolent Junglist.flac	ULTRAVIOLET
-06 irelands new national anthem (your welcome).flac	ANTHEM
-1-01 Demigods.flac	HALF GODS
-1-01 We Don't Give a Fuck (Goreshit Remix).flac	DONT CARE
-1-02 Emerald Rush.flac	GREEN RUSH
-1-02 Two Thousand and Seventeen.flac	MMXVII
-1-03 Slow Motion.flac	BULLET TIME
-1-13 Psychic Attack.flac	TELEPATH
-references/05 Fool Yourself.mp3	NO IDOLS
+03 Eyeless.flac	SLIPKNOT
+03 Sleepwalking.flac	FOLKTRONIC1
+04 Duffy.flac	SNARES 1
+05 Bubble.flac	FOLKTRONIC2
+05 It's All Nothing Until It's Everything.flac	KNOWER
+06 Ultraviolent Junglist.flac	SNARES 2
+06 irelands new national anthem (your welcome).flac	MASHCORE
+1-01 Demigods.flac	HEALTH
+1-01 We Don't Give a Fuck (Goreshit Remix).flac	MACHINE 1
+1-02 Emerald Rush.flac	HOPKINS
+1-02 Two Thousand and Seventeen.flac	FOUR TET
+1-03 Slow Motion.flac	LUSINE
+1-13 Psychic Attack.flac	MACHINE 2
+references/05 Fool Yourself.mp3	CHASE
 references/01 burn this moment into the retina of my eye.mp3	RETINA
-references/02 Gaviscon.mp3	ANTACID
-references/08 Cock ver10.mp3	ROOSTER
+references/02 Gaviscon.mp3	GAVISCON
+references/08 Cock ver10.mp3	DRUQZ

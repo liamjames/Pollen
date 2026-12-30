@@ -4,7 +4,7 @@ Where Pollen stands, what is left before v1.0, and how each step is checked. Re-
 
 **The idea v1.0 is built around** (the user, 2026-12-12): the knobs match the output to a target quickly while performing, the menus hold only creative choices, and nothing needs fine-tuning on the small screen. Every remaining step is judged against that.
 
-## Where it stands (2026-12-13)
+## Where it stands (2026-12-14)
 
 | Milestone | Built | On the module |
 |---|---|---|
@@ -15,8 +15,8 @@ Where Pollen stands, what is left before v1.0, and how each step is checked. Re-
 | M4 Analyser | Built: the FFT, the spectrum on TONE, the band difference for CV | Not checked yet |
 | M5 Clock | Built (PRs 4, 8) | Tried before merging; its checklist not run yet |
 | M6 Glitch | Built (PR 9), then reworked for held play in M7 | The first version tried; the held version not yet |
-| M7 part 1 Target-first controls | Built (PR 12): targets, the knob map with SHIFT, the held glitch, DETAIL, MAKEUP AUTO, MATCH. **In progress:** MATCH becomes a list of targets measured from the user's 17 reference tracks; on-module capture and the spectrum plot page go; SHIFT's values shown | The match drill not run yet |
-| M7 part 2 CV and MIDI | Not started ([plans/M7.md](plans/M7.md)) | |
+| M7 part 1 Target-first controls | Done: targets, the knob map with SHIFT, the held glitch, DETAIL, MAKEUP AUTO (PR 12); MATCH as a list of 17 targets from the user's reference tracks, SHIFT's values shown (PR 14); the analyser always on the output (PR 15); SAT before the EQ, the EQ's frequencies follow a new target (PR 16). Targets renamed by the user 2026-12-14, listed alphabetically | Being tested by the user (2026-12-14); the match drill not run yet |
+| M7 part 2 CV and MIDI | CV page built early, on the host (PR 16, 2026-12-13; [notes/M7.md](notes/M7.md)); MIDI not started ([plans/M7.md](plans/M7.md)) | In the catch-up's test build; not checked yet |
 | M8 Hardening, M9 Release | Not started ([plans/M8-M9.md](plans/M8-M9.md)) | |
 
 v0.2 and v0.3 were never tagged: M4 to M6 went straight into the target-first work. A lot is built that the module hasn't confirmed, so the next step is a catch-up on the module rather than more features.
@@ -25,8 +25,8 @@ v0.2 and v0.3 were never tagged: M4 to M6 went straight into the target-first wo
 
 ```
 v0.1  M0-M3      the mastering chain on the module                       done
-      M4-M7.1    analyser, clock, glitch, target-first controls          built
-v0.4  Catch-up   everything since v0.1 checked on the module             next
+      M4-M7.1    analyser, clock, glitch, target-first controls          done (host)
+v0.4  Catch-up   everything since v0.1 checked on the module             now
 v0.5  M7 part 2  CV outs, MIDI, the last UX pieces                       beta
 v0.9  M8         hardening: soak, power, torture audio, calibration      release candidate
 v1.0  M9         factory presets with targets, polish, docs, clean install
@@ -34,13 +34,11 @@ v1.0  M9         factory presets with targets, polish, docs, clean install
 
 **Sizes** are relative effort: **S** about 1-3 focused days, **M** about 1-2 weeks. Estimates to plan with, not promises.
 
-### Now: finish M7 part 1
+### Done: M7 part 1 (2026-12-13)
 
-- MATCH as a plain list of built-in targets (one per reference track, named to allude to the song without its title: Q2), MATCH (three turns) as its second item. Capture on the module and the plot page are removed; TONE keeps the spectrum against the target. COMP and BALANCE keep aiming at the loaded preset's gain reduction (P11).
-- SHIFT + a knob shows its value.
-- A test build for the catch-up.
+MATCH is a plain list of built-in targets (one per reference track; named by the user 2026-12-14, alphabetical), MATCH (three turns) its second item; capture on the module and the plot page are gone; TONE keeps the spectrum against the target; COMP and BALANCE aim at the loaded preset's gain reduction (P11). SHIFT + a knob shows its value. SAT runs before the EQ, and a new target sends the EQ's frequencies to their best fit (PR 16). The CV page was built ahead of M7 part 2 while the module was away.
 
-### Catch-up on the module → v0.4 (S)
+### Now: catch-up on the module → v0.4 (S)
 
 **Goal:** every feature built since v0.1 confirmed on the module in one or two sessions, so CV, MIDI and hardening build on proven ground. Each area's detailed list is in its notes.
 
@@ -54,6 +52,7 @@ v1.0  M9         factory presets with targets, polish, docs, clean install
 | CPU | Worst case with a heavy glitch playing under 75% peak (expected about 71%); the LIMIT solve's main-loop time on DEBUG | |
 | Power-up | Last state and page come back; safe boot; each BOOT setting; no thump; the splash and the tab strip as designed | [notes/M1.md](notes/M1.md) |
 | F3 | The gate and paced frames: noise only with nothing patched, as before | Fix list |
+| EQ fit, CV (PR 16) | A new target moves LOW / MID / HIGH FREQ within about 5 s and the hand overrides it; SAT before the EQ sounds as before. CV page: each out follows its SOURCE, CLOCK R's modes. Volts with a multimeter wait for M7 part 2's hardware session | [notes/M7.md](notes/M7.md) |
 
 **Done when:** every row passes, or what fails has a fix-list entry and is fixed. Then **v0.4** is tagged (Q1, decided; the user pushes tags, this environment can't).
 
@@ -62,7 +61,7 @@ v1.0  M9         factory presets with targets, polish, docs, clean install
 Plan and decisions: [plans/M7.md](plans/M7.md) (U1-U12).
 
 - **One hardware session first:** a diagnostics build finds the MIDI pins (needs a MIDI controller with a TRS cable or adapter) and holds each CV out at -5, 0 and +5 V (needs a multimeter). If MIDI can't be reached, v1.0 ships without it and says so (U5).
-- **CV page:** OUT (1-6, CL, CR), then SOURCE, POLARITY, OFFSET. Sources: gain reduction per band and the limiter's, the difference from the target in three bands, the glitch envelope and random, input and output level, beat and bar ramps. Defaults: 1-4 gain reduction, 5 envelope, 6 random, CL clock, CR glitch gate. Today only 5, 6 and the clock outs are driven.
+- **CV page:** OUT (1-6, CL, CR), then SOURCE, POLARITY, OFFSET. Sources: gain reduction per band and the limiter's, the difference from the target in three bands, the glitch envelope and random, input and output level, beat and bar ramps. Defaults: 1-4 gain reduction, 5 envelope, 6 random, CL clock, CR glitch gate. Built 2026-12-13 as OUT 1-6 plus a CLOCK R setting (OFF / GLITCH / BEAT / BAR / CLOCK); Clock L stays on CLOCK's CLK OUT.
 - **MIDI:** CC control of every parameter (a CC sets a knob's BASE), learn, program change for F1-F8 and U1-U16, MIDI clock as a clock source (CLOCK → SOURCE: AUTO / SYNC / MIDI). The learnt map belongs to the rig, never to a preset.
 - **The last UX pieces:** screen saver and pixel shift (SAVER is a setting but does nothing yet), encoder acceleration tuned on the module, the overload response's first step (the analyser slowed), every page drawn by `make screens` and compared in CI (the mock-ups retired).
 
@@ -125,7 +124,7 @@ Small things that make it feel finished, gathered from the notes. Each lands in 
 | ID | Question | Decided (the user) |
 |---|---|---|
 | Q1 | Tag **v0.4** once the catch-up passes? | Yes |
-| Q2 | Names of the built-in targets, measured from the user's reference tracks (the repository is public) | Names that allude to the songs without being their titles (for example `RETINA`, `VENETIAN`). Only measurements ship, never audio |
+| Q2 | Names of the built-in targets, measured from the user's reference tracks (the repository is public) | Names that allude to the songs without being their titles (for example `RETINA`, `VENETIAN`). Renamed by the user 2026-12-14 to mostly artist or genre (`CHASE`, `SNARES 1`, `FOUR TET`), listed alphabetically. Only measurements ship, never audio |
 
 ## What the module sessions need
 

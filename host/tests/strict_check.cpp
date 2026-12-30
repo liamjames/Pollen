@@ -213,6 +213,7 @@ void StrictCheckGlitch(float* l, float* r, int n, float* ring)
     (void)g.Playing();
 }
 
+#include "core/cv_sources.h"
 #include "core/match.h"
 
 float StrictCheckMatch(const float* diff, const bool* valid, float peak, float power, bool moving, uint32_t now)

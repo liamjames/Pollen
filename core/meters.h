@@ -53,6 +53,7 @@ struct Meters
     float    knob[kKnobs]  = {0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.0f, 0.0f, 0.5f, 0.8f, 0.0f};
     ClockView  clock;  // the clock tracker (M5): state, tempo, beat, the last edges
     GlitchView glitch; // M6
+    float      cv_volts[6] = {}; // the CV outs' voltages (CV page), CV 1-6
 };
 
 template <typename T>
@@ -159,6 +160,13 @@ class MeterPublisher
     {
         for(int i = 0; i < Meters::kKnobs; ++i)
             m_.knob[i] = pos[i];
+    }
+
+    // The CV outs' voltages the next Block publishes.
+    void CvVolts(const float (&v)[6])
+    {
+        for(int i = 0; i < 6; ++i)
+            m_.cv_volts[i] = v[i];
     }
 
   private:

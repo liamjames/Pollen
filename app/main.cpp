@@ -69,6 +69,7 @@ namespace
                     return false;
                 SetTarget(t, slot);
                 store.Edit(ParamId::kUiEdited, 1);
+                FitBands(); // a new reference with the sound kept: the bands drift to fit it
                 return true;
             }
             core::Command* c = commands.Begin();

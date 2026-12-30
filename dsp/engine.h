@@ -1,6 +1,7 @@
 // Pollen DSP: the whole mastering chain, one Process call. Platform-free.
 //
-//   in -> TRIM -> gate -> Glitch -> Eq -> Multiband -> Saturator -> Limiter -> OUTPUT -> out
+//   in -> TRIM -> gate -> Glitch -> Saturator -> Eq -> Multiband -> WIDTH -> Limiter -> OUTPUT -> out
+//   (the saturator before the EQ since 2026-12-13: the EQ targets must see what it adds)
 //   in ---------------------------> delayed by Latency() ----------------------> BYPASS
 //
 // Latency() = Saturator::Latency() (40) + Limiter::Latency() (lookahead + 8), in
@@ -432,20 +433,8 @@ class Engine
         }
         Lap(m, kStageGlitch, t);
 
-        // EQ
-        Copy(l, r, n);
-        float* ch[2] = {l, r};
-        eq_.Process(ch, 2, n);
-        Blend(eq_x_, l, r, d_[0], d_[1], n);
-        Lap(m, kStageEq, t);
-
-        // 3-band compressor
-        Copy(l, r, n);
-        comp_.Process(l, r, n);
-        Blend(comp_x_, l, r, d_[0], d_[1], n);
-        Lap(m, kStageComp, t);
-
-        // Saturator: its bypass is its input, delayed by its latency
+        // Saturator, before the EQ (the user, 2026-12-13: the EQ targets have to see what the
+        // saturation adds). Its bypass is its input, delayed by its latency
         for(int i = 0; i < n; ++i)
         {
             sat_dry_[0][(sat_pos_ + static_cast<uint32_t>(i)) & kSatMask] = l[i];
@@ -460,6 +449,22 @@ class Engine
         sat_pos_ += static_cast<uint32_t>(n);
         sat_.Process(l, r, n);
         Blend(sat_x_, l, r, d_[0], d_[1], n);
+        Lap(m, kStageSat, t);
+
+        // EQ
+        Copy(l, r, n);
+        float* ch[2] = {l, r};
+        eq_.Process(ch, 2, n);
+        Blend(eq_x_, l, r, d_[0], d_[1], n);
+        Lap(m, kStageEq, t);
+
+        // 3-band compressor
+        Copy(l, r, n);
+        comp_.Process(l, r, n);
+        Blend(comp_x_, l, r, d_[0], d_[1], n);
+        Lap(m, kStageComp, t);
+
+        // WIDTH, then the limiter
         for(int i = 0; i < n; ++i)
         {
             const float mi = 0.5f * (l[i] + r[i]), si = 0.5f * (l[i] - r[i]);
@@ -467,7 +472,6 @@ class Engine
             su.wid_side += si * si;
         }
         width_.Process(l, r, n);
-        Lap(m, kStageSat, t);
 
         // Limiter: its bypass is its input, delayed by its latency (which can move)
         lim_dry_.SetLength(lim_.Latency());

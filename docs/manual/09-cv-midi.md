@@ -20,29 +20,41 @@ A CV jack always drives the knob's first setting, never its SHIFT one. The two s
 
 ## Outputs
 
-| Jack | Now | From v0.5, by default |
-|---|---|---|
-| CV 1-4 | Nothing yet | Gain reduction of the LO, MID and HI bands and the limiter (**GR LO**, **GR MID**, **GR HI**, **GR LIM**) |
-| CV 5 **ENV** | The glitch's repeat envelope, 0 to +5 V | The same |
-| CV 6 **RANDOM** | A random voltage at each glitch, 0 to +5 V | The same |
-| Clock L **CLOCK OUT** | The clock, as `CLK OUT` on CLOCK sets it, 0 / +5 V | The same |
-| Clock R **GLITCH GATE** | High while a glitch plays | The same |
+What each out sends is yours to choose on the [CV page](05-pages.md#cv). By default:
+
+| Jack | Sends by default |
+|---|---|
+| CV 1-4 | Gain reduction of the LO, MID and HI bands and the limiter (**GR LO**, **GR MID**, **GR HI**, **GR LIM**), 0 to +5 V for 0 to 12 dB |
+| CV 5 **ENV** | The glitch's repeat envelope, 0 to +5 V |
+| CV 6 **RANDOM** | A random voltage at each glitch, −5 to +5 V |
+| Clock L **CLOCK OUT** | The clock, as `CLK OUT` on CLOCK sets it, 0 / +5 V |
+| Clock R **GLITCH GATE** | High while a glitch plays (`CLOCK R` on the CV page) |
 
 Each CV out has an LED that shows its voltage; the clock outs' LEDs light with their gates.
 
-### The CV page *(from v0.5)*
+### The CV page
 
-The CV page will let you choose what each out sends: `OUT` first (1-6, CL, CR), then that out's `SOURCE`, `POLARITY` and `OFFSET`.
+`OUT` first (1-6), then that out's `SOURCE`, `POLARITY` and `OFFSET`; last, `CLOCK R`.
 
 | Source | Sends |
 |---|---|
-| `GR LO`, `GR MD`, `GR HI`, `GR LIM` | Gain reduction of a compressor band or the limiter |
-| `DIFF L`, `DIFF M`, `DIFF H` | How far a band is from the target: ±5 V for ±10 dB |
+| `OFF` | Nothing but OFFSET: a fixed voltage |
+| `GR LO`, `GR MD`, `GR HI`, `GR LIM` | Gain reduction of a compressor band or the limiter: 0 to 12 dB over the range |
+| `DIFF L`, `DIFF M`, `DIFF H` | How much more the target has in a band than the output, over the compressor's bands: ±10 dB over ±5 V. 0 V with no target |
 | `ENV`, `RANDOM` | The glitch's envelope and random value |
-| `IN LVL`, `OUT LVL` | The input and output level |
-| `BEAT`, `BAR` | A ramp over each beat or bar |
+| `IN LVL`, `OUT LVL` | The level into the chain (after **IN**) and at the outputs: −60 to 0 dBFS over the range, quick to rise, slow to fall |
+| `BEAT`, `BAR` | A ramp over each beat or bar of the clock: an LFO locked to the tempo |
 
-The clock outs choose from `CLOCK`, `GLITCH`, `BEAT` and `BAR`. The settings belong to your rig: saved with the state, never in a preset.
+| Polarity | Volts |
+|---|---|
+| `0-5V` | 0 to +5 V (a two-way source sits at 2.5 V when it reads 0) |
+| `+-5V` | −5 to +5 V (a one-way source starts at −5 V) |
+| `0--5V` | 0 to −5 V |
+| `INV` | +5 V down to 0 V |
+
+`OFFSET` adds after that, and the jack stops at ±5 V. `CLOCK R` chooses **CLOCK R**'s gate: `GLITCH` (high while a glitch plays), `BEAT` or `BAR` (a 10 ms pulse on every beat, or on the first beat of each bar), `CLOCK` (the same as **CLOCK L**) or `OFF`. The settings belong to your rig: saved with the state, never in a preset.
+
+The voltages are KALI SMASH's scale, not yet measured on a Kali running Pollen: allow a few percent.
 
 ## MIDI
 

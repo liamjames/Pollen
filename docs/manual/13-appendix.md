@@ -102,10 +102,11 @@ Every setting, page by page, with its range and default exactly as the screen sh
 
 | Item | Range | Default | Knob | Listed | In presets |
 |---|---|---|---|---|---|
-| `OUT` (v0.5) | 1-6, CL, CR | 1 |  |  |  |
-| `SOURCE` (v0.5) | OFF, GR LO/MD/HI/LIM, DIFF L/M/H, ENV, RANDOM, IN/OUT LVL, BEAT, BAR |  |  |  |  |
-| `POLARITY` (v0.5) | + / − / ± |  |  |  |  |
-| `OFFSET` (v0.5) | −5 … +5 V | 0 |  |  |  |
+| `OUT` | 1 … 6 | 1 |  |  |  |
+| `SOURCE` | OFF, GR LO/MD/HI/LIM, DIFF L/M/H, ENV, RANDOM, IN/OUT LVL, BEAT, BAR | GR LO, MD, HI, LIM, ENV, RANDOM (outs 1-6) |  |  |  |
+| `POLARITY` | 0-5V / +-5V / 0--5V / INV | 0-5V (out 6 +-5V) |  |  |  |
+| `OFFSET` | -5.0 … +5.0 V | 0.0 |  |  |  |
+| `CLOCK R` | OFF / GLITCH / BEAT / BAR / CLOCK | GLITCH |  |  |  |
 
 ### MIDI
 
@@ -147,7 +148,7 @@ Every setting, page by page, with its range and default exactly as the screen sh
 
 ## Sticker sheet
 
-For stickers over the stock labels. Each knob's CV jack follows its knob, so one label covers both. The small reminder under each big knob is its SHIFT setting. The labels for CV 1-4 do nothing until v0.5.
+For stickers over the stock labels. Each knob's CV jack follows its knob, so one label covers both. The small reminder under each big knob is its SHIFT setting.
 
 | Where (stock label) | Sticker | Small reminder (optional) |
 |---|---|---|

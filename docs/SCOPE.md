@@ -7,7 +7,7 @@ Draft scope, 2026-12-06. See also [ARCHITECTURE.md](ARCHITECTURE.md), [UX.md](UX
 Pollen is a stereo end-of-chain module in two halves:
 
 1. **Glitch and beat repeat**, locked to a patched clock: stutters, repeats that roll faster, tape stops, reverses, skips and freezes. Fired by hand, by a gate, or at random with a probability you set.
-2. **Mastering**: EQ, then a 3-band compressor with an analog-modelled character per band (FET, opto/vactrol or VCA), then saturation, then a lookahead limiter.
+2. **Mastering**: saturation, then EQ, then a 3-band compressor with an analog-modelled character per band (FET, opto/vactrol or VCA), then width and a lookahead limiter. (Saturation moved ahead of the EQ on 2026-12-13, the user: after it, it changed the tone the EQ targets had aimed at.)
 
 The glitches go *into* the mastering chain, so every stutter and tape stop gets the same glue, colour and ceiling as the rest of the mix.
 

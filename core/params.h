@@ -43,6 +43,7 @@ enum class Unit : uint8_t
     kDbSec, // dB per second
     kBpm,
     kBeat, // whole beats, signed (DOWNBEAT)
+    kVolt, // volts, signed, 0.1 V (the CV outs' OFFSET)
 };
 enum class Page : uint8_t
 {
@@ -75,6 +76,7 @@ namespace flag
     constexpr uint16_t kOffAtMin = 1 << 7; // raw == min reads OFF
     constexpr uint16_t kAutoAtMin = 1 << 8; // raw == min reads AUTO (the firmware works the value out)
     constexpr uint16_t kDetail    = 1 << 9; // on its page only with SYSTEM -> DETAIL ON (TARGETS.md, P3)
+    constexpr uint16_t kOut       = 1 << 10; // one of six per-CV-out ids (OutId); the CV page's OUT picks which
 } // namespace flag
 
 // Append only. The comments give the page order.
@@ -177,6 +179,11 @@ enum class ParamId : uint16_t
     kGlitchTone,  // SHIFT + K8: the GLITCH FILTER, -100 (LP) .. 0 (off) .. +100 (HP)
     kDetail,      // SYSTEM: DETAIL, every setting on the pages (off: the creative ones)
     kUiTarget,    // whose target is in use: 0 none, 1-24 a preset's (kUiPreset's numbers), 25/26 a take (retired), 32+ a built-in reference
+    // M7 part 2: the CV outs (docs/plans/M7.md, U1-U3). Six ids each, one per out (OutId())
+    kCvSource,
+    kCvPolarity   = kCvSource + 6,
+    kCvOffset     = kCvPolarity + 6,
+    kClockRSource = kCvOffset + 6, // CLOCK R's gate: OFF, GLITCH, BEAT, BAR, CLOCK
 
     kCount
 };
@@ -185,6 +192,8 @@ constexpr int kNumBands  = 3;
 
 constexpr int     Index(ParamId id) { return static_cast<int>(id); }
 constexpr ParamId BandId(ParamId first, int band) { return static_cast<ParamId>(Index(first) + band); }
+constexpr int     kNumCvOuts = 6;
+constexpr ParamId OutId(ParamId first, int out) { return static_cast<ParamId>(Index(first) + out); }
 
 struct ParamDef
 {
@@ -230,6 +239,11 @@ namespace names
     inline constexpr const char* kScopeSrc[]  = {"OUT", "IN"};
     inline constexpr const char* kScopeFrom[] = {"AVG", "FLAT", "WARM", "BRIGHT", "CLEAR"};
     inline constexpr const char* kScopeChan[] = {"MONO", "L", "R", "SIDE"};
+    // CV out sources (docs/plans/M7.md, U2): core::CvSource's order
+    inline constexpr const char* kCvSrc[] = {"OFF",    "GR LO",  "GR MD", "GR HI",  "GR LIM", "DIFF L", "DIFF M",
+                                             "DIFF H", "ENV",    "RANDOM", "IN LVL", "OUT LVL", "BEAT",  "BAR"};
+    inline constexpr const char* kCvPol[] = {"0-5V", "+-5V", "0--5V", "INV"};
+    inline constexpr const char* kClockR[] = {"OFF", "GLITCH", "BEAT", "BAR", "CLOCK"};
     inline constexpr const char* kPpqn[]      = {"1", "2", "4", "8", "24"}; // core::kPpqnValues
     inline constexpr const char* kClockOut[]  = {"OFF", "BAR", "1/2", "1/4", "1/8", "1/16", "1/32", "PULSE"};
     // GLITCH (M6): dsp::kTypeNames' order; note values in whole notes (1/4 is a beat), BAR
@@ -425,6 +439,25 @@ namespace detail
         // DETAIL (TARGETS.md, P3): off, the pages show what you'd choose; on, everything
         Enum(ParamId::kDetail, "DETAIL", names::kOffOn, 0, Page::kSystem, 0, kSaved),
         Lin(ParamId::kUiTarget, "TARGET", 0, kTargetRefMax, 0, 1.0f, Unit::kNone, Page::kNone, 0, kSaved),
+        Enum(ParamId::kClockRSource, "CLOCK R", names::kClockR, 1, Page::kCv, 4, kSaved),
+    };
+
+    // The CV outs: one definition, six ids (Outed), each out's own default source (outs 1-4
+    // gain reduction, 5 the glitch envelope, 6 random: the M6 wiring). CV page order: OUT (UI
+    // only) 0, SOURCE 1, POLARITY 2, OFFSET 3, then CLOCK R. The rig's: saved, never in a preset.
+    constexpr ParamDef Outed(ParamDef d, int out, int32_t def)
+    {
+        d.id  = OutId(d.id, out);
+        d.def = def;
+        d.flags |= kOut;
+        return d;
+    }
+    constexpr int32_t kCvSourceDef[kNumCvOuts]   = {1, 2, 3, 4, 8, 9}; // GR LO, MD, HI, LIM, ENV, RANDOM
+    constexpr int32_t kCvPolarityDef[kNumCvOuts] = {0, 0, 0, 0, 0, 1}; // 0-5V; RANDOM +-5V
+    constexpr ParamDef kOutDefs[] = {
+        Enum(ParamId::kCvSource, "SOURCE", names::kCvSrc, 0, Page::kCv, 1, kSaved),
+        Enum(ParamId::kCvPolarity, "POLARITY", names::kCvPol, 0, Page::kCv, 2, kSaved),
+        Lin(ParamId::kCvOffset, "OFFSET", -50, 50, 0, 0.1f, Unit::kVolt, Page::kCv, 3, kSaved),
     };
 
     struct Table
@@ -439,6 +472,12 @@ namespace detail
         for(const ParamDef& d : kBandDefs)
             for(int b = 0; b < kNumBands; ++b)
                 t.def[Index(d.id) + b] = Banded(d, b);
+        for(int o = 0; o < kNumCvOuts; ++o)
+        {
+            t.def[Index(ParamId::kCvSource) + o]   = Outed(kOutDefs[0], o, kCvSourceDef[o]);
+            t.def[Index(ParamId::kCvPolarity) + o] = Outed(kOutDefs[1], o, kCvPolarityDef[o]);
+            t.def[Index(ParamId::kCvOffset) + o]   = Outed(kOutDefs[2], o, 0);
+        }
         return t;
     }
     inline constexpr Table kTable = Build();
