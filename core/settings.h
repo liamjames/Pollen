@@ -9,7 +9,8 @@
 //
 // Record: a 20-byte header, then (id, value) pairs, 8 bytes each. A preset or the settings
 // may end with a target's pairs (core/target.h: ids from 0x7F00), which firmware from
-// before M7 skips as unknown ids.
+// before M7 skips as unknown ids. The settings also end with the learnt MIDI CCs (kMidiId0 on,
+// one pair each, only those in use), skipped by older firmware the same way.
 //   magic 'POLN' | version u16 | kind u8 | slot u8 | sequence u32 | count u16 |
 //   origin u8 | 0 | CRC-32 of the header (CRC field zero) and the pairs
 // Unknown ids are skipped and missing ones keep their defaults, so adding a parameter
@@ -30,6 +31,7 @@
 #pragma once
 #include <cstdint>
 #include <cstring>
+#include "core/midi.h"
 #include "core/params.h"
 #include "core/target.h"
 
@@ -48,13 +50,19 @@ constexpr int      kHalf          = kSector / 2;
 constexpr int      kFooterAt      = kSector - 8; // journal commit: magic u16, target u16, CRC u32
 constexpr uint16_t kJournalMagic  = 0x4A50u;      // 'PJ'
 constexpr int      kAutosaveMs    = 3000;
+constexpr int      kAutosaveMaxMs = 300000;
 constexpr int      kRefSector     = 14;
 constexpr int      kRefStride     = 1024; // R1-R4 at 0, 1024, 2048, 3072
 constexpr int      kRefColumns    = 128;
 constexpr int      kRefPairs      = 17;   // the payload in 8-byte units: level i16, 0 i16, 0 u32, 128 shape bytes
 
+constexpr uint16_t kMidiId0       = 0x7E00; // the learnt CCs' pairs (core::MidiMap::Word)
+
 static_assert(kHeaderBytes + (kNumParams + target::kPairs) * kPairBytes <= kHalf - 8,
               "a preset record and its target fit half a sector");
+static_assert(kHeaderBytes + (kNumParams + target::kPairs + MidiMap::kSize) * kPairBytes <= kSector,
+              "the settings, their target and a full MIDI map fit a sector");
+static_assert(kMidiId0 + MidiMap::kSize <= target::kId0, "the MIDI map's ids and the target's are apart");
 
 enum class RecordKind : uint8_t
 {
@@ -106,15 +114,21 @@ struct RecordInfo
 };
 
 // Writes a record of every parameter the kind holds; returns its size in bytes.
-// With a valid `target`, its pairs follow the parameters'.
+// With a valid `target`, its pairs follow the parameters', then a `midi` map's.
 inline int Encode(const ParamSet& p, RecordKind kind, uint8_t slot, uint32_t sequence, uint8_t origin, uint8_t* out,
-                  int capacity, const Target* tgt = nullptr)
+                  int capacity, const Target* tgt = nullptr, const MidiMap* midi = nullptr)
 {
     const uint16_t mask  = rec::MaskFor(kind);
     const bool     with  = tgt && tgt->valid;
     int            count = with ? target::kPairs : 0;
     for(int i = 0; i < kNumParams; ++i)
         count += (Def(i).flags & mask) ? 1 : 0;
+    uint32_t  cc[MidiMap::kSize];
+    int       ccs = 0;
+    for(int i = 0; midi && i < MidiMap::kSize; ++i)
+        if(const uint32_t w = midi->Word(i))
+            cc[ccs++] = w;
+    count += ccs;
     const int bytes = kHeaderBytes + count * kPairBytes;
     if(bytes > capacity)
         return 0;
@@ -147,6 +161,12 @@ inline int Encode(const ParamSet& p, RecordKind kind, uint8_t slot, uint32_t seq
             std::memcpy(q + 4, v[k], 4);
         }
     }
+    for(int k = 0; k < ccs; ++k, q += kPairBytes)
+    {
+        rec::Put16(q, static_cast<uint16_t>(kMidiId0 + k));
+        rec::Put16(q + 2, 0);
+        rec::Put32(q + 4, cc[k]);
+    }
     rec::Put32(out + 16, Crc32(out, bytes));
     return bytes;
 }
@@ -176,9 +196,13 @@ inline bool Check(const uint8_t* in, int capacity, RecordInfo& info)
 }
 
 // Applies a checked record's values to `p` (clamped), only those its kind may hold. With
-// `target`: the record's target, or an invalid one (NO TARGET) if it has none.
-inline void Decode(const uint8_t* in, const RecordInfo& info, ParamSet& p, Target* tgt = nullptr)
+// `target`: the record's target, or an invalid one (NO TARGET) if it has none. With `midi`:
+// the record's learnt CCs, and no others.
+inline void Decode(const uint8_t* in, const RecordInfo& info, ParamSet& p, Target* tgt = nullptr,
+                   MidiMap* midi = nullptr)
 {
+    if(midi)
+        midi->Clear();
     const uint16_t mask  = rec::MaskFor(info.kind);
     const int      count = (info.bytes - kHeaderBytes) / kPairBytes;
     target::Reader tr;
@@ -188,6 +212,11 @@ inline void Decode(const uint8_t* in, const RecordInfo& info, ParamSet& p, Targe
         const int      id = rec::Get16(q);
         if(id < kNumParams && (Def(id).flags & mask))
             p.Set(static_cast<ParamId>(id), static_cast<int32_t>(rec::Get32(q + 4)));
+        else if(id >= kMidiId0 && id < kMidiId0 + MidiMap::kSize)
+        {
+            if(midi)
+                midi->Load(id - kMidiId0, rec::Get32(q + 4));
+        }
         else
             tr.Take(static_cast<uint16_t>(id), q + 4);
     }
@@ -224,8 +253,10 @@ class Storage
 
     // At power-up: finish an interrupted preset write, then read the newest settings
     // record into `out` (from defaults), else defaults.
-    BootState Boot(ParamSet& out, Target* tgt = nullptr)
+    BootState Boot(ParamSet& out, Target* tgt = nullptr, MidiMap* midi = nullptr)
     {
+        if(midi)
+            midi->Clear();
         if(tgt)
             *tgt = Target();
         RecoverJournal();
@@ -252,15 +283,15 @@ class Storage
             return any_written ? BootState::kReset : BootState::kBlank;
         RecordInfo info;
         Check(flash_.Read(newest_), kSector, info);
-        Decode(flash_.Read(newest_), info, out, tgt);
+        Decode(flash_.Read(newest_), info, out, tgt, midi);
         return BootState::kRestored;
     }
 
     // Writes the state to the next ring sector. False if the flash refused (the
     // previous record stays the newest).
-    bool SaveSettings(const ParamSet& p, const Target* tgt = nullptr)
+    bool SaveSettings(const ParamSet& p, const Target* tgt = nullptr, const MidiMap* midi = nullptr)
     {
-        const int len = Encode(p, RecordKind::kSettings, 0, seq_ + 1, 0, buf_, kSector, tgt);
+        const int len = Encode(p, RecordKind::kSettings, 0, seq_ + 1, 0, buf_, kSector, tgt, midi);
         const int s   = (newest_ + 1) % kRingSectors;
         if(len == 0 || !flash_.Erase(s) || !flash_.Write(s, 0, buf_, len))
             return false;
@@ -396,7 +427,10 @@ class Storage
     uint8_t  buf_[kSector];
 };
 
-// Autosave: due once the edit count has stopped changing for 3 s.
+// Autosave: due once the edit count has stopped changing for 3 s; or, if it never does (a
+// sequencer sending CCs without a pause), kAutosaveMaxMs after the first unsaved edit, so the
+// other edits aren't lost. Seldom, for the flash: 5 minutes apart, 8 hours a day, the ring's
+// six sectors take 100,000 erases each in about 17 years.
 class Autosave
 {
   public:
@@ -407,10 +441,14 @@ class Autosave
     {
         if(edits != seen_)
         {
+            if(seen_ == saved_)
+                first_ = now_ms;
             seen_    = edits;
             changed_ = now_ms;
         }
-        return seen_ != saved_ && now_ms - changed_ >= static_cast<uint32_t>(kAutosaveMs);
+        return seen_ != saved_
+               && (now_ms - changed_ >= static_cast<uint32_t>(kAutosaveMs)
+                   || now_ms - first_ >= static_cast<uint32_t>(kAutosaveMaxMs));
     }
     void Saved() { saved_ = seen_; }
     // At power-up: nothing to save until something is edited.
@@ -420,7 +458,7 @@ class Autosave
     }
 
   private:
-    uint32_t seen_ = 0, saved_ = 0, changed_ = 0;
+    uint32_t seen_ = 0, saved_ = 0, changed_ = 0, first_ = 0;
 };
 
 } // namespace pollen::core

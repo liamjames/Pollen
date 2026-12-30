@@ -32,6 +32,13 @@ ifdef POLLEN_DIAG
 C_DEFS += -DPOLLEN_DIAG
 endif
 
+# POLLEN_PROBE=1: the hardware check instead of Pollen (app/probe.cpp): the MIDI pins, the CV
+# outs at fixed voltages, a test tone.
+ifdef POLLEN_PROBE
+C_DEFS += -DPOLLEN_PROBE
+CPP_SOURCES += probe.cpp
+endif
+
 # CMSIS-DSP's real FFT for the spectrum scope (app/cmsis_fft.h): only the 1024-point
 # tables, as the top-level Makefile's CMSIS_FFT_* build it for the bench and QEMU.
 CMSIS_DSP = $(LIBDAISY_DIR)/Drivers/CMSIS-DSP

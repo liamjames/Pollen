@@ -85,7 +85,7 @@ class ClockTracker
         tapping_ = false;
         jit2_    = 0.0;
         log_n_ = log_head_ = 0;
-        pulses_ = strays_ = taps_ = refits_ = locks_ = 0;
+        pulses_ = strays_ = taps_ = refits_ = locks_ = locates_ = 0;
         downbeat_  = 0;
         last_edge_ = -1e18;
     }
@@ -114,6 +114,48 @@ class ClockTracker
             relock_ = true;
         }
     }
+
+    // Another input takes over (core/clock_source.h), at `ppqn`: the grid holds its tempo
+    // until the new clock locks, which starts a new bar. taps: slow edges set the tempo.
+    void Restart(int ppqn, bool taps)
+    {
+        ppqn_    = ppqn;
+        taps_on_ = taps;
+        acq_n_   = 0;
+        tapping_ = false;
+        relock_  = false;
+        if(state_ == ClockState::kLocking)
+            state_ = prior_;
+        if(state_ == ClockState::kLocked)
+            state_ = ClockState::kHold;
+    }
+
+    // The edge just given to Edge(), at t, is pulse `pulse` of the song (MIDI's Start: 0). The
+    // grid moves there at once; a lock that took the edge stands, else one is taken from it.
+    void Locate(double t, int64_t pulse)
+    {
+        downbeat_ = 0;
+        ++locks_; // a new bar: DOWNBEAT back to 0
+        ++locates_;
+        if(state_ == ClockState::kLocked && strays_run_ == 0)
+        {
+            last_k_ = pulse;
+            Grid();
+            return;
+        }
+        if(state_ == ClockState::kLocked)
+        {
+            prior_ = ClockState::kHold;
+            state_ = ClockState::kLocking;
+        }
+        anchor_t_    = t;
+        anchor_beat_ = static_cast<double>(pulse) / ppqn_;
+        tapping_     = false;
+        acq_n_       = 1;
+        acq_first_ = acq_last_ = t;
+        relock_    = true; // Lock() then keeps the grid's place
+    }
+    uint32_t Locates() const { return locates_; }
 
     // INT BPM: the tempo with no clock. A change while holding takes the grid back to it.
     void SetInternalBpm(double bpm, double now)
@@ -243,6 +285,8 @@ class ClockTracker
     }
     bool InTapRange(double d) const
     {
+        if(!taps_on_)
+            return false;
         const double bpm = 60.0 * fs_ / d;
         return bpm >= kMinBpm && bpm <= kMaxBpm;
     }
@@ -538,7 +582,7 @@ class ClockTracker
     uint32_t refits_ = 0;
 
     // tapping
-    bool   tapping_ = false;
+    bool   tapping_ = false, taps_on_ = true;
     int    tap_n_ = 0;
     double tap_sum_ = 0.0, tap_beat_ = 0.0;
 
@@ -547,6 +591,7 @@ class ClockTracker
     int      log_n_ = 0, log_head_ = 0;
     uint32_t pulses_ = 0, strays_ = 0, taps_ = 0, locks_ = 0;
     int      downbeat_ = 0;
+    uint32_t locates_  = 0;
 };
 
 // What the screen shows of the clock (published with the meters, once a block).
@@ -556,6 +601,8 @@ struct ClockView
     uint8_t  state     = 0; // ClockState
     uint8_t  beat      = 0; // in the bar, 0-based
     uint8_t  edges     = 0; // edge_age entries in use
+    bool     midi      = false; // the tracker follows MIDI clock (core/clock_source.h), not SYNC
+    bool     sync_on = false, midi_on = false; // pulses in the last 2 s, followed or not
     uint16_t edge_ok   = 0; // bit i: edge i was taken as a pulse
     float    bpm       = 120.0f;
     float    jitter_ms = 0.0f;
@@ -622,14 +669,21 @@ class ClockOut
         }
         const double  x = c.BarBeatAt(t - delay) / step;
         const int64_t s = static_cast<int64_t>(std::floor(x));
-        if(!started_ || s < last_ - 1 || c.Downbeat() != downbeat_)
+        if(!started_ || s < last_ - 1 || c.Downbeat() != downbeat_ || c.Locates() != locates_)
         {
-            // first block, the grid jumped back, or DOWNBEAT moved the bar (the jump itself
+            // first block, the grid jumped back or was placed, or DOWNBEAT moved the bar (the jump itself
             // never fires): a step just begun still fires
             last_    = x - static_cast<double>(s) < 0.05 ? s - 1 : s;
             started_ = true;
         }
-        downbeat_ = c.Downbeat();
+        const bool placed = c.Locates() != locates_;
+        downbeat_         = c.Downbeat();
+        locates_          = c.Locates();
+        if(placed && s > last_ && t < high_until_)
+        {
+            high_until_ = 0.0; // MIDI's Start inside a pulse: low for a block, so its beat is a rise
+            return false;
+        }
         if(s > last_)
         {
             last_       = s;
@@ -641,6 +695,7 @@ class ClockOut
   private:
     bool    started_    = false;
     int     downbeat_   = 0;
+    uint32_t locates_   = 0;
     int64_t last_       = 0;
     double  high_until_ = 0.0;
 };

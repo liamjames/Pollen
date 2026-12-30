@@ -187,6 +187,9 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export POLLEN_VERSION="${GITHUB_REF_NAME#v}"; fi
           make -j"$(nproc)" firmware 2>&1 | tee build.log
 
+      - name: The hardware check builds (app/probe.cpp)
+        run: make -j"$(nproc)" probe
+
       - name: Collect the firmware
         run: |
           mkdir -p dist

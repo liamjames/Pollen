@@ -5,7 +5,8 @@
 //   storage_qspi.cpp   core::Storage's flash: 64 KB of the QSPI chip, below its last 64 KB
 //   display.cpp        canvas -> OLED, brightness
 //   scope.cpp          the spectrum scope: the analyser in the main loop
-//   clock.cpp          the clock tracker, Clock L and the gate edge stamps (callback)
+//   clock.cpp          the clock tracker, Clock L, the gate edge stamps and MIDI in (callback)
+//   probe.cpp          the hardware check's own firmware (POLLEN_PROBE=1)
 //
 // Threads: the audio callback (SAI DMA interrupt) and the main loop. The callback only
 // reads the ParamStore and drains the CommandQueue; the main loop edits the store, posts
@@ -14,6 +15,7 @@
 #include <cstdint>
 #include "core/clock.h"
 #include "core/match.h"
+#include "core/midi.h"
 #include "core/target.h"
 #include "core/commands.h"
 #include "core/meters.h"
@@ -99,6 +101,15 @@ core::ClockView ClockBlock(int size, int latency, dsp::glitch::GridIn& grid,
                            dsp::glitch::GateIn& freeze); // latency: the engine's, in samples
 void            GateStampsInterrupt();
 extern volatile bool clock_l_high; // Clock L's gate as ClockBlock last set it (CLOCK R = CLOCK mirrors it)
+
+// MIDI in (M7 part 2; clock.cpp): ClockBlock reads the bytes, gives the clock's messages to
+// the clock and the rest to midi_in, which edits the store for a CC; the main loop shows the
+// messages, learns, and loads a program change's preset (main.cpp).
+extern core::MidiIn midi_in;
+
+#ifdef POLLEN_PROBE
+[[noreturn]] void RunProbe(); // probe.cpp: instead of Pollen, after hw.Init()
+#endif
 
 // match.cpp (M7, docs/plans/TARGETS.md): the rolling targets and the target in use. The
 // callback pushes 5 ms windows (core::match::WindowSum) into match_ring; the main loop's

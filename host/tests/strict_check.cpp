@@ -258,3 +258,30 @@ bool StrictCheckShift(bool down, float k3)
     sh.SetDown(down);
     return sh.Process(k, st);
 }
+
+#include "core/clock_source.h"
+#include "core/midi.h"
+
+int StrictCheckMidi(uint8_t byte, double now)
+{
+    static pollen::core::ParamStore   store;
+    static pollen::core::MidiIn       midi;
+    static pollen::core::midi::Parser parser;
+    static pollen::core::ClockInput   clock;
+    pollen::core::midi::Message       m;
+    clock.Init(48000.0, 120.0, 4);
+    clock.SetSource(pollen::core::ClockSource::kAuto);
+    clock.SetSyncPpqn(4, now);
+    clock.Sync(now);
+    if(parser.Byte(byte, m))
+        midi.Handle(m, store);
+    clock.MidiClock(now);
+    clock.MidiStart();
+    clock.MidiContinue();
+    clock.MidiStop();
+    clock.MidiSongPosition(4);
+    clock.Advance(now);
+    midi.map.Learn(0, 1, pollen::core::ParamId::kLowGain);
+    midi.Learning(false);
+    return (midi.Next(m) ? 1 : 0) + midi.TakeProgram() + pollen::core::MakeView(clock, now, 4).beat;
+}

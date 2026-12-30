@@ -20,6 +20,7 @@
 #   make cpu-emu                 count instructions per block on a Cortex-M7 in Unicorn (pip install unicorn)
 #   make arm-test                the engine built as the firmware builds it, run on an emulated Cortex-M7
 #                                with its double-precision FPU (qemu-system-arm), against the host's figures
+#   make probe                   the hardware check (app/probe.cpp: MIDI pins, CV volts, test tone), build/probe/Pollen.bin
 #   make firmware                libDaisy, then build/firmware/Pollen.bin (BOOT_SRAM), with the 450 KB check
 #                                (arm-none-eabi-gcc on PATH; lib/libDaisy's submodules initialised)
 #   make flash                   build, then upload over USB to the Daisy bootloader (dfu-util)
@@ -38,7 +39,7 @@ TEST_SRC  := $(filter-out host/tests/strict_check.cpp,$(TEST_SRC))
 HEADERS   := $(wildcard dsp/*.h dsp/*/*.h core/*.h ui/*.h host/tests/*.h host/*.h)
 
 
-.PHONY: host-test strict arm-check arm-test render match match-sim ref-targets renders glitch-renders screens saver-gif manual manual-check manual-update manual-pdf cpu-host cpu-emu firmware libdaisy flash clean
+.PHONY: host-test strict arm-check arm-test render match match-sim ref-targets renders glitch-renders screens saver-gif manual manual-check manual-update manual-pdf cpu-host cpu-emu firmware probe libdaisy flash clean
 
 host-test: $(BUILD)/tests strict
 	$(BUILD)/tests
@@ -220,6 +221,10 @@ firmware: libdaisy
 	@dtcm=$$(arm-none-eabi-size -A $(FW_BUILD)/Pollen.elf | awk '$$1 == ".data" || $$1 == ".bss" || $$1 == ".dtcmram_bss" { n += $$2 } END { print n }'); \
 	 echo "DTCM: $$dtcm bytes of $(strip $(DTCM_LIMIT)) (.data and .bss; the rest is the stack)"; \
 	 test $$dtcm -le $(DTCM_LIMIT) || { echo "DTCM over its limit: the stack would have under 16 KB"; exit 1; }
+
+probe: libdaisy
+	@mkdir -p build/probe
+	$(MAKE) -C app BUILD_DIR=../build/probe POLLEN_PROBE=1
 
 flash: firmware
 	$(MAKE) -C app BUILD_DIR=../$(FW_BUILD) program-dfu

@@ -16,7 +16,7 @@ Where Pollen stands, what is left before v1.0, and how each step is checked. Re-
 | M5 Clock | Done (PRs 4, 8) | In the builds the user reported working (2026-12-30); figures not recorded |
 | M6 Glitch | Done (PR 9), then reworked for held play in M7 | In the builds the user reported working (2026-12-30); CPU with a glitch not recorded |
 | M7 part 1 Target-first controls | Done: targets, the knob map with SHIFT, the held glitch, DETAIL, MAKEUP AUTO (PR 12); MATCH as a list of 17 targets from the user's reference tracks, SHIFT's values shown (PR 14); the analyser always on the output (PR 15); SAT before the EQ, the EQ's frequencies follow a new target (PR 16). Targets renamed by the user 2026-12-14, listed alphabetically; bands kept two octaves apart (PR 16) and no longer pulled to their ends (PR 17) | In the builds the user reported working (2026-12-30); the match drill's figures not recorded |
-| M7 part 2 CV and MIDI | CV page done early (PR 16, [notes/M7.md](notes/M7.md)), screen saver done (PR 18, [plans/SAVER.md](plans/SAVER.md)); MIDI not started ([plans/M7.md](plans/M7.md)) | CV page and saver in the builds the user reported working (2026-12-30); the outs' volts not measured |
+| M7 part 2 CV and MIDI | CV page done early (PR 16, [notes/M7.md](notes/M7.md)), screen saver done (PR 18, [plans/SAVER.md](plans/SAVER.md)); MIDI built 2026-12-30 ([notes/M7.md](notes/M7.md)). Encoder acceleration and HOME's pixel shift built 2026-12-30. Left: the mock-ups retired | CV page and saver in the builds the user reported working (2026-12-30); the outs' volts not measured; MIDI not yet run, its pins unconfirmed (`make probe`) |
 | M8 Hardening, M9 Release | Not started ([plans/M8-M9.md](plans/M8-M9.md)) | |
 
 **v0.4** was released 2026-12-30. v0.2 and v0.3 were never tagged: M4 to M6 went straight into the target-first work, and v0.4 holds all of it. Next is M7 part 2 (v0.5).
@@ -62,10 +62,10 @@ What had to be fixed on the way is in [notes/M7.md](notes/M7.md). Q1 (tag v0.4 a
 
 Plan and decisions: [plans/M7.md](plans/M7.md) (U1-U12).
 
-- **One hardware session first:** a diagnostics build finds the MIDI pins (needs a MIDI controller with a TRS cable or adapter) and holds each CV out at -5, 0 and +5 V (needs a multimeter). If MIDI can't be reached, v1.0 ships without it and says so (U5).
+- **One hardware session first:** a diagnostics build (`make probe`, built 2026-12-30: `app/probe.cpp`) finds the MIDI pins (needs a MIDI controller with a TRS cable or adapter) and holds each CV out at -5, 0 and +5 V (needs a multimeter). If MIDI can't be reached, v1.0 ships without it and says so (U5).
 - **CV page:** OUT (1-6, CL, CR), then SOURCE, POLARITY, OFFSET. Sources: gain reduction per band and the limiter's, the difference from the target in three bands, the glitch envelope and random, input and output level, beat and bar ramps. Defaults: 1-4 gain reduction, 5 envelope, 6 random, CL clock, CR glitch gate. Built 2026-12-13 as OUT 1-6 plus a CLOCK R setting (OFF / GLITCH / BEAT / BAR / CLOCK); Clock L stays on CLOCK's CLK OUT.
-- **MIDI:** CC control of every parameter (a CC sets a knob's BASE), learn, program change for F1-F8 and U1-U16, MIDI clock as a clock source (CLOCK → SOURCE: AUTO / SYNC / MIDI). The learnt map belongs to the rig, never to a preset.
-- **The last UX pieces:** HOME's pixel shift (the screen saver is built: `ui/saver.h`), encoder acceleration tuned on the module, the overload response's first step (the analyser slowed), every page drawn by `make screens` and compared in CI (the mock-ups retired).
+- **MIDI:** CC control of every parameter (a CC sets a knob's BASE), learn, program change for F1-F8 and U1-U16, MIDI clock as a clock source (CLOCK → SOURCE: AUTO / SYNC / MIDI). The learnt map belongs to the rig, never to a preset. Built 2026-12-30, ahead of the hardware session.
+- **The last UX pieces:** HOME's pixel shift (the screen saver is built: `ui/saver.h`), encoder acceleration tuned on the module, every page drawn by `make screens` and compared in CI (the mock-ups retired). Slowing the analyser as the overload response's first step was taken off the roadmap 2026-12-30: the analyser runs in the main loop, so slowing it frees no time in the audio callback, whose overload this answers, and it would delay TRUE PEAK OFF by a second ([notes/M7.md](notes/M7.md)).
 
 **Done when:**
 
@@ -73,7 +73,7 @@ Plan and decisions: [plans/M7.md](plans/M7.md) (U1-U12).
 - The UX checks: readable at arm's length; a 30-minute set looking only at HOME; anything hard to find noted and fixed.
 - Presets round-trip everything they hold; loading one never changes SYSTEM, CLOCK, CV routing or the MIDI map.
 - CV outs within 0.05 V of their setting at -5, 0 and +5 V after calibration.
-- MIDI: every parameter reachable by CC and by learn; the learnt map survives power cycles and preset loads; a dense CC stream costs the audio nothing and moves nothing with a click; a CC reaches the engine within 2 ms.
+- MIDI (all but the module's part passes on the host): every parameter reachable by CC and by learn; the learnt map survives power cycles and preset loads; a dense CC stream costs the audio nothing and moves nothing with a click; a CC reaches the engine within 2 ms.
 
 ### M8: Hardening → v0.9 release candidate (M)
 

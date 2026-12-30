@@ -34,7 +34,7 @@ DOCS = ROOT / "docs" / "manual"
 IMG = DOCS / "img"
 BUILD = ROOT / "build" / "manual"
 SCREENS = ROOT / "build" / "screens"
-PLAN = ROOT / "docs" / "ux" / "plan"  # mock-ups of pages not built yet (MIDI)
+PLAN = ROOT / "docs" / "ux" / "plan"  # mock-ups of pages not built yet
 HERE = Path(__file__).resolve().parent
 e = html.escape
 
@@ -47,7 +47,7 @@ UNITS = {0: "", 1: "dB", 2: "Hz", 3: "ms", 4: "%", 5: "", 6: "min", 7: "s", 8: "
          10: "BPM", 11: "beats", 12: "V"}
 F_KNOB, F_PRESET, F_BAND, F_DETAIL = 1, 8, 64, 512
 PAGE_NUM = {"HOME": 1, "MATCH": 2, "CLOCK": 4, "TONE": 5, "COMP": 6, "SAT": 7, "LIMIT": 8,
-            "CV": 9, "KNOBS": 10, "PRESETS": 11, "SYSTEM": 12, "DEBUG": 13}
+            "CV": 9, "KNOBS": 10, "PRESETS": 11, "SYSTEM": 12, "DEBUG": 13, "MIDI": 14}
 # Which control moves a setting (core/engine_map.h kKnobSlots): the knob, or SHIFT (hold PAGE) + the knob.
 KNOB_OF = {("LOW GAIN", 5): "K3", ("MID GAIN", 5): "K4", ("HIGH GAIN", 5): "K5", ("COMP", 10): "K6",
            ("DRIVE", 7): "K7", ("WIDTH", 10): "K8", ("IN TRIM", 12): "ML", ("LIMIT", 8): "MR",
@@ -79,14 +79,16 @@ def rng(p):
 
 def page_params(page):
     """The parameters listed on `page`, in VALUE-click order, one per band setting."""
-    seen, out = set(), []
+    seen, out = {}, []
     for p in sorted((p for p in P if p["page"] == PAGE_NUM[page]), key=lambda p: (p["order"], p["id"])):
         if p["name"] in seen:
+            if p["cc"]:
+                seen[p["name"]]["cc"].append(p["cc"])
             continue
-        seen.add(p["name"])
         out.append(dict(name=p["name"], rng=rng(p), dflt=p["def"], knob=KNOB_OF.get((p["name"], p["page"]), ""),
                         band=bool(p["flags"] & F_BAND), order=p["order"], preset=bool(p["flags"] & F_PRESET),
-                        detail=bool(p["flags"] & F_DETAIL)))
+                        detail=bool(p["flags"] & F_DETAIL), cc=[p["cc"]] if p["cc"] else []))
+        seen[p["name"]] = out[-1]
     return out
 
 
@@ -111,8 +113,7 @@ def pages():
              items=with_items("MATCH", [item("TARGET", "NONE, then the reference tracks", "NONE", order=-2),
                                         item("MATCH", "three turns", order=-1)])),
         dict(name="CLOCK", tag="CLK", img="clock.png", what="Clock in on SYNC, taps, Clock L out.",
-             items=with_items("CLOCK", [item("SOURCE", "AUTO / SYNC / MIDI", "AUTO", m7=True, order=-1)],
-                              patch={"DOWNBEAT": dict(dflt="0 (not saved)")})),
+             items=with_items("CLOCK", patch={"DOWNBEAT": dict(dflt="0 (not saved)")})),
         dict(name="TONE", tag="TON", img="eq-targets.png", what="HPF, shelves, mid bell, tilt over the spectrum and the target.",
              items=with_items("TONE"), sound=True, block=True),
         dict(name="COMP", tag="CMP", img="comp.png", what="Three bands, each VCA / FET / OPTO.",
@@ -131,9 +132,9 @@ def pages():
                               patch={"SOURCE": dict(rng="OFF, GR LO/MD/HI/LIM, DIFF L/M/H, ENV, RANDOM, IN/OUT LVL, BEAT, BAR",
                                                     dflt="GR LO, MD, HI, LIM, ENV, RANDOM (outs 1-6)"),
                                      "POLARITY": dict(dflt="0-5V (out 6 +-5V)")})),
-        dict(name="MIDI", tag="MID", img="midi.png", status="v0.5", what="CC learn and program change on the TRS jack.",
-             items=[item("CHANNEL", "1-16 / OMNI", "1", True, 0), item("LEARN", "OFF / ON", "OFF", True, 1),
-                    item("CLEAR LEARN", "three turns", "", True, 2), item("PROG CHANGE", "OFF / ON", "ON", True, 3)]),
+        dict(name="MIDI", tag="MID", img="midi.png", what="CCs, learn and program change on the TRS jack.",
+             items=with_items("MIDI", [item("LEARN", "OFF / ON", "OFF", order=1),
+                                       item("CLEAR LEARN", "three turns", order=2)])),
         dict(name="KNOBS", tag="KNB", img="knobs.png", what="Every knob's BASE in one place; KNOB POP.",
              items=[item("K1 … K8, ML, MR", "each knob's BASE", order=-1)] + with_items("KNOBS")),
         dict(name="SYSTEM", tag="SYS", img="system.png", what="Bypass, DETAIL, gate, screen, power-up.",
@@ -287,13 +288,13 @@ def quick_reference(version):
 {enc_box("L", "PAGE", "left encoder · where you are", [("turn", "next / previous page"), ("hold", "SHIFT (⇧) while down: the knobs' second settings"), ("hold", "⇧ + a PAGE turn: back to HOME")])}
 {enc_box("R", "VALUE", "right encoder · what you change", [("turn", "change the value · HOME: view"), ("click", "next item on the page (wraps)"), ("hold", "back to default · DEBUG: clear peaks")])}
 </div>
-<p class="nb">Choices wrap, numbers stop at their ends. One detent is always the finest step.</p>
+<p class="nb">Choices wrap, numbers stop at their ends. A slow detent is the finest step, a fast turn takes bigger ones.</p>
 <h5>Buttons and their gate jacks</h5>
 <table class="io"><tr><td class="k">SYNC</td><td><span class="stk">CLOCK / TAP</span><small>SYNC</small></td><td>clock in (PPQN on CLOCK) · the button taps tempo when nothing is patched</td></tr>
 <tr><td class="k">FRZ</td><td><span class="stk">GLITCH</span><small>FREEZE</small></td><td>hold: the glitch plays from the next GLT QUANT point until you let go</td></tr></table>
 <p class="nb">Button and jack are one input: a press and a gate do the same thing.</p>
 <h5>Three turns for anything you can't undo</h5>
-<div class="three"><span>−</span><span>&gt;</span><span>&gt;&gt;</span><span class="go">GO</span><em>LOAD · SAVE · MATCH · INIT ALL</em></div>
+<div class="three"><span>−</span><span>&gt;</span><span>&gt;&gt;</span><span class="go">GO</span><em>LOAD · SAVE · MATCH · CLEAR LEARN · INIT ALL</em></div>
 <h5>Power-up</h5>
 <ul class="pu"><li>Last state returns, audio fades in over 100 ms. Any encoder skips the 3.6 s splash.</li>
 <li><b>Hold PAGE while powering up</b>: safe boot from defaults (nothing erased).</li>
@@ -303,14 +304,14 @@ def quick_reference(version):
 <h5>Audio</h5>
 <table class="io"><tr><td class="k">IN</td><td><span class="stk">IN L · IN R</span></td><td>IN R normalled to IN L: mono in, both sides</td></tr>
 <tr><td class="k">OUT</td><td><span class="stk">OUT L · OUT R</span></td><td>after the limiter: peaks at the ceiling, made up to 0 dBFS</td></tr>
-<tr><td class="k">MIDI</td><td><span class="stk">TRS</span> <i class="ms">v0.5</i></td><td>CC learn, program change, clock</td></tr></table>
+<tr><td class="k">MIDI</td><td><span class="stk">TRS</span></td><td>CCs (channel 1: K1-K8 on 21-28, IN 29, LIMIT 30), learn, program change, clock</td></tr></table>
 <h5>On the screen</h5>
 <ul class="pu"><li><b>Tag filled</b> = block on, <b>outlined</b> = off.</li>
 <li><b>Pips</b> top right: the beat in the bar. Outlined = locking.</li>
 <li><b>Small square</b> left of the pips: a glitch is playing.</li>
 <li>A turned knob shows itself and its target for 1.2 s (KNOB POP).</li></ul>
 <img src="img/touch-low.png" alt="Touch view with a target" class="mini"></section></div>
-<footer class="qf"><span><i class="ms">v0.5</i> MIDI, planned</span><span>github.com/liamjames/pollen · docs/manual</span></footer>
+<footer class="qf"><span>every CC: the manual's appendix</span><span>github.com/liamjames/pollen · docs/manual</span></footer>
 </div></div>'''
     side_b = f'''<div class="sheet" id="sheetB"><div class="sh">
 <header class="qh b"><div><h3>Quick reference · every page</h3>
@@ -332,14 +333,15 @@ def appendix():
         its = [x for x in pg["items"]]
         if not its:
             continue
-        lines += [f"### {pg['name']}", "", "| Item | Range | Default | Knob | Listed | In presets |",
-                  "|---|---|---|---|---|---|"]
+        lines += [f"### {pg['name']}", "", "| Item | Range | Default | Knob | CC | Listed | In presets |",
+                  "|---|---|---|---|---|---|---|"]
         for x in its:
             pre = "yes" if x.get("preset") else ""
             note = " (v0.5)" if x.get("m7") else ""
             band = " (per band)" if x.get("band") else ""
+            cc = ", ".join(str(c) for c in x.get("cc", []))
             shown = "DETAIL" if x.get("detail") else ""
-            lines.append(f"| `{x['name']}`{band}{note} | {x['rng']} | {x['dflt']} | {x['knob']} | {shown} | {pre} |")
+            lines.append(f"| `{x['name']}`{band}{note} | {x['rng']} | {x['dflt']} | {x['knob']} | {cc} | {shown} | {pre} |")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 

@@ -56,6 +56,7 @@ namespace
             c->preset_slot = 0;
             commands.Commit();
             SetTarget(core::Target(), 0);
+            midi_in.map.Clear(); // the learnt CCs are the rig's, and the whole rig resets
         }
         // TAKE (TARGETS.md, Presets carry their target): ALL the sound and its target, SOUND
         // the sound with the target kept, TARGET the target with the sound kept. Factory
@@ -114,6 +115,22 @@ namespace
         void ResetCpuPeaks() override { reset_cpu_peaks = true; }
 
         bool ChooseTarget(int ref) override { return ChooseRefTarget(ref); }
+
+        // MIDI learn: the map is the main loop's to write; Touch() has the autosave keep it.
+        bool LearnCc(int channel, int cc, ParamId id) override
+        {
+            if(!midi_in.map.Learn(channel, cc, id))
+                return false;
+            store.Touch();
+            return true;
+        }
+        void ClearLearnt() override
+        {
+            midi_in.map.Clear();
+            store.Touch();
+        }
+        int  LearntCount() const override { return midi_in.map.Count(); }
+        void LearnWaiting(bool on) override { midi_in.Learning(on); }
 
         bool UserSlot(int slot, int& origin) const override
         {
@@ -362,6 +379,9 @@ int main()
 
     InstallTrap();
     hw.Init(48);
+#ifdef POLLEN_PROBE
+    RunProbe();
+#endif
     Stage("A BYTE");
     Stage("B BURST", true);
     const bool safe = LeftHeldAtPowerUp();
@@ -369,7 +389,7 @@ int main()
     ProbeStorage();
 
     InitMatch();
-    const core::BootResult boot = core::PowerUp(storage, safe, boot_set, &CurrentTarget());
+    const core::BootResult boot = core::PowerUp(storage, safe, boot_set, &CurrentTarget(), &midi_in.map);
     Stage("D FLASH");
     store.Defaults();
     store.Apply(boot_set);
@@ -408,6 +428,13 @@ int main()
         const int n = input.Poll(now, in, events);
         for(int i = 0; i < n; ++i)
             ui.Input(events[i], now);
+
+        core::midi::Message msg;
+        while(midi_in.Next(msg))
+            ui.MidiMessage(msg, now); // MIDI's list, and learn
+        const int program = midi_in.TakeProgram();
+        if(program >= 0)
+            ui.Program(program, now);
 
         RunScope(ui); // whatever the callback has pushed, 512 samples at a time
         RunMatch(ui, now, m, ScopeAverageOut()); // the rolling targets, 4 times a second
@@ -452,7 +479,7 @@ int main()
         {
             store.Snapshot(save_set);
             const core::Target& t = CurrentTarget();
-            if(!storage.SaveSettings(save_set, t.valid ? &t : nullptr))
+            if(!storage.SaveSettings(save_set, t.valid ? &t : nullptr, &midi_in.map))
                 ui.Notice("SAVE FAILED", now);
             autosave.Saved(); // a failure is retried at the next edit
         }

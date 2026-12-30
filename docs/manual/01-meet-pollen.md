@@ -37,8 +37,8 @@ Pollen is still being built, milestone by milestone ([ROADMAP.md](../ROADMAP.md)
 |---|---|
 | v0.1 | The mastering chain on the module, presets, the saved state |
 | v0.4 | The clock tracker, the glitch engine played by holding **FREEZE**, the target-first controls (targets, MATCH, SHIFT, DETAIL), the CV page, the splash and the screen saver |
-| v0.5 | MIDI, encoder acceleration |
+| v0.5 | MIDI: CCs, learn, program change and clock (built, not yet tried on a real Kali); encoder acceleration |
 | v0.9 | Hardening: long soaks, power cycles, calibrated levels |
 | v1.0 | Tuned factory presets that carry targets, the finished manual |
 
-There were no v0.2 and v0.3 releases: their work is in v0.4. This manual describes v0.4. Where something arrives later, it says so.
+There were no v0.2 and v0.3 releases: their work is in v0.4. This manual describes v0.4 and what has been built since. Where something arrives later, it says so.

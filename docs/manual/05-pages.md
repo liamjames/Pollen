@@ -72,7 +72,7 @@ Where the tempo comes from, what goes out of **CLOCK OUT**, and when a glitch st
 
 | Item | Range | Default | What it does |
 |---|---|---|---|
-| `SOURCE` *(from v0.5)* | AUTO / SYNC / MIDI | AUTO | AUTO uses MIDI clock while it arrives, else **SYNC**, else the internal tempo |
+| `SOURCE` (DETAIL) | AUTO / SYNC / MIDI | AUTO | Which clock Pollen follows. AUTO uses MIDI clock while it arrives, else **SYNC**, else the internal tempo |
 | `PPQN` (DETAIL) | 1 / 2 / 4 / 8 / 24 | 4 | Pulses per quarter note of the clock on **SYNC** |
 | `BAR LEN` (DETAIL) | 1 … 16 | 4 | Beats in a bar: the pips, ROLL's bar, GRID's 1 BAR, CLK OUT's BAR |
 | `CLK OUT` | OFF … PULSE | 1/4 | What **CLOCK OUT** sends: OFF, one pulse a BAR, a note division from 1/2 to 1/32, or PULSE (the incoming pulses, re-timed) |
@@ -229,17 +229,17 @@ What the six CV outs and **CLOCK R** send. Tag `CV`. [CV and MIDI](09-cv-midi.md
 
 ## MIDI
 
-*(From v0.5.)* MIDI over the Kali's TRS jack: CC control, learn and program change. Tag `MID`. See [CV and MIDI](09-cv-midi.md#midi).
+CCs, learn and program changes over the Kali's TRS MIDI jack. Tag `MID`. See [CV and MIDI](09-cv-midi.md#midi).
 
-![MIDI page, planned](img/midi.png)
-*The planned page: the panel shows the last messages received.*
+![MIDI](img/midi.png)
+*The panel lists the last messages, newest at the top: type and number, channel, value. MIDI clock shows its tempo on the bottom line while it arrives.*
 
 | Item | Range | Default | What it does |
 |---|---|---|---|
-| `CHANNEL` | 1-16 / OMNI | 1 | The channel Pollen listens on |
+| `CHANNEL` | 1 … OMNI | 1 | The channel Pollen listens on: 1-16, or OMNI for all of them. A learned CC keeps the channel it was learned on |
 | `LEARN` | OFF / ON | OFF | Learn a CC for a setting: turn it on, touch the setting, send the CC |
-| `CLEAR LEARN` | three turns | | Forget every learned CC |
-| `PROG CHANGE` | OFF / ON | ON | Program changes load presets: 1-8 the factory ones, 9-24 your own |
+| `CLEAR LEARN` | three turns | | Forget every learned CC. The panel counts them |
+| `PRG CHANGE` | OFF / ON | ON | Program changes load presets: 1-8 the factory ones, 9-24 your own |
 
 ## KNOBS
 

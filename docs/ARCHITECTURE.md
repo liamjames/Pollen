@@ -77,7 +77,8 @@ pollen/
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐
 │ AUDIO CALLBACK  (SAI DMA interrupt, every 48 samples = 1 ms, highest priority)           │
 │  1 read controls          knobs, minis, gates, encoders (kali::ProcessAllControls)        │
-│  2 clock                  gate edges -> ClockTracker -> tempo, beat phase, grid position   │
+│  2 clock and MIDI         gate edges, MIDI clock -> ClockInput -> ClockTracker -> tempo,   │
+│                           beat phase, grid position; CCs -> ParamStore (core::MidiIn)      │
 │  3 commands               apply queued multi-parameter actions (preset load...) at once    │
 │  4 resolve parameters     ParamStore + knob x CV + bases -> smoothed engine params         │
 │  5 engine.Process         glitch -> EQ -> 3-band comp -> sat (4x) -> limiter               │
@@ -86,9 +87,11 @@ pollen/
 ├──────────────────────────────────────────────────────────────────────────────────────────┤
 │ GATE EDGE INTERRUPT (D1, M5)  EXTI on PG13/PG14, priority 0 (the audio DMA is lowered to  │
 │  1): stamp each rise with the DWT cycle counter, so the clock is sample-accurate          │
+│ MIDI BYTE INTERRUPT (M7)  USART1, priority 0: each byte and its stamp into a ring          │
 ├──────────────────────────────────────────────────────────────────────────────────────────┤
 │ MAIN LOOP  (everything else, never time-critical)                                         │
-│  input events -> UI -> parameter edits / commands                                         │
+│  input events -> UI -> parameter edits / commands; MIDI's messages -> its page, learn,    │
+│  program changes                                                                          │
 │  spectrum: when 512 new samples are in, decimate, FFT, update columns (~20 per second)    │
 │  draw: the current page into the canvas, then canvas -> OLED, at most 30 frames per second │
 │  storage: autosave 3 s after the last edit; preset and reference writes                    │
@@ -108,13 +111,13 @@ pollen/
 
 The callback measures itself every block. If its peak passes 85% of the block for more than 100 ms, the main loop steps down, one level each second until it stays below 75%:
 
-1. Scope frame rate halved.
+1. ~~Scope frame rate halved~~: taken off the roadmap 2026-12-30: the analyser runs in the main loop, so slowing it frees no time in the audio callback, whose overload this answers, and it would delay TRUE PEAK OFF by a second.
 2. True-peak detection off.
 3. Per-band saturation (if built in) back to full-band.
 
 A notice says what happened: `CPU: TRUE PEAK OFF`. Audio is never what gets cut.
 
-As built (M3, `core/overload.h`): the callback counts its blocks over 85% and over 75% (`Meters::hot_blocks`, `warm_blocks`); the main loop steps when every frame for over 100 ms had a block over 85%. A step overrides what the engine gets for the session (the stored setting is untouched) and is undone when the player sets that setting again. A step that would turn off nothing (TRUE PEAK already OFF) isn't taken. M3 has only step 2; steps 1 and 3 join with the scope and per-band saturation.
+As built (M3, `core/overload.h`): the callback counts its blocks over 85% and over 75% (`Meters::hot_blocks`, `warm_blocks`); the main loop steps when every frame for over 100 ms had a block over 85%. A step overrides what the engine gets for the session (the stored setting is untouched) and is undone when the player sets that setting again. A step that would turn off nothing (TRUE PEAK already OFF) isn't taken. M3 has only step 2; step 1 was dropped (above) and per-band saturation isn't built (D3), so TRUE PEAK OFF is the only step.
 
 ## Data flow between contexts
 
@@ -200,6 +203,16 @@ dry (bypass) ─> latency-matched delay ─────────────�
 | **Tempo and phase** | A degree-2 PLL: each pulse's time, the period and the period's change, so a ramp is followed without lag. Least-squares gains from the lock, settling to a fading memory set by PPQN; a lean in the residuals (a ramp's turn) restarts the fit. An edge more than 6x the jitter (at least 0.5 ms or 1% of a pulse) from its prediction is a stray (a SYNC press merged into the clock) and ignored. Re-lock, keeping the bar, after 3 strays in a row, half the last 8 edges strays, or 4 skipped pulses running |
 | **States** | NO CLOCK (the internal tempo: INT BPM or taps) → LOCKING → LOCKED → HOLD (no edge for 2 s: keep the tempo, freewheel). Shown on the UI |
 | **Output** | `BeatAt(t)`, `SamplesPerBeat()`, `BeatInBar()` for the scheduler (M6); `ClockOut` for Clock L, counting steps so a correction never fires one twice |
+
+### MIDI (`core/midi.h`, `core/clock_source.h`)
+
+| Part | How |
+|---|---|
+| **Bytes** | USART1 on A9 (unconfirmed, HARDWARE.md), one interrupt each, stamped with the cycle counter; the callback empties the ring every block. libDaisy's own USART1 handler is replaced in the vector table (in RAM under BOOT_SRAM) |
+| **CC** | In the callback: the learnt map (`MidiMap`, 64 atomic words) by channel and number, else `kDefaultCc` on CHANNEL. It edits the ParamStore as a page edit does, so the engine smooths it like one; at most 1 ms after its last byte |
+| **Learn, program change** | In the main loop, from a ring of the messages: the UI shows them and binds the CC LEARN waits for; a program change is a preset load through the CommandQueue |
+| **Clock** | `ClockInput` picks SYNC or MIDI clock (CLOCK → SOURCE) and feeds one ClockTracker, at 24 PPQN for MIDI, each clock at its byte's stamp less the byte's length. Start and Continue + song position `Locate` the bar; a change of source keeps the grid running until the new clock locks |
+| **Storage** | The learnt map goes with the current settings' record as pairs from id `0x7E00`, which older firmware skips; never in a preset |
 
 ### Spectrum (`dsp/analysis/spectrum.h`, main loop)
 

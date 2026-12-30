@@ -36,13 +36,17 @@ struct BootResult
 };
 
 // tgt (M7): the target that comes with the state, or with the BOOT preset (none for INIT,
-// a factory preset until M9 tunes theirs, or a safe boot); kUiTarget follows it.
+// a factory preset until M9 tunes theirs, or a safe boot); kUiTarget follows it. midi: the
+// learnt CCs, the rig's: as saved whatever BOOT says, none after a safe boot.
 template <typename Flash>
-BootResult PowerUp(Storage<Flash>& storage, bool safe, ParamSet& out, Target* tgt = nullptr)
+BootResult PowerUp(Storage<Flash>& storage, bool safe, ParamSet& out, Target* tgt = nullptr,
+                   MidiMap* midi = nullptr)
 {
     BootResult r;
     if(tgt)
         *tgt = Target();
+    if(midi)
+        midi->Clear();
     if(safe)
     {
         out.Defaults();
@@ -50,7 +54,7 @@ BootResult PowerUp(Storage<Flash>& storage, bool safe, ParamSet& out, Target* tg
         r.notice = "SAFE BOOT";
         return r;
     }
-    const BootState st = storage.Boot(out, tgt);
+    const BootState st = storage.Boot(out, tgt, midi);
     if(st != BootState::kRestored)
     {
         r.from   = BootFrom::kDefaults;

@@ -39,6 +39,12 @@ Is there a cable in its CV jack? With a cable in, the knob scales the CV instead
 - Beat 1 on the wrong beat: use CLOCK → `DOWNBEAT`.
 - Set CLOCK → `GLT QUANT` to `GRID`, `BEAT` or `BAR`.
 
+### MIDI does nothing
+
+- The MIDI page lists every message that arrives, on any channel. Nothing there: check the cable, and try the other type of TRS adapter (A or B).
+- Messages arrive but nothing moves: is `CHANNEL` the controller's channel? The panel shows it after the CC's number.
+- CCs move nothing while `LEARN` waits for one (`LRN` at the top of every page).
+
 ### The settings are wrong at power-up
 
 - `SETTINGS RESET` at power-up means the saved state couldn't be read, so Pollen started from defaults. Your presets are separate and should still be there.

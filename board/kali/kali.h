@@ -9,6 +9,7 @@
 //   - Cycles: the DWT cycle counter, for the CPU meter.
 //   - GateStamps: each gate jack's rising edges stamped with the cycle counter by an EXTI
 //     interrupt (Pollen ROADMAP D1), for a sample-accurate clock.
+//   - MidiUart: bytes from the MIDI in, each stamped with the cycle counter (Pollen ROADMAP M7).
 // Copy changes back to kali-blank by hand.
 //
 // Every panel control, jack and the screen has one name here. See docs/HARDWARE.md for the full I/O spec
@@ -357,6 +358,105 @@ struct GateStamps
   private:
     volatile uint32_t stamp_[2][kRing] = {};
     volatile uint32_t count_[2]        = {};
+};
+
+/** MIDI in: USART1 at 31250 baud, 8N1, receive only. An interrupt per byte stamps it with DWT's
+ *  cycle counter, into a ring that Read() empties (in the audio callback: one reader). A stamp is
+ *  about kByteBits / 31250 s after the byte's start bit: the byte itself.
+ *
+ *  The pins are the Patch SM's A9 (PB15, RX) or, swapped, A8 (PB14): the only USART1 pins it
+ *  brings out. UNCONFIRMED on the module (docs/HARDWARE.md); app/probe.cpp finds out.
+ *
+ *  libDaisy defines USART1_IRQHandler itself (its uart.o is linked), so Init() puts OnInterrupt's
+ *  caller in the vector table, which is in RAM in a BOOT_SRAM build. */
+class MidiUart
+{
+  public:
+    static constexpr uint32_t kBaud     = 31250;
+    static constexpr float    kByteBits = 9.5f; // the interrupt comes in the middle of the stop bit
+    static constexpr uint32_t kRing     = 64;   // 20 ms of bytes
+
+    struct Byte
+    {
+        uint32_t cycles;
+        uint8_t  value;
+    };
+
+    MidiUart() {}
+
+    /** handler: a plain function that calls OnInterrupt(). swap: receive on A8. invert: idle low. */
+    void Init(void (*handler)(), bool swap = false, bool invert = false)
+    {
+        HAL_NVIC_DisableIRQ(USART1_IRQn);
+        __HAL_RCC_GPIOB_CLK_ENABLE();
+        __HAL_RCC_USART1_CLK_ENABLE();
+        USART1->CR1 = 0; // off while it is set up
+
+        GPIO_InitTypeDef gi = {};
+        gi.Pull             = invert ? GPIO_PULLDOWN : GPIO_PULLUP; // nothing wired: the line idles
+        gi.Speed            = GPIO_SPEED_FREQ_LOW;
+        gi.Mode             = GPIO_MODE_INPUT; // the pin not used
+        gi.Pin              = swap ? GPIO_PIN_15 : GPIO_PIN_14;
+        HAL_GPIO_Init(GPIOB, &gi);
+        gi.Mode      = GPIO_MODE_AF_PP;
+        gi.Alternate = GPIO_AF4_USART1;
+        gi.Pin       = swap ? GPIO_PIN_14 : GPIO_PIN_15;
+        HAL_GPIO_Init(GPIOB, &gi);
+
+        USART1->CR2 = (swap ? USART_CR2_SWAP : 0u) | (invert ? USART_CR2_RXINV : 0u);
+        USART1->CR3 = 0;
+        // libDaisy clocks USART1 and 6 from PCLK2 (the HAL can't name that clock: it answers 0)
+        USART1->BRR = (HAL_RCC_GetPCLK2Freq() + kBaud / 2) / kBaud;
+        USART1->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF | USART_ICR_PECF;
+        errors_     = 0;
+        read_       = write_;
+
+        NVIC_SetVector(USART1_IRQn, reinterpret_cast<uint32_t>(handler));
+        SCB_CleanDCache();
+        __DSB();
+        __ISB();
+        HAL_NVIC_SetPriority(USART1_IRQn, 0, 0); // over the audio (GateStamps lowers that to 1)
+        USART1->CR1 = USART_CR1_UE | USART_CR1_RE | USART_CR1_RXNEIE_RXFNEIE;
+        HAL_NVIC_EnableIRQ(USART1_IRQn);
+    }
+
+    void OnInterrupt()
+    {
+        const uint32_t now = DWT->CYCCNT;
+        const uint32_t isr = USART1->ISR;
+        USART1->ICR        = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF | USART_ICR_PECF;
+        if((isr & USART_ISR_RXNE_RXFNE) == 0u)
+            return;
+        const auto b = static_cast<uint8_t>(USART1->RDR);
+        if((isr & USART_ISR_FE) != 0u)
+        {
+            errors_ = errors_ + 1; // not a byte: noise, or the wrong pin or polarity
+            return;
+        }
+        const uint32_t w = write_;
+        if(w - read_ >= kRing)
+            return; // the reader has stopped
+        ring_[w % kRing] = Byte{now, b};
+        __DMB();
+        write_ = w + 1;
+    }
+
+    bool Read(Byte& out)
+    {
+        const uint32_t r = read_;
+        if(r == write_)
+            return false;
+        __DMB();
+        out   = ring_[r % kRing];
+        read_ = r + 1;
+        return true;
+    }
+
+    uint32_t Errors() const { return errors_; } // framing errors since Init
+
+  private:
+    Byte              ring_[kRing] = {};
+    volatile uint32_t write_ = 0, read_ = 0, errors_ = 0;
 };
 
 // ------------------------------------------------------------------------------------------------ the board

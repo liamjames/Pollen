@@ -174,7 +174,7 @@ def item_corner(s, index, count, y0=10):
     s.text(W - w, y0, t, F4)
 
 
-RING_NOW = ["HOM", "MAT", "CLK", "TON", "CMP", "SAT", "LIM", "PRE", "CV", "KNB", "SYS"]  # the ring's pages today (M7, TARGETS.md; CV since M7 part 2)
+RING_NOW = ["HOM", "MAT", "CLK", "TON", "CMP", "SAT", "LIM", "PRE", "CV", "MID", "KNB", "SYS"]  # the ring's pages today (M7, TARGETS.md; CV and MIDI since M7 part 2)
 
 
 def tab_strip(s, tags, index, on=True, rule=True):
@@ -671,7 +671,7 @@ def glitch():
     return s
 
 
-CLOCK_ITEMS = 8  # PPQN, BAR LEN, CLK OUT, OUT DELAY, INT BPM, DOWNBEAT, GLT QUANT, GRID (M7)
+CLOCK_ITEMS = 9  # SOURCE, PPQN, BAR LEN, CLK OUT, OUT DELAY, INT BPM, DOWNBEAT, GLT QUANT, GRID (M7)
 
 
 def clock_locked_panel(s):
@@ -687,7 +687,7 @@ def clock():
     s = Screen()
     header(s, "CLK", "PPQN", beat=0)
     focus_value(s, "24", "")
-    footer(s, 0, CLOCK_ITEMS, "BAR LEN 4")
+    footer(s, 1, CLOCK_ITEMS, "BAR LEN 4")
     clock_locked_panel(s)
     return s
 
@@ -697,7 +697,7 @@ def clock_barlen7():
     s = Screen()
     header(s, "CLK", "BAR LEN", beat=5, beats=7)
     focus_value(s, "7", "")
-    footer(s, 1, CLOCK_ITEMS, "CLK OUT 1/4")
+    footer(s, 2, CLOCK_ITEMS, "CLK OUT 1/4")
     clock_locked_panel(s)
     return s
 
@@ -707,7 +707,7 @@ def clock_delay():
     s = Screen()
     header(s, "CLK", "OUT DELAY", beat=3)
     focus_value(s, "AUTO", "")
-    footer(s, 3, CLOCK_ITEMS, "= 4.2MS")
+    footer(s, 4, CLOCK_ITEMS, "= 4.2MS")
     clock_locked_panel(s)
     return s
 
@@ -732,7 +732,7 @@ def clock_int():
     s = Screen()
     header(s, "CLK", "INT BPM", beat=1)
     focus_value(s, "120.0", "BPM")
-    footer(s, 4, CLOCK_ITEMS, "DOWNBEAT 0")
+    footer(s, 5, CLOCK_ITEMS, "DOWNBEAT 0")
     panel(s)
     s.text(81, 12, "120.0", F6)
     s.text(81, 21, "INT TEMPO", F4)
@@ -1211,7 +1211,7 @@ def sat_off():
 
 
 def tabs_comp():
-    """Turning the left encoder onto COMP (today's ring, 10 pages): the tab strip over COMP's header."""
+    """Turning the left encoder onto COMP (today's ring, 12 pages): the tab strip over COMP's header."""
     s = comp_all()
     tab_strip(s, RING_NOW, RING_NOW.index("CMP"))
     return s

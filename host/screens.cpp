@@ -26,6 +26,10 @@ constexpr uint8_t kOn[3] = {236, 244, 255}, kOff[3] = {14, 16, 22}, kGap[3] = {6
 struct NullHost : ui::UiHost
 {
     void InitAll() override {}
+    int  learnt = 0; // MIDI learn
+    bool LearnCc(int, int, core::ParamId) override { return ++learnt > 0; }
+    void ClearLearnt() override { learnt = 0; }
+    int  LearntCount() const override { return learnt; }
     bool LoadPreset(int, int) override { return true; }
     bool SavePreset(int) override { return true; }
     // U2 started from F2 GLUE; the other user slots are empty
@@ -116,7 +120,10 @@ class Rig
     void Turn(int detents)
     {
         for(int i = 0; i < (detents > 0 ? detents : -detents); ++i)
+        {
+            now_ += 40;
             Do(Ev::kTurnRight, detents > 0 ? 1 : -1);
+        }
     }
     // Goes to page p and waits for the tab strip to go.
     void Page(core::Page p)
@@ -341,8 +348,7 @@ int main(int argc, char** argv)
 
     r.Page(core::Page::kSat);
     r.Item(ui::Action::kParam, P::kSatDrive);
-    r.Do(Ev::kTurnRight, 3); // a fast turn: accelerated, 3 detents x 10 steps (0..48 dB)
-    r.Turn(90);               // then slowly, to 12 dB
+    r.Turn(120); // slowly, to 12 dB
     r.Shot("sat-tape", "SAT: TAPE at 12 dB, its curve in the panel");
     r.store_.Set(P::kSatType, 1);
     r.Shot("sat-xfmr", "SAT: TRANSFORMER at 12 dB (asymmetric: even harmonics)");
@@ -371,6 +377,46 @@ int main(int argc, char** argv)
     r.Shot("cv", "CV: out 3's SOURCE; the six outs' voltages in the panel, the edited one underlined");
     for(float& v : r.meters_.cv_volts)
         v = 0.0f;
+
+    // MIDI, and a CC learnt for K3's LOW
+    {
+        const auto cc = [&](int ch, int n, int v) {
+            r.ui_.MidiMessage({static_cast<uint8_t>(0xB0 + ch - 1), static_cast<uint8_t>(n), static_cast<uint8_t>(v)}, r.now_);
+        };
+        core::ClockView&      k  = r.meters_.clock;
+        const core::ClockView k0 = k;
+        r.Page(core::Page::kMidi);
+        k.midi = k.midi_on = true;
+        cc(1, 23, 64);
+        cc(1, 21, 101);
+        r.Shot("midi", "MIDI: the channel; the last messages in the panel, and MIDI clock arriving");
+        r.Item(ui::Action::kLearn);
+        r.Do(Ev::kTurnRight, 1);
+        r.Shot("midi-learn-on", "MIDI: LEARN on, waiting for a setting; LRN in every header");
+        r.Page(core::Page::kEq);
+        r.Item(ui::Action::kParam, P::kLowGain);
+        const int32_t low = r.store_.Get(P::kLowGain);
+        r.Do(Ev::kTurnRight, 1);
+        r.store_.Set(P::kLowGain, low);
+        r.Wait(ui::Ui::kNavMs);
+        r.Shot("midi-learn", "MIDI learn: LOW touched on TONE, waiting for a CC");
+        cc(1, 23, 64);
+        r.Shot("midi-learned", "MIDI learn: the CC bound");
+        r.Wait(ui::Ui::kNoticeMs);
+        r.host_.learnt = 3;
+        r.Page(core::Page::kMidi);
+        r.Item(ui::Action::kClearLearn);
+        r.Do(Ev::kTurnRight, 2);
+        r.Shot("midi-clear", "MIDI: CLEAR LEARN, two turns of three");
+        r.Do(Ev::kTurnRight, -2);
+        r.Item(ui::Action::kParam, P::kMidiProgram);
+        r.Shot("midi-pc", "MIDI: PRG CHANGE, what each program number loads");
+        r.Page(core::Page::kClock);
+        r.Item(ui::Action::kParam, P::kClockSource);
+        r.Shot("clock-source", "CLOCK: SOURCE AUTO, following MIDI clock");
+        k = k0;
+        r.ui_.Track(r.meters_, r.now_);
+    }
 
     r.Page(core::Page::kKnobs);
     r.Item(ui::Action::kParam, P::kSatDrive);

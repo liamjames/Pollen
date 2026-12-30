@@ -61,8 +61,9 @@ enum class Page : uint8_t
     kPresets,
     kSystem,
     kDebug, // ARCHITECTURE.md, Diagnostics: in the ring only with SYSTEM -> DEBUG PAGE ON
+    kMidi,  // appended: the page you were on is saved by its number (ui::kRing has the order)
 };
-constexpr int kNumPages = 14;
+constexpr int kNumPages = 15;
 
 namespace flag
 {
@@ -184,6 +185,10 @@ enum class ParamId : uint16_t
     kCvPolarity   = kCvSource + 6,
     kCvOffset     = kCvPolarity + 6,
     kClockRSource = kCvOffset + 6, // CLOCK R's gate: OFF, GLITCH, BEAT, BAR, CLOCK
+    // MIDI (docs/plans/M7.md, U5-U10)
+    kMidiChannel, // 1-16, OMNI
+    kMidiProgram, // PROG CHANGE: program changes load presets
+    kClockSource, // CLOCK -> SOURCE: AUTO, SYNC, MIDI (U7)
 
     kCount
 };
@@ -226,7 +231,7 @@ namespace names
                                                   "U10", "U11", "U12", "U13", "U14", "U15", "U16"};
     inline constexpr const char* kKnobPop[]   = {"TOUCH", "PAGE", "OFF"};
     inline constexpr const char* kPages[]     = {"-",    "HOME", "MATCH", "GLITCH", "CLOCK",   "TONE",  "COMP",
-                                                 "SAT",  "LIMIT", "CV",   "KNOBS",  "PRESETS", "SYSTEM", "DEBUG"};
+                                                 "SAT",  "LIMIT", "CV",   "KNOBS",  "PRESETS", "SYSTEM", "DEBUG", "MIDI"};
     inline constexpr const char* kHomeView[]  = {"METERS", "BIG", "MATCH"};
     inline constexpr const char* kSlope[]     = {"12DB", "24DB"};
     inline constexpr const char* kChar[]      = {"VCA", "FET", "OPTO"};
@@ -244,6 +249,9 @@ namespace names
                                              "DIFF H", "ENV",    "RANDOM", "IN LVL", "OUT LVL", "BEAT",  "BAR"};
     inline constexpr const char* kCvPol[] = {"0-5V", "+-5V", "0--5V", "INV"};
     inline constexpr const char* kClockR[] = {"OFF", "GLITCH", "BEAT", "BAR", "CLOCK"};
+    inline constexpr const char* kMidiChan[] = {"1", "2",  "3",  "4",  "5",  "6",  "7",  "8", "9",
+                                                "10", "11", "12", "13", "14", "15", "16", "OMNI"};
+    inline constexpr const char* kClockSrc[] = {"AUTO", "SYNC", "MIDI"}; // core::ClockSource
     inline constexpr const char* kPpqn[]      = {"1", "2", "4", "8", "24"}; // core::kPpqnValues
     inline constexpr const char* kClockOut[]  = {"OFF", "BAR", "1/2", "1/4", "1/8", "1/16", "1/32", "PULSE"};
     // GLITCH (M6): dsp::kTypeNames' order; note values in whole notes (1/4 is a beat), BAR
@@ -397,13 +405,15 @@ namespace detail
         // CLOCK (M5, UX.md): the rig's, saved, never in a preset. PPQN of the clock on SYNC;
         // BAR LEN in beats (the pips, ROLL's bar, CLK OUT BAR); what Clock L carries
         // (core::ClockDiv) and how late; the tempo with no clock (taps set it too).
-        Enum(ParamId::kClockPpqn, "PPQN", names::kPpqn, 2, Page::kClock, 0, kSaved | kDetail),
-        Lin(ParamId::kBarLen, "BAR LEN", 1, 16, 4, 1.0f, Unit::kNone, Page::kClock, 1, kSaved | kDetail),
-        Enum(ParamId::kClockOut, "CLK OUT", names::kClockOut, 3, Page::kClock, 2, kSaved),
+        // SOURCE (U7): AUTO follows MIDI clock while it arrives, else SYNC (core/clock_source.h)
+        Enum(ParamId::kClockSource, "SOURCE", names::kClockSrc, 0, Page::kClock, 0, kSaved | kDetail),
+        Enum(ParamId::kClockPpqn, "PPQN", names::kPpqn, 2, Page::kClock, 1, kSaved | kDetail),
+        Lin(ParamId::kBarLen, "BAR LEN", 1, 16, 4, 1.0f, Unit::kNone, Page::kClock, 2, kSaved | kDetail),
+        Enum(ParamId::kClockOut, "CLK OUT", names::kClockOut, 3, Page::kClock, 3, kSaved),
         // OUT DELAY: AUTO (raw -1, the default; plan C5) follows the audio's latency
-        Lin(ParamId::kClockDelay, "OUT DELAY", -1, 500, -1, 0.1f, Unit::kMs, Page::kClock, 3, kSaved | kAutoAtMin | kDetail),
-        Lin(ParamId::kIntBpm, "INT BPM", 400, 3000, 1200, 0.1f, Unit::kBpm, Page::kClock, 4, kSaved),
-        Lin(ParamId::kClockDownbeat, "DOWNBEAT", -15, 15, 0, 1.0f, Unit::kBeat, Page::kClock, 5, 0),
+        Lin(ParamId::kClockDelay, "OUT DELAY", -1, 500, -1, 0.1f, Unit::kMs, Page::kClock, 4, kSaved | kAutoAtMin | kDetail),
+        Lin(ParamId::kIntBpm, "INT BPM", 400, 3000, 1200, 0.1f, Unit::kBpm, Page::kClock, 5, kSaved),
+        Lin(ParamId::kClockDownbeat, "DOWNBEAT", -15, 15, 0, 1.0f, Unit::kBeat, Page::kClock, 6, 0),
 
         // GLITCH (M6, docs/plans/M6.md; held since M7, TARGETS.md): the sound, so in presets.
         // No page of its own: K1 TYPE, K2 VARIATION, SHIFT + K1 GRID, SHIFT + K2 DECAY then
@@ -413,10 +423,10 @@ namespace detail
         // repeat, through the splice, so none of these needs smoothing.
         Enum(ParamId::kGlitchOn, "GLITCH", names::kOffOn, 1, Page::kNone, 0, kSound | kXfade),
         Knobbed(Enum(ParamId::kGlitchType, "TYPE", names::kGlitchType, 0, Page::kNone, 0, kSound), 10),
-        Enum(ParamId::kGlitchGrid, "GRID", names::kGrid, 6, Page::kClock, 7, kSound | kDetail),
+        Enum(ParamId::kGlitchGrid, "GRID", names::kGrid, 6, Page::kClock, 8, kSound | kDetail),
         Enum(ParamId::kGlitchLength, "LENGTH", names::kLength, 2, Page::kNone, 0, kSound),
         Enum(ParamId::kGlitchTrigger, "TRIGGER", names::kTrigger, 0, Page::kNone, 0, kSound),
-        Enum(ParamId::kGlitchQuantise, "GLT QUANT", names::kQuantise, 1, Page::kClock, 6, kSound),
+        Enum(ParamId::kGlitchQuantise, "GLT QUANT", names::kQuantise, 1, Page::kClock, 7, kSound),
         Enum(ParamId::kGlitchMix, "MIX MODE", names::kMixMode, 0, Page::kNone, 0, kSound),
         Lin(ParamId::kGlitchSmooth, "SMOOTH", 5, 100, 20, 0.1f, Unit::kMs, Page::kNone, 0, kSound),
         // DECAY then PITCH (SHIFT + K2): 0-100% each repeat quieter, then on to 200% with
@@ -440,6 +450,10 @@ namespace detail
         Enum(ParamId::kDetail, "DETAIL", names::kOffOn, 0, Page::kSystem, 0, kSaved),
         Lin(ParamId::kUiTarget, "TARGET", 0, kTargetRefMax, 0, 1.0f, Unit::kNone, Page::kNone, 0, kSaved),
         Enum(ParamId::kClockRSource, "CLOCK R", names::kClockR, 1, Page::kCv, 4, kSaved),
+        // MIDI: the rig's, saved, never in a preset. The page adds LEARN and CLEAR LEARN (UI
+        // actions) between these two; the learnt CCs are core::MidiMap's.
+        Enum(ParamId::kMidiChannel, "CHANNEL", names::kMidiChan, 0, Page::kMidi, 0, kSaved),
+        Enum(ParamId::kMidiProgram, "PRG CHANGE", names::kOffOn, 1, Page::kMidi, 3, kSaved),
     };
 
     // The CV outs: one definition, six ids (Outed), each out's own default source (outs 1-4

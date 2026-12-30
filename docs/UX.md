@@ -189,7 +189,7 @@ The left encoder's press is SHIFT and nothing else (the user, 2026-12-12: an enc
 
 **SHIFT never jumps.** While it's held, the knob's primary stays where it was and the knob moves the shift parameter by its travel (relative, from its BASE, a 1/256 deadband). On release the primary's BASE takes up the knob's move, so the primary carries on from the value it had (`core/shift.h`, run in the audio callback). CV always drives the primary. The minis have no shift and no CV.
 
-**Encoder acceleration:** wide ranges (Hz, ms, dB) step faster when turned quickly. One detent always moves the smallest step, so fine edits are never jumpy.
+**Encoder acceleration** (plan U11, 2026-12-30): on numbers with more than 100 steps, a detent within 30 ms of the last one the same way moves 4 steps, within 15 ms 10. The first detent, a slow one and a change of direction always move the smallest step, so fine edits are never jumpy. Lists and short ranges never accelerate. The figures are to be tuned on the module.
 
 **Enum values wrap; numbers stop at their ends.** For example, BAND wraps from ALL back to LO, but CEILING stops at 0 dB.
 
@@ -242,13 +242,15 @@ A move of 1% of the knob's travel counts as a touch, so ADC noise never fires it
 
 ### MIDI learn
 
-(M7.) Any parameter can be driven by a MIDI CC from the TRS MIDI jack:
+(M7 part 2, built; the jack not yet confirmed on the module.) Any parameter can be driven by a MIDI CC from the TRS MIDI jack:
 
 1. MIDI page → LEARN → ON. Every header shows `LRN` while learn is waiting.
 2. Touch the parameter: go to its page item and turn the right encoder one detent, or move its knob.
-3. Send a CC from the controller. A notice confirms it (`CC23 CH1 > LOW GAIN`) and LEARN goes back to OFF. Turning to another page cancels (the left press is SHIFT).
+3. Send a CC from the controller. A notice confirms it (`CC23 CH1 > LOW`, the knob's own name where it has one) and LEARN goes back to OFF.
 
-A parameter may have several CCs, and one CC drives one parameter (learning it again moves it). CLEAR LEARN (three turns) empties the map. The map belongs to the rig, like CV routing: it is saved with the settings, never in a preset.
+The footer says what is awaited: `TOUCH A SETTING`, then `SEND CC: LOW`. Page turns before step 2 are how you get to the setting, so they keep LEARN on; one after it cancels (`LEARN OFF`), as does LEARN → OFF. A knob touched with SHIFT held means its shift parameter; with BAND at ALL, the band shown is the one learnt. While a CC is awaited, CCs move nothing.
+
+A parameter may have several CCs (64 in all), and one CC drives one parameter (learning it again moves it). A learnt CC keeps its channel and wins over the default map (`kDefaultCc` in `core/midi.h`: the knobs on CC 21-30, the rest from 31; frozen, add to the end only). CLEAR LEARN (three turns) empties the map. The map belongs to the rig, like CV routing: it is saved with the settings, never in a preset.
 
 ## Navigation
 
@@ -283,14 +285,14 @@ Items in *italics* are listed only with SYSTEM → DETAIL on (M7, P3); the foote
 |---|---|---|---|
 | HOME | — | (meters) | — (right encoder: view METERS / BIG / MATCH) |
 | MATCH | MAT | Target list | TARGET (NONE, the reference tracks), MATCH (3 turns, one back undoes), *TILT, RANGE, FALL* |
-| CLOCK | CLK | Tempo; `JIT 0.3MS` when locked, else LOCKING / HOLD, or `INT TEMPO` + `TAP ON SYNC` with nothing patched; the last 12 edges scrolling 4 px a pulse (a stray a short tick). On DOWNBEAT: the bar's beats as the lock counts them, the one playing filled, `1` under the downbeat | *PPQN (1, 2, 4, 8, 24), BAR LEN (1-16)*, CLK OUT (OFF, BAR, 1/2 ... 1/32, PULSE), *OUT DELAY (AUTO = the audio's latency, the default, the footer showing `= 4.2MS`; or 0-50 ms)*, INT BPM (40-300; taps set it), DOWNBEAT (each detent moves beat 1 by a beat; not saved, 0 at each new lock), GLT QUANT (OFF / GRID / BEAT / BAR), *GRID (SHIFT + K1's BASE)* |
+| CLOCK | CLK | Tempo; `JIT 0.3MS` when locked, else LOCKING / HOLD, or `INT TEMPO` + `TAP ON SYNC` with nothing patched; the last 12 edges scrolling 4 px a pulse (a stray a short tick). On DOWNBEAT: the bar's beats as the lock counts them, the one playing filled, `1` under the downbeat. On SOURCE: SYNC, MIDI and the internal tempo, an arrow by the one in use | *SOURCE (AUTO / SYNC / MIDI), PPQN (1, 2, 4, 8, 24), BAR LEN (1-16)*, CLK OUT (OFF, BAR, 1/2 ... 1/32, PULSE), *OUT DELAY (AUTO = the audio's latency, the default, the footer showing `= 4.2MS`; or 0-50 ms)*, INT BPM (40-300; taps set it), DOWNBEAT (each detent moves beat 1 by a beat; not saved, 0 at each new lock), GLT QUANT (OFF / GRID / BEAT / BAR), *GRID (SHIFT + K1's BASE)* |
 | TONE | TON | (whole-screen plot: spectrum, target, targets' curve, response, handles, band splits) | BLOCK, HPF, *HPF SLOPE, LOW GAIN*, LOW FREQ, *MID GAIN*, MID FREQ, MID Q, *HIGH GAIN*, HIGH FREQ, *TILT* |
 | COMP | CMP | GR and character per band, edited band underlined | BLOCK, BAND (LO/MD/HI/ALL), then for that band: CHARACTER (VCA/FET/OPTO), *THRESHOLD*, RATIO, *KNEE*, ATTACK, RELEASE, *MAKEUP (AUTO default), SOLO, MUTE*; then *XOVER LO, XOVER HI*, STEREO, *SC HPF, BALANCE* |
 | SAT | SAT | Transfer curve: the TYPE's curve at the DRIVE playing now (BASE plus K7), input across, output up | BLOCK, TYPE, *DRIVE base*, MIX, *OUTPUT* |
 | LIMIT | LIM | GR history (5 s, newest at the right, 0-12 dB as COMP's bars; short peaks held so none fall between frames) | BLOCK, *CEILING, LIMIT base*, LOOKAHEAD, RELEASE, REL MODE, *TRUE PEAK* |
 | PRESETS | PRE | Slot list | SLOT (F1-F8, U1-U16), TAKE (ALL / SOUND / TARGET), LOAD (3 turns), SAVE (3 turns) |
 | CV | CV | Six output bars about 0 V, the edited out underlined | OUT (1-6, a selector like COMP's BAND), that out's SOURCE, POLARITY, OFFSET, then CLOCK R (M7 part 2; Clock L stays CLOCK's CLK OUT) |
-| MIDI | MID | Last message received | CHANNEL, LEARN, CLEAR LEARN (3 turns), PROG CHANGE, CLOCK SOURCE (M7 part 2) |
+| MIDI | MID | The last three messages, newest first (`CC21 1 101`); the bottom line is MIDI clock's tempo while it arrives. On CLEAR LEARN how many CCs are learnt, on PRG CHANGE what the numbers load | CHANNEL (1-16, OMNI), LEARN, CLEAR LEARN (3 turns), PRG CHANGE (1-8 F1-F8, 9-24 U1-U16, at once) |
 | KNOBS | KNB | Knob positions: a bar per knob (the centred ones from the centre), the edited knob's number inverted | Each knob's BASE in panel order, named by the knob (`K7 SAT DRIVE`): K1 TYPE and K2 VARIATION, *K3-K8 and the minis' (the mastering BASEs: MATCH's)*; *COMP and WIDTH*, which have no other page, KNOB POP, DECAY (SHIFT + K2's BASE), GLT FILTER (SHIFT + K8's) |
 | SYSTEM | SYS | CPU now / peak | BYPASS, DETAIL, *IN TRIM (an offset under mini L), OUTPUT (0 dB; no knob since M7)*, GATE (input gate threshold, OFF / -89.9 to -40 dBFS, default -70), BRIGHTNESS, SAVER, BOOT (LAST / a preset / INIT), *DEBUG PAGE*, INIT ALL (3 turns), version |
 
@@ -396,7 +398,7 @@ At power-up:
 - **Screen saver and burn-in:**
   - After SAVER minutes with no encoder or knob activity (default 10), the page gives way to the screen saver at a third of the brightness: a slow pan along a field of grass like the splash's, a daisy now and then, a far bank of grass at half the speed, and petals tumbling across the sky on the wind; every 26 s the breeze swells and leans the grass over (Liam, 2026-12-18; `ui/saver.h`, [plans/SAVER.md](plans/SAVER.md)). Nothing on it stands still. 10 frames a second, as an idle page.
   - Any encoder turn or press wakes it at once, and that touch does nothing else (no page turn, no edit). A knob turned by hand wakes it too and shows its touch view, since the knob has already moved the sound. Notices still show over it. FREEZE, CV and the clock don't wake it.
-  - HOME shifts its whole layout by 1 px every 5 minutes (a 2 x 2 px cycle). *(Not built yet.)*
+  - HOME shifts its whole layout by 1 px every 5 minutes (a 2 x 2 px cycle: right, down, back). What shifts off the right or bottom edge is a pixel of the pips' margin and the meters' feet; the glitch box keeps its edges on the screen.
   - Labels are the main burn-in risk, since meters move.
 - **Frame rate:** pages with a live spectrum (MATCH, TONE), the touch view, the tab strip and the second after an encoder moves get 30 frames a second; everything else (HOME's MATCH view among them) idles at 10, since each frame's I2C traffic reaches the audio input (fix list F3).
 - **Brightness:** SYSTEM → BRIGHTNESS sets the SSD1306 contrast. Dark stages want it low.

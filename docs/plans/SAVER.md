@@ -27,4 +27,4 @@ Liam asked for a screen saver against burn-in: petals drifting across the screen
 - **Notices** (`CLOCK STOPPED`, the overload steps, `SAVE FAILED`) still show over it.
 - **Burn-in:** nothing on it stands still. `make host-test` (`saver_nothing_stands_still`) runs 20 minutes of frames: the busiest pixel is lit 34% of the time and never more than 2.5 s at a stretch; 7% of the screen is lit on average.
 - **Frames:** 10 a second, the idle pages' rate, so the I2C traffic that reaches the input (fix list F3) is no worse than an idle page. Each frame is a function of its time alone (hashes of world positions and of each petal's lap; time in double so hours of panning don't lose the millisecond), so a late frame just skips ahead. About 10 µs a frame on the host with sanitisers on.
-- **Left:** HOME's 1 px pixel shift every 5 minutes (UX.md) is still to build; it covers the labels while you're playing, which the saver can't.
+- HOME's 1 px pixel shift every 5 minutes (UX.md, built 2026-12-30) covers the labels while you're playing, which the saver can't.

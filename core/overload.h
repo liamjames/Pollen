@@ -7,7 +7,7 @@
 // Each step turns something off for the session without touching the stored setting,
 // and says so in a notice. Audio is never what gets cut.
 //
-// M3 has one step: TRUE PEAK OFF (the scope's frame rate is M4's, per-band saturation
+// M3 has one step: TRUE PEAK OFF (slowing the scope was dropped, as it frees no callback time; per-band saturation
 // isn't built). A step is undone when the player sets what it turned off again.
 #pragma once
 #include <cstdint>

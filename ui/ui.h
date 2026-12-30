@@ -28,6 +28,7 @@
 #include "core/engine_map.h"
 #include "core/match.h"
 #include "core/meters.h"
+#include "core/midi.h"
 #include "core/params.h"
 #include "core/presets.h"
 #include "core/scope.h"
@@ -71,6 +72,12 @@ class UiHost
     // MATCH -> TARGET: built-in reference target `ref` (core/ref_targets.h) becomes the
     // target, keeping the preset's gain reduction for COMP; -1 none. False if it can't.
     virtual bool ChooseTarget(int ref) { return ref < -1; }
+    // MIDI -> LEARN: (channel 0-15, cc) drives `id` from now on; false if the map is full.
+    virtual bool LearnCc(int channel, int cc, ParamId id) { return channel < 0 && cc < 0 && id == ParamId::kCount; }
+    virtual void ClearLearnt() {}
+    virtual int  LearntCount() const { return 0; }
+    // LEARN has its parameter and waits for a CC: until it's off again, CCs move nothing.
+    virtual void LearnWaiting(bool) {}
 
   protected:
     ~UiHost() = default;
@@ -89,6 +96,8 @@ enum class Action : uint8_t
     kMatch,    // MATCH: three turns set the BASEs onto the targets; one back within 10 s undoes
     kTakeWhat, // PRESETS: what LOAD takes, ALL / SOUND / TARGET
     kOut,      // CV: which out (1-6) SOURCE, POLARITY and OFFSET show
+    kLearn,      // MIDI: LEARN, off by itself once a CC is learnt
+    kClearLearn, // MIDI: three turns forget every learnt CC
 };
 
 struct Item
@@ -101,8 +110,8 @@ struct Item
 // PRESETS after the sound pages, the rig's pages last. GLITCH is gone: the glitch is all
 // on the knobs.
 inline constexpr Page kRing[] = {Page::kHome,  Page::kScope,   Page::kClock, Page::kEq,     Page::kComp,
-                                 Page::kSat,   Page::kLimit,   Page::kPresets, Page::kCv,   Page::kKnobs,
-                                 Page::kSystem, Page::kDebug};
+                                 Page::kSat,   Page::kLimit,   Page::kPresets, Page::kCv,   Page::kMidi,
+                                 Page::kKnobs, Page::kSystem,  Page::kDebug};
 constexpr int kRingSize = static_cast<int>(sizeof(kRing) / sizeof(kRing[0]));
 
 // The header's tag.
@@ -117,6 +126,7 @@ inline const char* PageTag(Page p)
         case Page::kSat: return "SAT";
         case Page::kLimit: return "LIM";
         case Page::kCv: return "CV";
+        case Page::kMidi: return "MID";
         case Page::kKnobs: return "KNB";
         case Page::kPresets: return "PRE";
         case Page::kSystem: return "SYS";
@@ -173,7 +183,11 @@ class Ui
     static constexpr uint32_t kClipMs    = 1000;
     static constexpr uint32_t kTouchMs   = 1200;
     static constexpr int      kBandAll   = 3;
-    static constexpr int      kFastTurn  = 3; // detents in one poll that count as fast
+// Encoder acceleration (plan U11): on numbers with more than kAccelSpan steps, a detent
+    // within kFastMs of the last one the same way moves 4 steps, within kFastestMs 10. The
+    // first detent, and any slow one, always moves one.
+    static constexpr int      kAccelSpan = 100;
+    static constexpr uint32_t kFastMs = 30, kFastestMs = 15;
     static constexpr uint32_t kNavMs     = 1500; // the page tab strip, after the last left turn
 
     Ui(core::ParamStore& store, UiHost& host) : store_(store), host_(host)
@@ -244,16 +258,17 @@ class Ui
             return;
         saving_ = false; // a knob wakes the saver; it has moved the sound, so its touch view shows
         awake_  = now;
+        const bool shifted = shift_ && core::kKnobSlots[k].shift != ParamId::kCount;
+        LearnThis(shifted ? core::kKnobSlots[k].shift : core::kKnobSlots[k].id);
         switch(store_.Get(ParamId::kKnobPop))
         {
             case 0: // TOUCH
                 touch_knob_  = k;
-                touch_shift_ = shift_ && core::kKnobSlots[k].shift != ParamId::kCount;
+                touch_shift_ = shifted;
                 touch_until_ = now + kTouchMs;
                 nav_until_   = now;
                 break;
-            case 1: Reveal(shift_ && core::kKnobSlots[k].shift != ParamId::kCount ? core::kKnobSlots[k].shift
-                                                                                 : core::kKnobSlots[k].id);
+            case 1: Reveal(shifted ? core::kKnobSlots[k].shift : core::kKnobSlots[k].id);
                 break; // PAGE
             default: break;                                // OFF
         }
@@ -267,6 +282,40 @@ class Ui
     // the touch views' ticks, HOME's MATCH view, TONE's targets' curve.
     void Targets(const core::match::Targets& t) { targets_ = t; }
     const core::match::Targets& TargetsShown() const { return targets_; }
+
+    // ---- MIDI (docs/plans/M7.md, U8-U10)
+
+    // A channel message as it came in, from the main loop: the MIDI page's list, and the CC
+    // LEARN waits for.
+    void MidiMessage(const core::midi::Message& m, uint32_t now)
+    {
+        const bool again = midi_n_ > 0 && midi_log_[0].status == m.status
+                           && (midi_log_[0].a == m.a || m.Type() >= core::midi::kProgram); // the same control: its line follows it
+        if(!again)
+        {
+            for(int i = kMidiLines - 1; i > 0; --i)
+                midi_log_[i] = midi_log_[i - 1];
+            midi_n_ = midi_n_ < kMidiLines ? midi_n_ + 1 : kMidiLines;
+        }
+        midi_log_[0] = m;
+        if(!learn_ || learn_id_ == ParamId::kCount || m.Type() != core::midi::kCc || m.a >= 120)
+            return;
+        char msg[40], *q = CcTag(msg, m); // CC23 CH1 > LOW
+        q[0] = ' ';
+        q[1] = '>';
+        q[2] = ' ';
+        LearnName(learn_id_, q + 3, static_cast<int>(sizeof(msg) - static_cast<size_t>(q + 3 - msg)));
+        Notice(host_.LearnCc(m.Channel(), m.a, learn_id_) ? msg : "LEARN IS FULL (64)", now);
+        StopLearning();
+    }
+    // A program change (0-127): F1-F8, then U1-U16, sound and target, at once.
+    void Program(int pc, uint32_t now)
+    {
+        if(pc >= 0 && pc < kSlots)
+            Load(pc + 1, UiHost::kTakeAll, now);
+    }
+    bool Learning() const { return learn_; }
+
     // MATCH's undo: for this long after a MATCH, one turn back puts the BASEs back.
     static constexpr uint32_t kUndoMs = 10000;
     // The page tab strip shows (UX.md, Navigation).
@@ -289,7 +338,14 @@ class Ui
         const Page p = CurrentPage();
         switch(e.type)
         {
-            case Ev::kTurnLeft: GoTo(shift_ ? Page::kHome : Step(p, e.steps)); break; // SHIFT + turn: HOME
+            case Ev::kTurnLeft:
+                if(learn_ && learn_id_ != ParamId::kCount) // before a setting is touched, the turn is the way to it
+                {
+                    StopLearning();
+                    Notice("LEARN OFF", now);
+                }
+                GoTo(shift_ ? Page::kHome : Step(p, e.steps)); // SHIFT + turn: HOME
+                break;
             case Ev::kHoldLeft:
             case Ev::kClickLeft: break; // SHIFT (core::ShiftLayer), nothing else
             case Ev::kTurnRight:
@@ -359,6 +415,7 @@ class Ui
     // second after an encoder moves, and CLOCK (its pulses scroll); anything else idles at
     // 10 frames a second (the beat pips move at most a few times a second). Meters hold
     // their peaks (20 dB/s fall), so a peak between frames still shows.
+    static constexpr uint32_t kHomeShiftMs = 5 * 60 * 1000; // HOME's pixel shift
     static constexpr uint32_t kFastFrameMs = 33, kIdleFrameMs = 100, kBusyMs = 1000;
     uint32_t FrameMs(uint32_t now) const
     {
@@ -378,7 +435,8 @@ class Ui
         TrackLimiter(m, now);
         glitch_ = m.glitch;
         const bool stopped = clock_.state == static_cast<uint8_t>(core::ClockState::kLocked)
-                             && m.clock.state == static_cast<uint8_t>(core::ClockState::kHold);
+                             && m.clock.state == static_cast<uint8_t>(core::ClockState::kHold)
+                             && m.clock.midi == clock_.midi; // not a change of source
         clock_ = m.clock;
         if(clock_.state != static_cast<uint8_t>(core::ClockState::kHold))
             pip_beat_ = clock_.beat; // HOLD: the pips stop
@@ -413,6 +471,10 @@ class Ui
             DrawTouch(c, m);
         else if(p == Page::kHome)
         {
+            // against burn-in: the layout a pixel right, down, back left, up, one every 5 min
+            const uint32_t step = now / kHomeShiftMs % 4;
+            home_dx_            = step == 1 || step == 2 ? 1 : 0;
+            home_dy_            = step >= 2 ? 1 : 0;
             const int32_t view = store_.Get(ParamId::kUiHomeView);
             if(view == 1)
                 DrawHomeBig(c);
@@ -420,6 +482,7 @@ class Ui
                 DrawHomeMatch(c, m);
             else
                 DrawHome(c, m, now);
+            c.Shift(home_dx_, home_dy_);
         }
         else if(p == Page::kEq)
             DrawEqPlot(c, m);
@@ -429,6 +492,14 @@ class Ui
             DrawEdit(c, p, m);
         if(Navigating(now) && !Touching(now))
             DrawTabs(c, p);
+        if(learn_ && !Navigating(now))
+            LearnMark(c, p == Page::kEq && !Touching(now));
+        if(learn_ && learn_id_ != ParamId::kCount && !Touching(now) && (p == Page::kHome || p == Page::kEq || p == Page::kDebug))
+        {
+            char line[24]; // the pages without a footer
+            c.Rect(0, 23, 127, 31, true, false);
+            c.Text(0, layout::kFooterY, LearnPrompt(line, sizeof(line)), kFont4x6);
+        }
         if(shift_ && !(Touching(now) && touch_shift_))
             ShiftMark(c, p == Page::kHome && !Touching(now));
         if(static_cast<int32_t>(notice_until_ - now) > 0)
@@ -463,6 +534,81 @@ class Ui
         c.Rect(x0, 0, layout::kNameRight, 8, true, false);
         c.Rect(x0 + 1, 0, x0 + 1 + Canvas::Width("SHIFT", kFont4x6) + 3, 8);
         c.Text(x0 + 3, 2, "SHIFT", kFont4x6);
+    }
+
+    // LRN in the header, outlined, while LEARN is on; on TONE's plot, whose header holds the
+    // value, over the item's position under the pips.
+    static void LearnMark(Canvas& c, bool plot)
+    {
+        if(plot)
+        {
+            c.Rect(108, 10, 127, 19, true, false);
+            c.Rect(112, 10, 126, 18);
+            c.Text(114, 12, "LRN", kFont4x6);
+            return;
+        }
+        c.Rect(87, 0, layout::kNameRight, 9, true, false);
+        c.Rect(88, 0, 102, 8);
+        c.Text(90, 2, "LRN", kFont4x6);
+    }
+    // LEARN's setting: the last one edited or turned while it's on.
+    void LearnThis(ParamId id)
+    {
+        if(!learn_ || !core::MidiControls(id))
+            return;
+        learn_id_ = id;
+        host_.LearnWaiting(true);
+    }
+    void StopLearning()
+    {
+        learn_    = false;
+        learn_id_ = ParamId::kCount;
+        host_.LearnWaiting(false);
+    }
+    // "CC23 CH1", returning its end.
+    static char* CcTag(char* out, const core::midi::Message& m)
+    {
+        std::strcpy(out, "CC");
+        char* p = fmt::Digits(out + 2, m.a);
+        std::strcpy(p, " CH");
+        return fmt::Digits(p + 3, static_cast<uint32_t>(m.Channel() + 1));
+    }
+    // A setting's name where its page doesn't say which it is: a knob's label, the band or out
+    // in front, the page's tag before a BLOCK.
+    static void LearnName(ParamId id, char* out, int cap)
+    {
+        const core::ParamDef& d = core::Def(id);
+        for(const core::KnobSlot& s : core::kKnobSlots)
+            if(s.id == id || s.shift == id)
+            {
+                Join(out, cap, s.id == id ? s.label : s.shift_label, "", "");
+                return;
+            }
+        ParamId block;
+        if(BlockParam(d.page, block) && block == id)
+            Join(out, cap, PageTag(d.page), d.name, "");
+        else if(d.flags & (core::flag::kBand | core::flag::kOut))
+        {
+            const uint16_t f  = d.flags & core::flag::kBand ? core::flag::kBand : core::flag::kOut;
+            int            at = 0;
+            for(int i = core::Index(id) - 1; i >= 0 && (core::Def(i).flags & f) && core::Def(i).order == d.order; --i)
+                ++at;
+            Join(out, cap, f == core::flag::kBand ? BandName(at) : OutName(at), d.name, "");
+        }
+        else
+            Join(out, cap, d.name, "", "");
+    }
+    const char* LearnPrompt(char* out, int cap) const
+    {
+        if(learn_id_ == ParamId::kCount)
+        {
+            Join(out, cap, "TOUCH A SETTING", "", "");
+            return out;
+        }
+        char nm[16];
+        LearnName(learn_id_, nm, sizeof(nm));
+        Join(out, cap, "SEND CC:", nm, "");
+        return out;
     }
 
     // The page tab strip over the page just drawn: the enabled pages in ring order.
@@ -518,6 +664,13 @@ class Ui
                 items_[pi][n++] = {Action::kTarget, ParamId::kCount};
                 items_[pi][n++] = {Action::kMatch, ParamId::kCount};
             }
+            if(p == Page::kMidi)
+            {
+                items_[pi][n++] = {Action::kParam, ParamId::kMidiChannel};
+                items_[pi][n++] = {Action::kLearn, ParamId::kCount};
+                items_[pi][n++] = {Action::kClearLearn, ParamId::kCount};
+                items_[pi][n++] = {Action::kParam, ParamId::kMidiProgram};
+            }
             if(p == Page::kKnobs) // CV BASE: every knob's BASE, wherever its own page is
                 for(const int k : core::kKnobPanel)
                     if(detail_ || !(core::Def(core::kKnobSlots[k].id).flags & core::flag::kDetail))
@@ -526,7 +679,7 @@ class Ui
                 for(int i = 0; i < core::kNumParams && n < kMaxItems; ++i)
                 {
                     const core::ParamDef& d = core::Def(i);
-                    if(d.page != p || d.order != order || p == Page::kHome || p == Page::kNone)
+                    if(d.page != p || d.order != order || p == Page::kHome || p == Page::kNone || p == Page::kMidi)
                         continue;
                     if(has_block && block == d.id)
                         continue; // already first
@@ -1143,8 +1296,13 @@ class Ui
                 const core::ParamDef& d    = core::Def(it.id);
                 int                   s    = steps;
                 const int             span = d.max - d.min;
-                if(d.curve != core::Curve::kEnum && (steps >= kFastTurn || steps <= -kFastTurn) && span > 48)
-                    s *= span / 48; // acceleration: a fast turn crosses the range in ~48 detents
+                const uint32_t        dets = static_cast<uint32_t>(steps < 0 ? -steps : steps); // several in one poll
+                const uint32_t        dt   = now - turn_at_;
+                if(d.curve != core::Curve::kEnum && span > kAccelSpan && it.id == turn_id_ && (steps > 0) == turn_up_)
+                    s *= dt <= kFastestMs * dets ? 10 : dt <= kFastMs * dets ? 4 : 1;
+                turn_at_ = now;
+                turn_id_ = it.id;
+                turn_up_ = steps > 0;
                 if(d.curve == core::Curve::kEnum && band_ == kBandAll && (d.flags & core::flag::kBand))
                 {
                     // ALL sets every band to the shown band's next value
@@ -1154,6 +1312,7 @@ class Ui
                 }
                 else
                     ForBands(it.id, [&](ParamId id) { store_.Step(id, s); });
+                LearnThis(Shown(it.id));
                 break;
             }
             case Action::kSlot:
@@ -1175,27 +1334,13 @@ class Ui
                 if(confirm_ < 3)
                     break;
                 confirm_ = 0;
-                char tag[24], msg[24];
-                SlotLine(slot_, tag, sizeof(tag), false);
                 if(it.action == Action::kLoad)
                 {
-                    int        origin = 0;
-                    const bool empty  = slot_ > core::kFactoryPresets && !host_.UserSlot(slot_, origin);
-                    const char* slot_tag = core::names::kPresetSlot[slot_];
-                    if(empty)
-                        Join(msg, sizeof(msg), slot_tag, "IS EMPTY", "");
-                    else if(take_what_ == UiHost::kTakeTarget && !host_.PresetHasTarget(slot_))
-                        Join(msg, sizeof(msg), "NO TARGET IN", slot_tag, "");
-                    else if(host_.LoadPreset(slot_, take_what_))
-                        Join(msg, sizeof(msg), take_what_ == UiHost::kTakeAll ? tag : slot_tag,
-                             take_what_ == UiHost::kTakeSound    ? "SOUND"
-                             : take_what_ == UiHost::kTakeTarget ? "TARGET"
-                                                                 : "LOADED",
-                             "");
-                    else
-                        Join(msg, sizeof(msg), "BUSY: TRY AGAIN", "", "");
+                    Load(slot_, take_what_, now);
+                    break;
                 }
-                else if(host_.SavePreset(slot_))
+                char msg[24];
+                if(host_.SavePreset(slot_))
                 {
                     store_.Edit(ParamId::kUiPreset, slot_);
                     store_.Edit(ParamId::kUiEdited, 0);
@@ -1254,7 +1399,46 @@ class Ui
                 }
                 break;
             case Action::kVersion: break;
+            case Action::kLearn:
+                if(steps < 0)
+                    StopLearning();
+                else
+                    learn_ = true;
+                break;
+            case Action::kClearLearn:
+                confirm_ += steps;
+                confirm_ = confirm_ < 0 ? 0 : confirm_ > 3 ? 3 : confirm_;
+                if(confirm_ == 3)
+                {
+                    confirm_ = 0;
+                    host_.ClearLearnt();
+                    Notice("LEARN CLEARED", now);
+                }
+                break;
         }
+    }
+
+    // Loads a slot, or says why not: PRESETS -> LOAD, and MIDI's program change.
+    void Load(int slot, int take, uint32_t now)
+    {
+        char tag[24], msg[24];
+        SlotLine(slot, tag, sizeof(tag), false);
+        int         origin   = 0;
+        const bool  empty    = slot > core::kFactoryPresets && !host_.UserSlot(slot, origin);
+        const char* slot_tag = core::names::kPresetSlot[slot];
+        if(empty)
+            Join(msg, sizeof(msg), slot_tag, "IS EMPTY", "");
+        else if(take == UiHost::kTakeTarget && !host_.PresetHasTarget(slot))
+            Join(msg, sizeof(msg), "NO TARGET IN", slot_tag, "");
+        else if(host_.LoadPreset(slot, take))
+            Join(msg, sizeof(msg), take == UiHost::kTakeAll ? tag : slot_tag,
+                 take == UiHost::kTakeSound    ? "SOUND"
+                 : take == UiHost::kTakeTarget ? "TARGET"
+                                               : "LOADED",
+                 "");
+        else
+            Join(msg, sizeof(msg), "BUSY: TRY AGAIN", "", "");
+        Notice(msg, now);
     }
 
     // MATCH (TARGETS.md, Rolling targets; MATCH.md, Automation): each targeted control's
@@ -1328,6 +1512,8 @@ class Ui
             band_ = 1;
         else if(it.action == Action::kOut)
             out_ = 0;
+        else if(it.action == Action::kLearn)
+            StopLearning();
         confirm_ = 0;
     }
 
@@ -1380,6 +1566,8 @@ class Ui
                 return;
             }
             case Action::kVersion: Join(out, cap, "VERSION", "", ""); return;
+            case Action::kLearn: Join(out, cap, "LEARN", learn_ ? "ON" : "OFF", ""); return;
+            case Action::kClearLearn: Join(out, cap, "CLEAR LEARN", "", ""); return;
             case Action::kSlot: Join(out, cap, "SLOT", core::names::kPresetSlot[slot_], ""); return;
             case Action::kLoad: Join(out, cap, "LOAD", ConfirmText(0), ""); return;
             case Action::kSave: Join(out, cap, "SAVE", ConfirmText(0), ""); return;
@@ -1437,6 +1625,8 @@ class Ui
             case Action::kTarget: Join(name, sizeof(name), "TARGET", "", ""); break;
             case Action::kMatch: Join(name, sizeof(name), "MATCH", "", ""); break;
             case Action::kTakeWhat: Join(name, sizeof(name), "TAKE", "", ""); break;
+            case Action::kLearn: Join(name, sizeof(name), "LEARN", "", ""); break;
+            case Action::kClearLearn: Join(name, sizeof(name), "CLEAR LEARN", "", ""); break;
         }
         Header(c, PageTag(p), name, on, PipState(), PipBeat(), glitch_.playing, PipBeats());
 
@@ -1522,10 +1712,18 @@ class Ui
                 FocusValue(c, kWhat[take_what_], ""); // LOAD's notice says what it took
                 break;
             }
+            case Action::kLearn: FocusValue(c, learn_ ? "ON" : "OFF", ""); break;
+            case Action::kClearLearn:
+                FocusValue(c, ConfirmText(confirm_), "");
+                c.Text(28, 13, confirm_ == 2 ? "ONE MORE" : "3 TURNS:", kFont4x6, true, layout::kFocusRight);
+                c.Text(28, 19, "FORGET CCS", kFont4x6, true, layout::kFocusRight);
+                break;
         }
 
         char next[40];
-        if(it.action == Action::kParam && band_ == kBandAll && (core::Def(it.id).flags & core::flag::kBand)
+        if(learn_ && (learn_id_ != ParamId::kCount || it.action == Action::kLearn))
+            c.Text(0, layout::kFooterY, LearnPrompt(next, sizeof(next)), kFont4x6, true, layout::kFocusRight);
+        else if(it.action == Action::kParam && band_ == kBandAll && (core::Def(it.id).flags & core::flag::kBand)
            && core::Def(it.id).curve != core::Curve::kEnum)
         {
             // ALL: the footer shows the other two bands (the big value is the mid band's)
@@ -1566,6 +1764,8 @@ class Ui
             DrawCompPanel(c, m);
         else if(p == Page::kCv)
             DrawCvPanel(c, m);
+        else if(p == Page::kMidi)
+            DrawMidiPanel(c, it);
         else if(p == Page::kSystem)
             DrawCpuPanel(c, m);
         else if(p == Page::kSat)
@@ -1580,6 +1780,8 @@ class Ui
             DrawTargetPanel(c);
         else if(p == Page::kClock && it.action == Action::kParam && it.id == ParamId::kClockDownbeat)
             DrawDownbeatPanel(c);
+        else if(p == Page::kClock && it.action == Action::kParam && it.id == ParamId::kClockSource)
+            DrawClockSourcePanel(c);
         else if(p == Page::kClock)
             DrawClockPanel(c);
     }
@@ -1641,6 +1843,98 @@ class Ui
                 continue;
             c.VLine(x, (clock_.edge_ok >> i) & 1u ? 28 : 30, 31);
         }
+    }
+
+    // SOURCE (U7): the three clocks, `>` at the one the grid follows with its tempo; for the
+    // others whether pulses arrive (ON or --), and the internal tempo.
+    void DrawClockSourcePanel(Canvas& c) const
+    {
+        const bool  internal = clock_.state == static_cast<uint8_t>(core::ClockState::kNoClock);
+        const int   used     = internal ? 2 : clock_.midi ? 1 : 0;
+        const char* names[3] = {"SYNC", "MIDI", "INT"};
+        for(int i = 0; i < 3; ++i)
+        {
+            char v[16];
+            if(i == used)
+                TempoText(v);
+            else if(i == 2)
+                fmt::Fixed(v, fmt::Round(clock_.int_bpm * 10.0f), 1, false);
+            else
+                std::strcpy(v, (i == 0 ? clock_.sync_on : clock_.midi_on) ? "ON" : "--");
+            const int y = 12 + i * 7;
+            if(i == used)
+                c.Text(80, y, ">", kFont4x6);
+            c.Text(85, y, names[i], kFont4x6);
+            c.Text(127 - Canvas::Width(v, kFont4x6), y, v, kFont4x6);
+        }
+    }
+
+    // MIDI: the last messages in, newest first (`CC21 1 100`: number, channel, value), and the
+    // tempo while MIDI clock arrives. On CLEAR LEARN how many CCs are learnt; on PRG CHANGE
+    // what the programs load.
+    void DrawMidiPanel(Canvas& c, const Item& it) const
+    {
+        if(it.action == Action::kClearLearn)
+        {
+            char n[4];
+            *fmt::Digits(n, static_cast<uint32_t>(host_.LearntCount())) = '\0';
+            c.Text(82, 12, n, kFont7x10);
+            c.Text(82, 24, "CCS LEARNT", kFont4x6);
+            return;
+        }
+        int row = 0;
+        if(it.action == Action::kParam && it.id == ParamId::kMidiProgram)
+        {
+            c.Text(81, 12, "1-8   F1-8", kFont4x6);
+            c.Text(81, 19, "9-24  U1-16", kFont4x6);
+            row = 2;
+        }
+        const int lines = clock_.midi_on ? 2 : 3;
+        for(int i = 0; i < midi_n_ && row < lines; ++i, ++row)
+        {
+            char line[24];
+            MidiLine(midi_log_[i], line);
+            c.Text(80, 12 + row * 7, line, kFont4x6);
+        }
+        if(clock_.midi_on)
+        {
+            char t[16], line[24];
+            TempoText(t);
+            Join(line, sizeof(line), "CLOCK", clock_.midi ? t : "ON", "");
+            c.Text(80, 26, line, kFont4x6);
+        }
+        else if(row == 0)
+            c.Text(81, 19, "NOTHING IN", kFont4x6);
+    }
+    // At most 12 characters, the panel's width in 4x6. Programs from 1, as controllers show them.
+    static void MidiLine(const core::midi::Message& m, char* out)
+    {
+        using namespace core::midi;
+        const char* n     = "";
+        int         a     = m.a, b = m.b;
+        switch(m.Type())
+        {
+            case kCc: n = "CC"; break;
+            case kProgram: n = "PC", a = m.a + 1, b = -1; break;
+            case kNoteOn: n = "N"; break;
+            case kNoteOff: n = "N", b = 0; break;
+            case kPolyTouch: n = "PT"; break;
+            case kTouch: n = "TOUCH", a = -1, b = -1; break;
+            case kBend: n = "BEND", a = -1, b = -1; break;
+            default: break;
+        }
+        std::strcpy(out, n);
+        char* p = out + std::strlen(n);
+        if(a >= 0)
+            p = fmt::Digits(p, static_cast<uint32_t>(a));
+        *p++ = ' ';
+        p    = fmt::Digits(p, static_cast<uint32_t>(m.Channel() + 1));
+        if(b >= 0)
+        {
+            *p++ = ' ';
+            p    = fmt::Digits(p, static_cast<uint32_t>(b));
+        }
+        *p = '\0';
     }
 
     // DOWNBEAT (plan C4): the bar's beats as the clock counts them from its lock, the one
@@ -2138,7 +2432,7 @@ class Ui
             }
             return;
         }
-        c.Rect(x0, y0, 127, 31);
+        c.Rect(x0, y0, 127 - home_dx_, 31 - home_dy_); // its edges stay on the screen when HOME shifts
         if(glitch_.waiting)
         {
             const int32_t t  = store_.Get(ParamId::kGlitchType);
@@ -2177,7 +2471,7 @@ class Ui
     int               band_                   = 1;
     int               out_                    = 0; // CV: the out shown, 0-5
     int               confirm_                = 0;
-    char              notice_[24]             = {};
+    char              notice_[32]             = {};
     uint32_t          notice_until_           = 0;
     static constexpr int kSlots = core::kFactoryPresets + 16; // F1-F8, U1-U16
     int               slot_                   = 1;              // PRESETS: the selected slot
@@ -2194,6 +2488,10 @@ class Ui
     uint32_t          frame_us_           = 0;
     float             norm_[core::ScopeData::kSlots] = {};
     int               overload_           = 0;
+    int               home_dx_ = 0, home_dy_ = 0; // HOME's pixel shift
+    uint32_t          turn_at_            = 0;     // the last detent on a parameter: when, which, which way
+    ParamId           turn_id_            = ParamId::kCount;
+    bool              turn_up_            = false;
     int               lim_head_           = 0;
     uint32_t          lim_col_start_      = 0;
     int               touch_knob_             = 0;
@@ -2209,6 +2507,11 @@ class Ui
     uint32_t          woke_        = 0;     // when a touch woke the saver
     bool              saving_      = false;
     bool              waking_      = false; // dropping the touch that woke it
+    static constexpr int kMidiLines = 3;
+    core::midi::Message midi_log_[kMidiLines]; // MIDI's last messages, newest first
+    int               midi_n_      = 0;
+    bool              learn_       = false; // MIDI -> LEARN
+    ParamId           learn_id_    = ParamId::kCount; // the setting it waits to bind
     bool              quiet_       = true;  // nothing down or turned at the last Wake()
 };
 
