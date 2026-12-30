@@ -37,6 +37,11 @@ namespace
     uint32_t                        solved_ms = 0, limit_ms = 0;
     POLLEN_D2_BSS mt::ToneBands     solved_bands; // the EQ as the last solve saw it
     POLLEN_D2_BSS mt::ToneGains     solved_gains;
+    // What the analyser's average holds of the EQ, and the average as if it held the EQ as
+    // set now (mt::EqAverage): the tone targets and the band fit work on that.
+    POLLEN_D2_BSS mt::EqAverage     eq_avg;
+    POLLEN_D2_BSS float             corrected[core::ScopeData::kColumns];
+    uint32_t                        eq_avg_ms = 0;
 
     // The band fit (the user, 2026-12-13): a new target sends LOW FREQ, MID FREQ and HIGH
     // FREQ drifting to where the bands best fit it, over kGlideMs. Waits for the tone
@@ -164,6 +169,14 @@ namespace
         in.gains.tilt     = e.eq.tilt_db;
         solved_bands      = in.bands;
         solved_gains      = in.gains;
+        eq_avg.Update(in.bands, in.gains, eq_avg_ms != 0 ? 0.001f * static_cast<float>(now - eq_avg_ms) : 0.0f,
+                      mt::Rolling::kSeconds);
+        eq_avg_ms = now != 0 ? now : 1;
+        if(live != nullptr)
+        {
+            eq_avg.Correct(live, in.bands, in.gains, corrected);
+            in.live = corrected;
+        }
         in.lim_drive      = e.limiter.drive_db;
         in.ceiling_db     = e.limiter.ceiling_db;
         in.lim_release_ms = e.limiter.release_ms;
@@ -202,6 +215,8 @@ void InitMatch()
     for(int32_t& r : raw_seen)
         r = 0;
     fit = Fit::kIdle;
+    eq_avg.Reset();
+    eq_avg_ms = 0;
 }
 
 void FitBands() { fit = Fit::kWaiting; }
@@ -262,7 +277,7 @@ void RunMatch(ui::Ui& ui, uint32_t now, const core::Meters& m, const float* live
         for(int b = 0; b < 3; ++b)
             cv_diff_db[b] = d[b];
     }
-    RunFit(now, live);
+    RunFit(now, live != nullptr ? corrected : nullptr); // corrected by the last Solve (the first comes before any fit)
 }
 
 } // namespace pollen::app

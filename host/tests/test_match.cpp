@@ -597,3 +597,100 @@ TEST(match_band_fit_keeps_the_bands_apart)
            bad, min_gap, moved, worst_steps);
     CHECK(bad == 0 && min_gap >= 2.0 - 0.01);
 }
+
+namespace
+{
+// A programme's spectrum before the EQ: a downward slope with a low-mid bump (untilted dB).
+float PreEq(double hz)
+{
+    return float(-30.0 - 4.0 * std::log2(hz / 1000.0) + 5.0 * std::exp(-std::pow(std::log2(hz / 250.0), 2.0)));
+}
+// A target that wants a dip in the mids and more top: its first fit cuts the mids, so its
+// response is lower in 100 Hz-5 kHz than out of it.
+core::Target DipTarget()
+{
+    core::Target t = FlatTarget(10.0f, 0.1f, 0, 0, 0);
+    for(int c = 0; c < kCols; ++c)
+    {
+        const double hz = core::ScopeColumnHz(c);
+        const double db = PreEq(hz) + 30.0 - 6.0 * std::exp(-std::pow(std::log2(hz / 1000.0), 2.0))
+                          + (hz > 6000.0 ? 3.0 : 0.0);
+        t.trace.shape[c] = int8_t(std::lround(2.0 * db));
+    }
+    return t;
+}
+} // namespace
+
+TEST(match_repeated_match_holds_still)
+{
+    // MATCH again and again on a programme that doesn't change: each MATCH sets the gains to
+    // the targets, the output then carries them. The targets must not move from the first
+    // (the user, 2026-12-16: they compounded, a cut in the mids carried into the next fit as
+    // a cut everywhere, until the gains reached their ends).
+    const core::Target t = DipTarget();
+    m::ToneBands       b;
+    m::ToneGains       g, first;
+    double             drift = 0.0;
+    for(int k = 0; k < 6; ++k)
+    {
+        float live[kCols], diff[kCols];
+        bool  valid[kCols];
+        for(int c = 0; c < kCols; ++c)
+            live[c] = PreEq(core::ScopeColumnHz(c)) + float(m::ToneDb(b, g, core::ScopeColumnHz(c)));
+        CHECK(m::Rolling::ToneDiff(t, live, diff, valid));
+        g = m::FitTone(diff, valid, b, g, 12.0);
+        if(k == 0)
+            first = g;
+        drift = std::max({drift, std::fabs(g.tilt - first.tilt), std::fabs(g.low - first.low),
+                          std::fabs(g.mid - first.mid), std::fabs(g.high - first.high)});
+    }
+    METRIC("match_repeat first tilt %+.2f low %+.2f mid %+.2f high %+.2f; after 6 MATCHes moved at most %.3f dB",
+           first.tilt, first.low, first.mid, first.high, drift);
+    CHECK(first.mid < -2.0);
+    CHECK(drift < 0.1);
+}
+
+TEST(match_eq_average_follows_the_analyser)
+{
+    // The analyser's 8 s average (a one-pole on power, a frame every 2048 samples) of a
+    // steady programme through an EQ that moves at 10 s; EqAverage updated every 250 ms.
+    // 6 s after the move (when the targets come back) the average still holds half the old
+    // EQ; corrected, it reads as the programme through the EQ as set now.
+    m::ToneBands b;
+    m::ToneGains g;
+    m::EqAverage eq;
+    double       p[kCols]; // settled on the programme through the flat EQ
+    for(int c = 0; c < kCols; ++c)
+        p[c] = std::pow(10.0, PreEq(core::ScopeColumnHz(c)) / 10.0);
+    const double dt = 2048.0 / 48000.0, a = 1.0 - std::exp(-dt / 8.0);
+    double       next_update = 0.0, worst_raw = 0.0, worst_fixed = 0.0;
+    for(double t = 0.0; t < 16.0; t += dt)
+    {
+        if(t >= 10.0)
+            g = m::ToneGains{0.0, -6.0, 4.0, 3.0};
+        for(int c = 0; c < kCols; ++c)
+        {
+            const double hz = core::ScopeColumnHz(c);
+            p[c] += (std::pow(10.0, (PreEq(hz) + m::ToneDb(b, g, hz)) / 10.0) - p[c]) * a;
+        }
+        while(next_update <= t)
+        {
+            eq.Update(b, g, 0.25f, m::Rolling::kSeconds);
+            next_update += 0.25;
+        }
+    }
+    float avg[kCols], fixed[kCols];
+    for(int c = 0; c < kCols; ++c)
+        avg[c] = float(10.0 * std::log10(p[c]));
+    eq.Correct(avg, b, g, fixed);
+    for(int c = 0; c < kCols; ++c)
+    {
+        const double hz = core::ScopeColumnHz(c), want = PreEq(hz) + m::ToneDb(b, g, hz);
+        worst_raw   = std::max(worst_raw, std::fabs(double(avg[c]) - want));
+        worst_fixed = std::max(worst_fixed, std::fabs(double(fixed[c]) - want));
+    }
+    METRIC("match_eq_average 6 s after a move: the average off by up to %.2f dB, corrected %.3f dB", worst_raw,
+           worst_fixed);
+    CHECK(worst_raw > 2.0);
+    CHECK(worst_fixed < 0.1);
+}
