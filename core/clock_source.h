@@ -143,4 +143,14 @@ class ClockInput
     double      last_sync_ = -1e18, last_midi_ = -1e18;
 };
 
+// The screen's view, with which clock it is and which ones arrive.
+inline ClockView MakeView(const ClockInput& c, double now, int bar)
+{
+    ClockView v = MakeView(c.tracker, now, bar);
+    v.midi      = c.OnMidi();
+    v.sync_on   = c.SyncArriving(now);
+    v.midi_on   = c.MidiArriving(now);
+    return v;
+}
+
 } // namespace pollen::core

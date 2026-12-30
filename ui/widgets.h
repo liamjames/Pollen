@@ -162,13 +162,17 @@ inline void Panel(Canvas& c) { c.VLine(78, 12, 31, 2); }
 
 inline void PanelOff(Canvas& c) { c.Text(91, 15, "OFF", kFont7x10); }
 
-// A notice: a centred inverse box over the screen.
+// A notice: a centred inverse box over the screen; in the small font if it's too long
+// (`CC23 CH16 > GLT FILTER`).
 inline void Notice(Canvas& c, const char* text)
 {
     c.Rect(8, 10, 119, 25, true);
     c.Rect(9, 11, 118, 24, false, false);
     const int w = Canvas::Width(text, kFont6x8);
-    c.Text((kWidth - w) / 2, 14, text, kFont6x8, false, 118);
+    if(w <= 102) // 17 characters: the box holds 18, touching its line
+        c.Text((kWidth - w) / 2, 14, text, kFont6x8, false, 118);
+    else
+        c.Text((kWidth - Canvas::Width(text, kFont4x6)) / 2, 15, text, kFont4x6, false, 118);
 }
 
 // The three-turn confirm's states, as the focus value shows them.

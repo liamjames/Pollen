@@ -35,6 +35,13 @@ struct CountingHost : ui::UiHost
     int  used[25] = {}; // user slots in use: origin + 1
     bool full     = false;
     void InitAll() override { ++init; }
+    core::MidiMap     map;
+    int               cleared = 0;
+    bool              waiting = false;
+    bool              LearnCc(int ch, int cc, ParamId id) override { return map.Learn(ch, cc, id); }
+    void              ClearLearnt() override { ++cleared, map.Clear(); }
+    int               LearntCount() const override { return map.Count(); }
+    void              LearnWaiting(bool on) override { waiting = on; }
     bool LoadPreset(int slot, int what) override
     {
         if(full)
@@ -208,7 +215,7 @@ TEST(ui_pages_and_edits)
 
     CHECK(u.CurrentPage() == core::Page::kHome);
     // the ring (TARGETS.md): MATCH, CLOCK, TONE, COMP, SAT, LIMIT, PRESETS, then the rig's
-    // pages (CV, KNOBS, SYSTEM), and wraps. No GLITCH page.
+    // pages (CV, MIDI, KNOBS, SYSTEM), and wraps. No GLITCH page.
     go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kScope);
     go(Ev::kTurnLeft, 1);
@@ -220,8 +227,10 @@ TEST(ui_pages_and_edits)
     go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kCv);
     go(Ev::kTurnLeft, 1);
+    CHECK(u.CurrentPage() == core::Page::kMidi);
+    go(Ev::kTurnLeft, 1);
     CHECK(u.CurrentPage() == core::Page::kKnobs);
-    go(Ev::kTurnLeft, -10);
+    go(Ev::kTurnLeft, -11);
     CHECK(u.CurrentPage() == core::Page::kSystem); // wrapped back past HOME
     // the left press is SHIFT and nothing else: a click or a hold changes nothing; SHIFT +
     // a left turn (either way) goes HOME
@@ -1330,6 +1339,7 @@ TEST(ui_detail_off_shows_the_creative_settings)
         {core::Page::kClock, "CLK OUT,INT BPM,DOWNBEAT,GLT QUANT"},
         {core::Page::kSystem, "BYPASS,DETAIL,GATE,BRIGHTNESS,SAVER,BOOT,,"},
         {core::Page::kCv, ",SOURCE,POLARITY,OFFSET,CLOCK R"},
+        {core::Page::kMidi, "CHANNEL,,,PRG CHANGE"},
         {core::Page::kKnobs, "TYPE,VARIATION,KNOB POP,DECAY,GLT FILTER"}, // the mastering BASEs are MATCH's
     };
     int worst = 0, wrong = 0;
@@ -1484,4 +1494,189 @@ TEST(ui_cv_page_picks_an_out)
         down += c.Get(91, y);
     METRIC("CV panel: out 1 at +5 V lights %d px above 0 V, out 2 at -5 V %d px below", up, down);
     CHECK(up >= 5 && down >= 5);
+}
+
+TEST(ui_midi_learn)
+{
+    // LEARN (UX.md, MIDI learn): on, touch a setting (one detent, or its knob), send a CC
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    uint32_t     t  = 1000;
+    auto         go = [&](Ev e, int steps = 0) { u.Input({e, steps}, t += 100); };
+    auto         cc = [](int ch, int n, int v) {
+        return core::midi::Message{static_cast<uint8_t>(0xB0 + ch - 1), static_cast<uint8_t>(n), static_cast<uint8_t>(v)};
+    };
+    auto on = [&] {
+        s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kMidi));
+        while(u.CurrentItem().action != ui::Action::kLearn)
+            go(Ev::kClickRight);
+        go(Ev::kTurnRight, 1);
+    };
+    core::Meters m;
+    ui::Canvas   c;
+
+    on();
+    CHECK(u.Learning() && !h.waiting);
+    u.Draw(c, m, t += 2000);
+    CHECK(HasText(c, 90, 2, "LRN", ui::kFont4x6) && HasText(c, 0, 26, "TOUCH A SETTING", ui::kFont4x6));
+    u.MidiMessage(cc(1, 23, 5), t); // nothing touched yet: it binds nothing
+    CHECK(u.Learning() && h.map.Count() == 0);
+    // to TONE's HPF by page turns (they don't cancel before a setting is touched), one detent
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kClock));
+    go(Ev::kTurnLeft, 1);
+    CHECK(u.CurrentPage() == core::Page::kEq && u.Learning());
+    go(Ev::kClickRight);
+    go(Ev::kTurnRight, 1);
+    CHECK(h.waiting);
+    u.Draw(c, m, t += 2000);
+    CHECK(HasText(c, 0, 26, "SEND CC: HPF", ui::kFont4x6)); // the plot page has no footer: a line of its own
+    u.MidiMessage(core::midi::Message{0x90, 60, 100}, t); // a note isn't a CC
+    CHECK(u.Learning());
+    u.MidiMessage(cc(3, 74, 5), t);
+    CHECK(!u.Learning() && !h.waiting && h.map.Find(2, 74) == ParamId::kHpf);
+    u.Draw(c, m, t += 10);
+    CHECK(HasText(c, (128 - 14 * 6) / 2, 14, "CC74 CH3 > HPF", ui::kFont6x8, false) == false && c.Get(60, 12)); // a notice is up
+
+    // a band's setting: the band shown
+    on();
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kComp));
+    while(!(u.CurrentItem().action == ui::Action::kParam && u.CurrentItem().id == ParamId::kCompRatio))
+        go(Ev::kClickRight);
+    go(Ev::kTurnRight, 1);
+    u.Draw(c, m, t += 2000);
+    CHECK(HasText(c, 0, 26, "SEND CC: MD RATIO", ui::kFont4x6));
+    u.MidiMessage(cc(1, 10, 5), t);
+    CHECK(h.map.Find(0, 10) == core::BandId(ParamId::kCompRatio, 1));
+
+    // a knob: K7 turned by hand; with SHIFT its second setting
+    float pos[core::Meters::kKnobs] = {};
+    for(int i = 0; i < 40; ++i)
+        u.Knobs(pos, t += 33);
+    for(const bool shifted : {false, true})
+    {
+        on();
+        u.Shift(shifted);
+        for(int i = 0; i < 6; ++i)
+        {
+            pos[core::kK7] += 0.05f;
+            u.Knobs(pos, t += 33);
+        }
+        u.Shift(false);
+        u.MidiMessage(cc(1, shifted ? 12 : 11, 5), t);
+    }
+    CHECK(h.map.Find(0, 11) == ParamId::kSatDrive && h.map.Find(0, 12) == ParamId::kSatMix);
+
+    // touched, then a page turn: cancelled. MIDI's own settings can't be learnt
+    on();
+    go(Ev::kClickRight);
+    go(Ev::kClickRight);
+    go(Ev::kTurnRight, 1); // PRG CHANGE
+    CHECK(u.Learning() && !h.waiting);
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kSat));
+    go(Ev::kClickRight);
+    go(Ev::kTurnRight, 1);
+    CHECK(h.waiting);
+    go(Ev::kTurnLeft, 1);
+    CHECK(!u.Learning() && !h.waiting);
+    const int learnt = h.map.Count();
+    u.MidiMessage(cc(1, 99, 5), t);
+    CHECK(h.map.Count() == learnt);
+
+    // CLEAR LEARN: three turns
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kMidi));
+    while(u.CurrentItem().action != ui::Action::kClearLearn)
+        go(Ev::kClickRight);
+    go(Ev::kTurnRight, 1);
+    go(Ev::kTurnRight, 1);
+    CHECK(h.cleared == 0);
+    go(Ev::kTurnRight, 1);
+    CHECK(h.cleared == 1 && h.map.Count() == 0);
+    METRIC("learn: a page setting, a band's, a knob's and its SHIFT setting bound; %d CCs, then cleared", learnt);
+    CHECK(learnt == 4);
+}
+
+TEST(ui_midi_learn_names_fit)
+{
+    // the longest names: the footer's 77 px on every setting, and the notice's box
+    static core::ParamStore s;
+    s.Defaults();
+    s.Set(ParamId::kDetail, 1);
+    CountingHost h;
+    ui::Ui       u(s, h);
+    uint32_t     t = 1000;
+    core::Meters m;
+    ui::Canvas   c;
+    int          worst = 0, checked = 0;
+    for(int pi = 0; pi < core::kNumPages; ++pi)
+        for(int i = 0; i < u.ItemCount(static_cast<core::Page>(pi)); ++i)
+        {
+            s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kMidi));
+            while(u.CurrentItem().action != ui::Action::kLearn)
+                u.Input({Ev::kClickRight, 0}, t += 100);
+            u.Input({Ev::kTurnRight, 1}, t += 100);
+            s.Set(ParamId::kUiPage, pi);
+            if(!u.Learning() || u.CurrentPage() != static_cast<core::Page>(pi))
+                continue;
+            while(u.ItemIndex() != i)
+                u.Input({Ev::kClickRight, 0}, t += 100);
+            if(u.CurrentItem().action != ui::Action::kParam)
+                continue;
+            u.Input({Ev::kTurnRight, 1}, t += 100);
+            if(!h.waiting)
+                continue;
+            ++checked;
+            u.MidiMessage(core::midi::Message{0xBF, 119, 1}, t);
+            u.Draw(c, m, t += 10);
+            int lo = 127, hi = 0; // dark pixels of the notice's text row, inside its box
+            for(int x = 10; x <= 117; ++x)
+                for(int y = 14; y <= 21; ++y)
+                    if(!c.Get(x, y))
+                        lo = std::min(lo, x), hi = std::max(hi, x);
+            worst = std::max(worst, hi - lo + 1);
+        }
+    METRIC("learn notices: %d settings, the widest %d of 108 px", checked, worst);
+    CHECK(checked > 60 && worst <= 106);
+}
+
+TEST(ui_midi_page_and_program_change)
+{
+    static core::ParamStore s;
+    s.Defaults();
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kMidi));
+    CountingHost h;
+    ui::Ui       u(s, h);
+    core::Meters m;
+    ui::Canvas   c;
+    uint32_t     t = 1000;
+    u.Draw(c, m, t);
+    CHECK(HasText(c, 81, 19, "NOTHING IN", ui::kFont4x6));
+    // newest first; the same control's next value takes its line
+    u.MidiMessage({0xBF, 119, 1}, t);
+    u.MidiMessage({0xC0, 2, 0}, t);
+    u.MidiMessage({0xB0, 21, 100}, t);
+    u.MidiMessage({0xB0, 21, 101}, t);
+    u.Draw(c, m, t += 100);
+    CHECK(HasText(c, 80, 12, "CC21 1 101", ui::kFont4x6) && HasText(c, 80, 19, "PC3 1", ui::kFont4x6)
+          && HasText(c, 80, 26, "CC119 16 1", ui::kFont4x6));
+    m.clock.midi = m.clock.midi_on = true;
+    m.clock.bpm                    = 128.0f;
+    m.clock.state                  = static_cast<uint8_t>(core::ClockState::kLocked);
+    u.Draw(c, m, t += 100);
+    CHECK(HasText(c, 80, 26, "CLOCK 128.0", ui::kFont4x6));
+
+    // PC 1-8 F1-F8, 9-24 U1-U16 (an empty one says so), past them nothing
+    u.Program(2, t);
+    CHECK(h.loaded == 3 && h.take_what == ui::UiHost::kTakeAll);
+    h.loaded = 0;
+    u.Program(9, t); // U2: empty
+    CHECK(h.loaded == 0);
+    h.used[10] = 1;
+    u.Program(9, t);
+    CHECK(h.loaded == 10);
+    h.loaded = 0;
+    u.Program(24, t);
+    u.Program(127, t);
+    CHECK(h.loaded == 0);
 }

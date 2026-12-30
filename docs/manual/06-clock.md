@@ -48,6 +48,17 @@ Kali has no reset input, so if Pollen's beat 1 lands on the wrong beat of your s
 
 The audio comes out of Pollen a few milliseconds late (the limiter looks ahead, the saturation is oversampled). `OUT DELAY` at `AUTO`, the default, delays the clock out by the same amount, so a glitch and the clock that triggered something else land together. Set a fixed delay of 0 to 50 ms instead if your setup needs it.
 
-## From v0.5
+## MIDI clock
 
-`SOURCE` on CLOCK will choose between **SYNC**, MIDI clock and AUTO (MIDI while it arrives, else **SYNC**, else the internal tempo).
+MIDI clock can drive the grid instead of **SYNC**. `SOURCE` on CLOCK (with DETAIL on) chooses:
+
+![CLOCK, SOURCE](img/clock-source.png)
+*The clocks arriving, and an arrow by the one in use.*
+
+| `SOURCE` | Follows |
+|---|---|
+| `AUTO` | MIDI clock while it arrives, else **SYNC**, else the internal tempo |
+| `SYNC` | **SYNC** and taps only |
+| `MIDI` | MIDI clock only |
+
+**Start** puts beat 1 on the next clock, so the bar lines up with the sequencer's without `DOWNBEAT`. Starting a song part-way through (**Continue**) picks up the bar where the song is. **Stop** leaves the grid running at its tempo. Two seconds after the clock itself stops, AUTO goes back to **SYNC** if a clock arrives there, and otherwise Pollen holds the tempo.

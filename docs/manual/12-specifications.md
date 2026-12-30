@@ -35,7 +35,7 @@
 | CV outputs | 6, nominally -5 to +5 V (not yet calibrated with a meter); range and polarity per out on the CV page |
 | Gate outputs | 2, 0 / +5 V, with LEDs |
 | Clock input | 1, 2, 4, 8 or 24 PPQN, 40 to 300 BPM |
-| MIDI | TRS jack *(from v0.5)* |
+| MIDI in | TRS jack: CCs, learn, program change, clock with start, stop and song position. No MIDI out |
 | Control rate | 1 kHz (knobs, CV, outputs); clock edges time-stamped as they arrive |
 
 ## Storage

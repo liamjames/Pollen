@@ -47,16 +47,16 @@ namespace midi
       public:
         Parser() {}
 
-    // True when byte b completes a message, now in `out`.
+        // True when byte b completes a message, now in `out`.
         bool Byte(uint8_t b, Message& out)
-    {
+        {
             if(b >= 0xF8) // real time: may sit inside anything, and disturbs nothing
         {
                 out = Message{b, 0, 0};
                 return true;
             }
             if(b >= 0x80)
-        {
+            {
                 status_ = b;
                 n_      = 0;
                 need_   = Need(b);
@@ -78,7 +78,7 @@ namespace midi
 
       private:
         static int Need(uint8_t s)
-    {
+        {
             if(s < 0xF0)
                 return (s & 0xF0) == kProgram || (s & 0xF0) == kTouch ? 1 : 2;
             return s == kSongPos ? 2 : s == kTimeCode || s == kSongSelect ? 1 : 0;
@@ -178,10 +178,10 @@ class MidiMap
             return false;
         int at = -1;
         for(int i = 0; i < kSize; ++i)
-    {
+        {
             const uint32_t w = Word(i);
             if(w != 0 && KeyOf(w) == Key(channel, cc))
-        {
+            {
                 at = i;
                 break;
             }
@@ -197,7 +197,7 @@ class MidiMap
     ParamId Find(int channel, int cc) const
     {
         for(int i = 0; i < kSize; ++i)
-    {
+        {
             const uint32_t w = Word(i);
             if(w != 0 && KeyOf(w) == Key(channel, cc))
                 return static_cast<ParamId>(w & 0xFFFFu);
@@ -256,7 +256,7 @@ class MidiIn
         const int32_t want = store.Get(ParamId::kMidiChannel);
         const bool    mine = want == kOmni || want == m.Channel();
         if(m.Type() == midi::kCc && m.a < 120) // 120-127 are channel mode messages
-    {
+        {
             if(learning_.load(std::memory_order_relaxed))
                 return; // it's for learn: the main loop has it from the log
             ParamId id = map.Find(m.Channel(), m.a);

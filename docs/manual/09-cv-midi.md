@@ -58,11 +58,46 @@ The voltages are KALI SMASH's scale, not yet measured on a Kali running Pollen: 
 
 ## MIDI
 
-*(From v0.5, once the Kali's MIDI jack has been confirmed working with Pollen.)*
+> [!NOTE]
+> MIDI is new and hasn't been heard from on a real Kali yet: which pin its jack reaches is still to be confirmed. The panel on the MIDI page lists every message that arrives, so it tells you at once.
 
-- **CCs.** One channel (1 by default). The big knobs' settings on CC 21-28 in panel order (TYPE, VARIATION, LOW, MID, HIGH, COMP, SAT, WIDTH), the small knobs' on CC 29 and 30 (IN's offset, LIMIT), the other settings from CC 31 in page order, the SHIFT settings among them. A CC on a knob's setting sets its BASE. The full map is in the [appendix](13-appendix.md#midi-map).
-- **Learn.** MIDI → `LEARN` → `ON`; every header shows `LRN`. Touch a setting (one detent on its item, or move its knob), then send a CC. A notice confirms it (`CC23 CH1 > LOW GAIN`). A setting can have several CCs; a CC drives one setting. Turning to another page cancels. `CLEAR LEARN` (three turns) forgets them all.
-- **Program change.** PC 1-8 load F1-F8, PC 9-24 load U1-U16, at once (no three turns). An empty user slot is ignored, with a notice.
-- **Clock.** MIDI clock drives the grid when CLOCK → `SOURCE` is `MIDI`, or `AUTO` while it arrives.
+Plug a controller or sequencer into the TRS MIDI jack. The MIDI page lists what arrives. If nothing does, try the other type of TRS adapter (A or B).
 
-The CC map belongs to the rig, like the CV routing: saved with the state, never in a preset.
+### CCs
+
+Pollen listens on channel 1 (`CHANNEL` on the MIDI page). The knobs are on CC 21-30, in panel order:
+
+| CC | Knob | CC | Knob |
+|---|---|---|---|
+| 21 | **TYPE** | 26 | **COMP** |
+| 22 | **VARIATION** | 27 | **SAT** |
+| 23 | **LOW** | 28 | **WIDTH** |
+| 24 | **MID** | 29 | **IN** (its offset) |
+| 25 | **HIGH** | 30 | **LIMIT** |
+
+The other settings follow from CC 31, listed setting by setting in the [appendix](13-appendix.md#every-parameter). A CC sets the BASE, as turning **VALUE** on the page does; the knob still works from there. On a range, 0 is the bottom, 64 the middle and 127 the top; a list is split evenly, and a switch is on from 64.
+
+### Learn
+
+To put a setting on a CC of your choice:
+
+1. On the MIDI page, turn `LEARN` to `ON`. Every page now shows `LRN`.
+2. Touch the setting: one detent of **VALUE** on its item, or a turn of its knob (with **PAGE** held for the knob's second setting). You can move round the pages first.
+3. Send the CC. A notice confirms it: `CC23 CH1 > LOW`.
+
+![Learning a CC](img/midi-learn.png)
+*LOW has been touched: Pollen waits for a CC.*
+
+Turning to another page after step 2, or `LEARN` to `OFF`, calls it off. With `BAND` at ALL, the band shown is the one learned.
+
+One CC drives one setting, and a learned CC replaces the default one of the same number. A setting can have several CCs, up to 64 in all. The CV page and TONE's display settings (`TILT`, `RANGE` and `FALL` on MATCH) have no CC until you learn one. `CLEAR LEARN` (three turns) forgets them all.
+
+### Program change
+
+Programs 1-8 load F1-F8 and 9-24 load U1-U16, at once and with their targets: there are no three turns to confirm. An empty user slot changes nothing and says so. `PRG CHANGE` on the MIDI page turns this off. Some controllers count programs from 0: then 0 loads F1.
+
+### Clock
+
+MIDI clock drives the grid while it arrives, unless `SOURCE` on CLOCK is `SYNC` ([Clock](06-clock.md#midi-clock)).
+
+The learned CCs belong to your rig, like the CV routing: saved with the state, never in a preset. SYSTEM → `INIT ALL` clears them.
