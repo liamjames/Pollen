@@ -220,6 +220,14 @@ class Rig
         ui::Ui::DrawBoot(s.canvas, ms);
         shots_.push_back(s);
     }
+    void SaverShot(const char* name, uint32_t ms, const char* caption)
+    {
+        Screen s;
+        s.name    = name;
+        s.caption = caption;
+        ui::saver::Draw(s.canvas, ms);
+        shots_.push_back(s);
+    }
 
     core::ParamStore     store_;
     core::Meters         meters_;
@@ -255,6 +263,8 @@ int main(int argc, char** argv)
     r.BootShot("splash-gust", 1400, "Splash, 1.4 s: a gust, the pollen leaves the flower");
     r.BootShot("splash-word", 1870, "Splash, 1.87 s: the grains settle into POLLEN");
     r.BootShot("boot", ui::splash::kDurationMs, "Splash, 3.6 s: the last frame, then the page you left");
+    r.SaverShot("saver", 21000, "Screen saver (SYSTEM SAVER): petals over a field of grass and daisies, panning");
+    r.SaverShot("saver-gust", 13000, "Screen saver at a gust: the petals speed up, the grass leans over");
     r.Shot("home", "HOME, METERS (the glitch arrives in M6)");
     r.Do(Ev::kTurnRight, 1);
     r.Shot("home-big", "HOME, BIG view");
