@@ -124,7 +124,7 @@ $(BUILD)/saver_frames: host/saver_frames.cpp $(HEADERS)
 
 $(BUILD)/screens: host/screens.cpp $(HEADERS)
 	@mkdir -p $(BUILD)
-	$(CXX) $(TOOL_FLAGS) '-DPOLLEN_VERSION="0.1"' -o $@ host/screens.cpp -lm # the mock-ups' version
+	$(CXX) $(TOOL_FLAGS) '-DPOLLEN_VERSION="0.4"' -o $@ host/screens.cpp -lm # the mock-ups' version
 
 $(BUILD)/param_dump: host/param_dump.cpp $(HEADERS)
 	@mkdir -p $(BUILD)

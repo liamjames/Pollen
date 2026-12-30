@@ -8,9 +8,9 @@ The left encoder is **PAGE**: it chooses *where* you are, and held down it is **
 
 | | **PAGE** (left) | **VALUE** (right) |
 |---|---|---|
-| Turn | Next or previous page | Change the value. On HOME: the view. On MATCH: the edit line |
+| Turn | Next or previous page | Change the value. On HOME: the view |
 | Press | **SHIFT** for as long as it's down ([below](#shift)). A press on its own changes nothing | Click: next item on the page; after the last, back to the first |
-| Held, and turned | **SHIFT + PAGE turn**, either way: back to HOME | Hold: reset the item to its default. On MATCH: freeze the plot. On DEBUG: clear the peaks |
+| Held, and turned | **SHIFT + PAGE turn**, either way: back to HOME | Hold: reset the item to its default. On DEBUG: clear the peaks |
 
 Pressing **VALUE** while **PAGE** is down does nothing, on purpose. There is no menu route into the firmware updater either, so nothing you do mid-set can stop the module.
 

@@ -32,7 +32,7 @@
 | Small knobs | 2, no CV |
 | Encoders | 2, with push |
 | Gate inputs | 2, each shared with a button |
-| CV outputs | 6, nominally -5 to +5 V (not yet calibrated with a meter); Pollen uses 0 to +5 V |
+| CV outputs | 6, nominally -5 to +5 V (not yet calibrated with a meter); range and polarity per out on the CV page |
 | Gate outputs | 2, 0 / +5 V, with LEDs |
 | Clock input | 1, 2, 4, 8 or 24 PPQN, 40 to 300 BPM |
 | MIDI | TRS jack *(from v0.5)* |
@@ -43,9 +43,9 @@
 | | |
 |---|---|
 | Presets | 8 factory, 16 user |
-| Reference slots | 4 |
+| Targets | 17 built in, one from each reference track; a user preset can carry its own |
 | Saved state | Stored 3 seconds after the last change; survives a power cut mid-save |
 
 ## Processor load
 
-Measured on the module at v0.1 (the mastering chain): 65% of the audio time at the worst moment measured. By stage, at their peaks: input 1.1%, EQ 4.7%, compressor 28.4%, saturation 17.0%, limiter 8.8%. The glitch engine (v0.3) adds to that while a glitch plays; its module figures come with the v0.3 checks. SYSTEM shows the load live, and DEBUG by stage.
+Measured on the module at v0.1 (the mastering chain): 65% of the audio time at the worst moment measured. By stage, at their peaks: input 1.1%, EQ 4.7%, compressor 28.4%, saturation 17.0%, limiter 8.8%. The glitch engine (since v0.4) adds to that while a glitch plays: about 71% at the worst moment is expected from the emulator, not yet measured on the module. SYSTEM shows the load live, and DEBUG by stage.

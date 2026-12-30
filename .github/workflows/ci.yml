@@ -103,6 +103,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tags, for the version on the manual's cover
 
       - name: Draw every page with the real ui/ code
         run: make screens
@@ -124,8 +126,11 @@ jobs:
           pip install --quiet markdown
           make manual-check
 
-      - name: Build the manual and quick reference (HTML)
-        run: make manual
+      - name: Build the manual and quick reference (HTML and PDF)
+        run: |
+          npm install --no-save --no-package-lock --silent playwright
+          npx playwright install chromium --only-shell
+          make manual-pdf
 
       - name: Upload the manual
         uses: actions/upload-artifact@v7
@@ -220,7 +225,13 @@ jobs:
           name: Pollen-BOOT_SRAM
           path: dist
 
-      - name: Publish the release
+      - name: Download the manual
+        uses: actions/download-artifact@v8
+        with:
+          name: manual
+          path: dist-manual
+
+      - name: Publish the release (its notes are docs/releases/<tag>.md)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -231,4 +242,6 @@ jobs:
           cp lib/libDaisy/Drivers/CMSIS-DSP/LICENSE.txt dist/LICENSE-CMSIS-DSP.txt
           (cd dist && sha256sum Pollen.bin > SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" dist/Pollen.bin dist/LICENSE.md dist/LICENSE-libDaisy.txt \
-            dist/LICENSE-CMSIS-DSP.txt dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+            dist/LICENSE-CMSIS-DSP.txt dist/SHA256SUMS.txt \
+            dist-manual/Pollen-manual.pdf dist-manual/Pollen-quick-reference.pdf \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"

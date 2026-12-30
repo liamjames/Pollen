@@ -23,7 +23,7 @@ from ux_mock import F4, F6, F11, FONTS, Screen, ROOT  # noqa: E402
 FPS = 30                # the UI's fast frame (Ui::kFastFrameMs, 33 ms)
 END = 3.6               # seconds; then the page you left
 
-VERSION = "V0.1"
+VERSION = "V0.4"
 
 # Layout
 BASE_X, GROUND_Y = 5, 31   # the stem's foot

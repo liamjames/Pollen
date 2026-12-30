@@ -17,7 +17,7 @@ Pollen follows tempo changes and ramps smoothly, times each pulse to a fraction 
 
 ## The beat pips
 
-The pips at the top right of every page but MATCH show the bar:
+The pips at the top right of the screen show the bar:
 
 | Pips | Means |
 |---|---|

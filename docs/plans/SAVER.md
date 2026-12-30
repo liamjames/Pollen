@@ -1,6 +1,6 @@
 # Screen saver (built, 2026-12-18)
 
-Liam asked for a screen saver against burn-in: petals drifting across the screen and a slow panning camera across a grassy field like the splash's, with daisies now and then. It replaces UX.md's plain dim to a third. Built in `ui/saver.h`, run by `ui::Ui`; not yet run on the module.
+Liam asked for a screen saver against burn-in: petals drifting across the screen and a slow panning camera across a grassy field like the splash's, with daisies now and then. It replaces UX.md's plain dim to a third. Built in `ui/saver.h`, run by `ui::Ui`; released in v0.4.
 
 ![Screen saver](../ux/saver.gif)
 

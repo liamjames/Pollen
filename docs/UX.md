@@ -164,7 +164,7 @@ Each of the three bands has its own **CHARACTER, THRESHOLD, RATIO, KNEE, ATTACK,
 | Control | Turn | Click | Hold |
 |---|---|---|---|
 | **Left encoder** | Change page. **With SHIFT held: back to HOME** (one detent, either way) | Nothing | **SHIFT**, from the moment it goes down, for as long as it's held: each big knob moves its shift parameter. `SHIFT` shows in the header at once |
-| **Right encoder** | Change the value. On HOME: change view. On MATCH: edit line | Next parameter (wraps) | Reset the parameter to its default (0.8 s). On MATCH: **freeze** the plot |
+| **Right encoder** | Change the value. On HOME: change view | Next parameter (wraps) | Reset the parameter to its default (0.8 s). On DEBUG: clear the peaks |
 | **Both encoders** | | | Nothing (no clicks or holds of either while both are down). There is no UPDATE: firmware uploads go through the Patch SM's RESET and BOOT buttons (FLASHING.md), so a performance can't fall into the bootloader |
 | **Knobs K1-K8, minis** | Set their parameter directly, or the shift parameter with SHIFT held. **Touch view** (below), with the target | | |
 | **FREEZE button / gate** | The glitch, **while held** (from the next GLITCH QUANT point; a tap plays one GRID) | | |
@@ -272,7 +272,7 @@ Turning the left encoder shows the ring in the header, so you can see where you 
 - **HOME:** its meters start at row 8, so the strip takes only its top row, without the rule. **MATCH:** the strip covers its 4x6 header and the plot's top three rows.
 - The right encoder, SHIFT or a touched knob ends it at once, so editing is never held up.
 - At rest nothing changes: no static pixels are added (burn-in) and the edit screen stays as it was.
-- The right encoder's position is already shown: in the footer on edit pages, in MATCH's edit line, and on TONE as `n/N` in the plot's top-right corner (under the response, which wins).
+- The right encoder's position is already shown: in the footer on edit pages, and on TONE as `n/N` in the plot's top-right corner (under the response, which wins).
 - Options compared before this one (a permanent `6/13` counter, a permanent rule, a full-screen page picker, an item scrollbar): `docs/plans/NAV.md`.
 
 ### Pages and their parameters (in right-click order)
@@ -401,7 +401,7 @@ At power-up:
 - **Frame rate:** pages with a live spectrum (MATCH, TONE), the touch view, the tab strip and the second after an encoder moves get 30 frames a second; everything else (HOME's MATCH view among them) idles at 10, since each frame's I2C traffic reaches the audio input (fix list F3).
 - **Brightness:** SYSTEM → BRIGHTNESS sets the SSD1306 contrast. Dark stages want it low.
 - **Latency of the screen:** meters and the touch view update at 30 frames a second. The scope trails the audio by about 50 ms, which is fine for a balance display.
-- **Nothing hides behind a timeout except overlays.** Pages stay where you leave them. Only the touch view (1.2 s), notices (1.5 s), the tab strip (1.5 s) and MATCH's edit line (2 s) time out.
+- **Nothing hides behind a timeout except overlays.** Pages stay where you leave them. Only the touch view (1.2 s), notices (1.5 s) and the tab strip (1.5 s) time out.
 
 ## Text and abbreviations
 

@@ -20,9 +20,9 @@ Pollen is firmware for the dsp.coffee **Kali** Eurorack module. It turns the Kal
 12. [Specifications](12-specifications.md)
 13. [Appendix](13-appendix.md): every parameter, the sticker sheet, the MIDI map
 
-The **quick reference** is a two-sided A4 card with every control, jack, page and setting. `make manual` builds it as `build/manual/Pollen-quick-reference.html` (and `make manual-pdf` as a PDF); it is also attached to each release.
+The **quick reference** is a two-sided A4 card with every control, jack, page and setting. `make manual` builds it as `build/manual/Pollen-quick-reference.html` (and `make manual-pdf` as a PDF); from v0.4 the PDFs of both are attached to each release.
 
-This manual describes the firmware as built on its branch. Features that are planned but not yet built are marked with the version they arrive in, such as *(from v0.5)*.
+This manual describes v0.4, or the firmware as built on its branch if you're reading it there. Features that are planned but not yet built are marked with the version they arrive in, such as *(from v0.5)*.
 
 ## How to read it
 
