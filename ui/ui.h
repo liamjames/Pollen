@@ -183,7 +183,11 @@ class Ui
     static constexpr uint32_t kClipMs    = 1000;
     static constexpr uint32_t kTouchMs   = 1200;
     static constexpr int      kBandAll   = 3;
-    static constexpr int      kFastTurn  = 3; // detents in one poll that count as fast
+// Encoder acceleration (plan U11): on numbers with more than kAccelSpan steps, a detent
+    // within kFastMs of the last one the same way moves 4 steps, within kFastestMs 10. The
+    // first detent, and any slow one, always moves one.
+    static constexpr int      kAccelSpan = 100;
+    static constexpr uint32_t kFastMs = 30, kFastestMs = 15;
     static constexpr uint32_t kNavMs     = 1500; // the page tab strip, after the last left turn
 
     Ui(core::ParamStore& store, UiHost& host) : store_(store), host_(host)
@@ -411,6 +415,7 @@ class Ui
     // second after an encoder moves, and CLOCK (its pulses scroll); anything else idles at
     // 10 frames a second (the beat pips move at most a few times a second). Meters hold
     // their peaks (20 dB/s fall), so a peak between frames still shows.
+    static constexpr uint32_t kHomeShiftMs = 5 * 60 * 1000; // HOME's pixel shift
     static constexpr uint32_t kFastFrameMs = 33, kIdleFrameMs = 100, kBusyMs = 1000;
     uint32_t FrameMs(uint32_t now) const
     {
@@ -466,6 +471,10 @@ class Ui
             DrawTouch(c, m);
         else if(p == Page::kHome)
         {
+            // against burn-in: the layout a pixel right, down, back left, up, one every 5 min
+            const uint32_t step = now / kHomeShiftMs % 4;
+            home_dx_            = step == 1 || step == 2 ? 1 : 0;
+            home_dy_            = step >= 2 ? 1 : 0;
             const int32_t view = store_.Get(ParamId::kUiHomeView);
             if(view == 1)
                 DrawHomeBig(c);
@@ -473,6 +482,7 @@ class Ui
                 DrawHomeMatch(c, m);
             else
                 DrawHome(c, m, now);
+            c.Shift(home_dx_, home_dy_);
         }
         else if(p == Page::kEq)
             DrawEqPlot(c, m);
@@ -1286,8 +1296,13 @@ class Ui
                 const core::ParamDef& d    = core::Def(it.id);
                 int                   s    = steps;
                 const int             span = d.max - d.min;
-                if(d.curve != core::Curve::kEnum && (steps >= kFastTurn || steps <= -kFastTurn) && span > 48)
-                    s *= span / 48; // acceleration: a fast turn crosses the range in ~48 detents
+                const uint32_t        dets = static_cast<uint32_t>(steps < 0 ? -steps : steps); // several in one poll
+                const uint32_t        dt   = now - turn_at_;
+                if(d.curve != core::Curve::kEnum && span > kAccelSpan && it.id == turn_id_ && (steps > 0) == turn_up_)
+                    s *= dt <= kFastestMs * dets ? 10 : dt <= kFastMs * dets ? 4 : 1;
+                turn_at_ = now;
+                turn_id_ = it.id;
+                turn_up_ = steps > 0;
                 if(d.curve == core::Curve::kEnum && band_ == kBandAll && (d.flags & core::flag::kBand))
                 {
                     // ALL sets every band to the shown band's next value
@@ -2417,7 +2432,7 @@ class Ui
             }
             return;
         }
-        c.Rect(x0, y0, 127, 31);
+        c.Rect(x0, y0, 127 - home_dx_, 31 - home_dy_); // its edges stay on the screen when HOME shifts
         if(glitch_.waiting)
         {
             const int32_t t  = store_.Get(ParamId::kGlitchType);
@@ -2473,6 +2488,10 @@ class Ui
     uint32_t          frame_us_           = 0;
     float             norm_[core::ScopeData::kSlots] = {};
     int               overload_           = 0;
+    int               home_dx_ = 0, home_dy_ = 0; // HOME's pixel shift
+    uint32_t          turn_at_            = 0;     // the last detent on a parameter: when, which, which way
+    ParamId           turn_id_            = ParamId::kCount;
+    bool              turn_up_            = false;
     int               lim_head_           = 0;
     uint32_t          lim_col_start_      = 0;
     int               touch_knob_             = 0;

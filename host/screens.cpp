@@ -120,7 +120,10 @@ class Rig
     void Turn(int detents)
     {
         for(int i = 0; i < (detents > 0 ? detents : -detents); ++i)
+        {
+            now_ += 40;
             Do(Ev::kTurnRight, detents > 0 ? 1 : -1);
+        }
     }
     // Goes to page p and waits for the tab strip to go.
     void Page(core::Page p)
@@ -345,8 +348,7 @@ int main(int argc, char** argv)
 
     r.Page(core::Page::kSat);
     r.Item(ui::Action::kParam, P::kSatDrive);
-    r.Do(Ev::kTurnRight, 3); // a fast turn: accelerated, 3 detents x 10 steps (0..48 dB)
-    r.Turn(90);               // then slowly, to 12 dB
+    r.Turn(120); // slowly, to 12 dB
     r.Shot("sat-tape", "SAT: TAPE at 12 dB, its curve in the panel");
     r.store_.Set(P::kSatType, 1);
     r.Shot("sat-xfmr", "SAT: TRANSFORMER at 12 dB (asymmetric: even harmonics)");

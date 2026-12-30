@@ -46,6 +46,14 @@ class Canvas
             buf_[x + kWidth * (y >> 3)] ^= static_cast<uint8_t>(1u << (y & 7));
     }
 
+    // The whole picture dx to the right and dy down (each 0 or more); what leaves is lost.
+    void Shift(int dx, int dy)
+    {
+        for(int y = kHeight - 1; y >= 0; --y)
+            for(int x = kWidth - 1; x >= 0; --x)
+                Set(x, y, Get(x - dx, y - dy));
+    }
+
     void Rect(int x0, int y0, int x1, int y1, bool fill = false, bool on = true)
     {
         for(int y = y0; y <= y1; ++y)

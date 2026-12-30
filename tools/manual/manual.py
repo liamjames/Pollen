@@ -288,7 +288,7 @@ def quick_reference(version):
 {enc_box("L", "PAGE", "left encoder · where you are", [("turn", "next / previous page"), ("hold", "SHIFT (⇧) while down: the knobs' second settings"), ("hold", "⇧ + a PAGE turn: back to HOME")])}
 {enc_box("R", "VALUE", "right encoder · what you change", [("turn", "change the value · HOME: view"), ("click", "next item on the page (wraps)"), ("hold", "back to default · DEBUG: clear peaks")])}
 </div>
-<p class="nb">Choices wrap, numbers stop at their ends. One detent is always the finest step.</p>
+<p class="nb">Choices wrap, numbers stop at their ends. A slow detent is the finest step, a fast turn takes bigger ones.</p>
 <h5>Buttons and their gate jacks</h5>
 <table class="io"><tr><td class="k">SYNC</td><td><span class="stk">CLOCK / TAP</span><small>SYNC</small></td><td>clock in (PPQN on CLOCK) · the button taps tempo when nothing is patched</td></tr>
 <tr><td class="k">FRZ</td><td><span class="stk">GLITCH</span><small>FREEZE</small></td><td>hold: the glitch plays from the next GLT QUANT point until you let go</td></tr></table>

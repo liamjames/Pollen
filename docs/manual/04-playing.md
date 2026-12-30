@@ -17,7 +17,7 @@ Pressing **VALUE** while **PAGE** is down does nothing, on purpose. There is no 
 > [!TIP]
 > Lost? Hold **PAGE** and turn it one detent: you're back on HOME.
 
-Choices wrap round (`BAND` goes from ALL back to LO); numbers stop at their ends (CEILING stops at 0 dB). One detent always moves the finest step. *(From v0.5, fast turns on wide ranges take bigger steps.)*
+Choices wrap round (`BAND` goes from ALL back to LO); numbers stop at their ends (CEILING stops at 0 dB). One slow detent always moves the finest step; turned fast, **VALUE** takes bigger steps on wide ranges.
 
 ## Pages
 

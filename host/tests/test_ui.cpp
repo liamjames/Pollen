@@ -206,7 +206,7 @@ TEST(ui_pages_and_edits)
     CountingHost h;
     ui::Ui       u(s, h);
     uint32_t     t = 1000;
-    auto         go = [&](Ev e, int steps = 0) { u.Input({e, steps}, t += 10); };
+    auto         go = [&](Ev e, int steps = 0) { u.Input({e, steps}, t += 40); };
     auto         home = [&] { // SHIFT + a left turn
         u.Shift(true);
         go(Ev::kTurnLeft, 1);
@@ -261,8 +261,9 @@ TEST(ui_pages_and_edits)
     go(Ev::kTurnRight, 1);
     go(Ev::kTurnRight, 1);
     CHECK(s.Physical(ParamId::kLowGain) == 0.2f && s.Get(ParamId::kUiEdited) == 1);
-    go(Ev::kTurnRight, 3); // fast: accelerated (240 steps / 48 = x5)
-    CHECK(s.Get(ParamId::kLowGain) == 17);
+    t += 60;
+    go(Ev::kTurnRight, 3); // three in 100 ms: slow, one step each
+    CHECK(s.Get(ParamId::kLowGain) == 5);
     go(Ev::kHoldRight);
     CHECK(s.Get(ParamId::kLowGain) == 0); // back to its default
     // pages stay where you left them
@@ -1679,4 +1680,86 @@ TEST(ui_midi_page_and_program_change)
     u.Program(24, t);
     u.Program(127, t);
     CHECK(h.loaded == 0);
+}
+
+TEST(ui_encoder_acceleration)
+{
+    static core::ParamStore s;
+    s.Defaults();
+    CountingHost h;
+    ui::Ui       u(s, h);
+    uint32_t     t = 1000;
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kClock));
+    while(u.CurrentItem().id != ParamId::kIntBpm)
+        u.Input({Ev::kClickRight, 0}, t += 100);
+    const auto moved = [&](int steps, uint32_t dt) {
+        const int32_t was = s.Get(ParamId::kIntBpm);
+        u.Input({Ev::kTurnRight, steps}, t += dt);
+        return s.Get(ParamId::kIntBpm) - was;
+    };
+    CHECK(moved(1, 5) == 1);    // the first is always one step
+    CHECK(moved(1, 31) == 1 && moved(1, 30) == 4 && moved(1, 16) == 4 && moved(1, 15) == 10);
+    CHECK(moved(-1, 5) == -1);  // the other way starts slow
+    CHECK(moved(-1, 5) == -10 && moved(-2, 60) == -8 && moved(-2, 30) == -20); // two in one poll
+    CHECK(moved(-1, 200) == -1);
+    int n = 0;
+    while(s.Get(ParamId::kIntBpm) < core::Def(ParamId::kIntBpm).max)
+        moved(1, 14), ++n;
+    METRIC("INT BPM (2600 steps): %d fast detents from about 120 to 300", n);
+    // 100 steps or fewer, and lists: never
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kSystem));
+    while(u.CurrentItem().id != ParamId::kSaver)
+        u.Input({Ev::kClickRight, 0}, t += 100);
+    const int32_t was = s.Get(ParamId::kSaver);
+    u.Input({Ev::kTurnRight, 1}, t += 5);
+    u.Input({Ev::kTurnRight, 1}, t += 5);
+    CHECK(s.Get(ParamId::kSaver) == was + 2);
+}
+
+TEST(ui_home_shifts_a_pixel_every_five_minutes)
+{
+    static core::ParamStore s;
+    s.Defaults();
+    s.Set(ParamId::kSaver, 0);
+    CountingHost h;
+    ui::Ui       u(s, h);
+    core::Meters m;
+    const uint32_t t0 = 4 * ui::Ui::kHomeShiftMs + 1000;
+    for(int view = 0; view < 3; ++view)
+    {
+        s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kHome));
+        s.Set(ParamId::kUiHomeView, view);
+        ui::Canvas base;
+        u.Draw(base, m, t0);
+        static const int kDx[] = {0, 1, 1, 0, 0}, kDy[] = {0, 0, 1, 1, 0};
+        int              worst = 0, still = 0;
+        ui::Canvas       lit = base;
+        for(int k = 0; k < 5; ++k)
+        {
+            ui::Canvas c;
+            u.Draw(c, m, t0 + static_cast<uint32_t>(k) * ui::Ui::kHomeShiftMs);
+            int differ = 0;
+            for(int y = 0; y < ui::kHeight - 1; ++y)
+                for(int x = 0; x < ui::kWidth - 1; ++x)
+                    if(x + kDx[k] < ui::kWidth - 1 && y + kDy[k] < ui::kHeight - 1)
+                        differ += c.Get(x + kDx[k], y + kDy[k]) != base.Get(x, y);
+            worst = differ > worst ? differ : worst;
+            for(int y = 0; y < ui::kHeight; ++y)
+                for(int x = 0; x < ui::kWidth; ++x)
+                    if(!c.Get(x, y))
+                        lit.Set(x, y, false);
+        }
+        int all = 0;
+        for(int y = 0; y < ui::kHeight; ++y)
+            for(int x = 0; x < ui::kWidth; ++x)
+                all += base.Get(x, y), still += lit.Get(x, y);
+        METRIC("HOME view %d: %d of %d lit pixels never rest over the cycle; %d misplaced", view, still, all, worst);
+        CHECK(worst <= 40 && still < all); // the box's own edges stay put
+    }
+    // only HOME
+    s.Set(ParamId::kUiPage, static_cast<int32_t>(core::Page::kClock));
+    ui::Canvas a, b;
+    u.Draw(a, m, t0);
+    u.Draw(b, m, t0 + 2 * ui::Ui::kHomeShiftMs);
+    CHECK(a == b);
 }

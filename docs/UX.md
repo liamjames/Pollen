@@ -189,7 +189,7 @@ The left encoder's press is SHIFT and nothing else (the user, 2026-12-12: an enc
 
 **SHIFT never jumps.** While it's held, the knob's primary stays where it was and the knob moves the shift parameter by its travel (relative, from its BASE, a 1/256 deadband). On release the primary's BASE takes up the knob's move, so the primary carries on from the value it had (`core/shift.h`, run in the audio callback). CV always drives the primary. The minis have no shift and no CV.
 
-**Encoder acceleration:** wide ranges (Hz, ms, dB) step faster when turned quickly. One detent always moves the smallest step, so fine edits are never jumpy.
+**Encoder acceleration** (plan U11, 2026-12-30): on numbers with more than 100 steps, a detent within 30 ms of the last one the same way moves 4 steps, within 15 ms 10. The first detent, a slow one and a change of direction always move the smallest step, so fine edits are never jumpy. Lists and short ranges never accelerate. The figures are to be tuned on the module.
 
 **Enum values wrap; numbers stop at their ends.** For example, BAND wraps from ALL back to LO, but CEILING stops at 0 dB.
 
@@ -398,7 +398,7 @@ At power-up:
 - **Screen saver and burn-in:**
   - After SAVER minutes with no encoder or knob activity (default 10), the page gives way to the screen saver at a third of the brightness: a slow pan along a field of grass like the splash's, a daisy now and then, a far bank of grass at half the speed, and petals tumbling across the sky on the wind; every 26 s the breeze swells and leans the grass over (Liam, 2026-12-18; `ui/saver.h`, [plans/SAVER.md](plans/SAVER.md)). Nothing on it stands still. 10 frames a second, as an idle page.
   - Any encoder turn or press wakes it at once, and that touch does nothing else (no page turn, no edit). A knob turned by hand wakes it too and shows its touch view, since the knob has already moved the sound. Notices still show over it. FREEZE, CV and the clock don't wake it.
-  - HOME shifts its whole layout by 1 px every 5 minutes (a 2 x 2 px cycle). *(Not built yet.)*
+  - HOME shifts its whole layout by 1 px every 5 minutes (a 2 x 2 px cycle: right, down, back). What shifts off the right or bottom edge is a pixel of the pips' margin and the meters' feet; the glitch box keeps its edges on the screen.
   - Labels are the main burn-in risk, since meters move.
 - **Frame rate:** pages with a live spectrum (MATCH, TONE), the touch view, the tab strip and the second after an encoder moves get 30 frames a second; everything else (HOME's MATCH view among them) idles at 10, since each frame's I2C traffic reaches the audio input (fix list F3).
 - **Brightness:** SYSTEM → BRIGHTNESS sets the SSD1306 contrast. Dark stages want it low.
