@@ -50,7 +50,7 @@ About 2 seconds after power-up (the bootloader's window), the splash plays: a fl
 ![The splash](img/boot.png)
 *The splash, 3.6 seconds. Any encoder turn or press skips it.*
 
-On first start Pollen loads its defaults; after that, it comes back as you left it, with the sound fading in over a tenth of a second. The version on the splash reads like `V0.3` for a release, or `V0.3+12` for a test build 12 changes past it.
+On first start Pollen loads its defaults; after that, it comes back as you left it, with the sound fading in over a tenth of a second. The version on the splash reads like `V0.4` for a release, or `V0.4+12` for a test build 12 changes past it.
 
 > [!NOTE]
 > The knobs and CV inputs need rack power. On USB power alone every knob reads fully clockwise.

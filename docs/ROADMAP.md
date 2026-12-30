@@ -4,7 +4,7 @@ Where Pollen stands, what is left before v1.0, and how each step is checked. Re-
 
 **The idea v1.0 is built around** (the user, 2026-12-12): the knobs match the output to a target quickly while performing, the menus hold only creative choices, and nothing needs fine-tuning on the small screen. Every remaining step is judged against that.
 
-## Where it stands (2026-12-14)
+## Where it stands (2026-12-30)
 
 | Milestone | Built | On the module |
 |---|---|---|
@@ -12,22 +12,22 @@ Where Pollen stands, what is left before v1.0, and how each step is checked. Re-
 | M1 Foundations | Done | Boots, saves and restores. The 50 power cycles move into M8's 100 |
 | M2 Mastering DSP | Done | Listening sign-off 2026-12-07 |
 | M3 Mastering on the module | Done | Passed; **v0.1** tagged 2026-12-10. Open: the level at the jacks (M8) |
-| M4 Analyser | Built: the FFT, the spectrum on TONE, the band difference for CV | Not checked yet |
-| M5 Clock | Built (PRs 4, 8) | Tried before merging; its checklist not run yet |
-| M6 Glitch | Built (PR 9), then reworked for held play in M7 | The first version tried; the held version not yet |
-| M7 part 1 Target-first controls | Done: targets, the knob map with SHIFT, the held glitch, DETAIL, MAKEUP AUTO (PR 12); MATCH as a list of 17 targets from the user's reference tracks, SHIFT's values shown (PR 14); the analyser always on the output (PR 15); SAT before the EQ, the EQ's frequencies follow a new target (PR 16). Targets renamed by the user 2026-12-14, listed alphabetically | Being tested by the user (2026-12-14); the match drill not run yet |
-| M7 part 2 CV and MIDI | CV page built early, on the host (PR 16, 2026-12-13; [notes/M7.md](notes/M7.md)); MIDI not started ([plans/M7.md](plans/M7.md)) | In the catch-up's test build; not checked yet |
+| M4 Analyser | Done: the FFT, the spectrum on TONE, the band difference for CV | In the builds the user reported working (2026-12-30); figures not recorded |
+| M5 Clock | Done (PRs 4, 8) | In the builds the user reported working (2026-12-30); figures not recorded |
+| M6 Glitch | Done (PR 9), then reworked for held play in M7 | In the builds the user reported working (2026-12-30); CPU with a glitch not recorded |
+| M7 part 1 Target-first controls | Done: targets, the knob map with SHIFT, the held glitch, DETAIL, MAKEUP AUTO (PR 12); MATCH as a list of 17 targets from the user's reference tracks, SHIFT's values shown (PR 14); the analyser always on the output (PR 15); SAT before the EQ, the EQ's frequencies follow a new target (PR 16). Targets renamed by the user 2026-12-14, listed alphabetically; bands kept two octaves apart (PR 16) and no longer pulled to their ends (PR 17) | In the builds the user reported working (2026-12-30); the match drill's figures not recorded |
+| M7 part 2 CV and MIDI | CV page done early (PR 16, [notes/M7.md](notes/M7.md)), screen saver done (PR 18, [plans/SAVER.md](plans/SAVER.md)); MIDI not started ([plans/M7.md](plans/M7.md)) | CV page and saver in the builds the user reported working (2026-12-30); the outs' volts not measured |
 | M8 Hardening, M9 Release | Not started ([plans/M8-M9.md](plans/M8-M9.md)) | |
 
-v0.2 and v0.3 were never tagged: M4 to M6 went straight into the target-first work. A lot is built that the module hasn't confirmed, so the next step is a catch-up on the module rather than more features.
+**v0.4** was released 2026-12-30. v0.2 and v0.3 were never tagged: M4 to M6 went straight into the target-first work, and v0.4 holds all of it. Next is M7 part 2 (v0.5).
 
 ## The road to v1.0
 
 ```
 v0.1  M0-M3      the mastering chain on the module                       done
-      M4-M7.1    analyser, clock, glitch, target-first controls          done (host)
-v0.4  Catch-up   everything since v0.1 checked on the module             now
-v0.5  M7 part 2  CV outs, MIDI, the last UX pieces                       beta
+      M4-M7.1    analyser, clock, glitch, target-first controls          done
+v0.4  Catch-up   everything since v0.1 on the module, released           done
+v0.5  M7 part 2  MIDI, the last UX pieces, CV volts                       next (beta)
 v0.9  M8         hardening: soak, power, torture audio, calibration      release candidate
 v1.0  M9         factory presets with targets, polish, docs, clean install
 ```
@@ -38,7 +38,9 @@ v1.0  M9         factory presets with targets, polish, docs, clean install
 
 MATCH is a plain list of built-in targets (one per reference track; named by the user 2026-12-14, alphabetical), MATCH (three turns) its second item; capture on the module and the plot page are gone; TONE keeps the spectrum against the target; COMP and BALANCE aim at the loaded preset's gain reduction (P11). SHIFT + a knob shows its value. SAT runs before the EQ, and a new target sends the EQ's frequencies to their best fit (PR 16). The CV page was built ahead of M7 part 2 while the module was away.
 
-### Now: catch-up on the module → v0.4 (S)
+### Done: catch-up on the module → v0.4 (2026-12-30)
+
+The user tried the test builds on the module as they came (what they found became PRs 15 to 17), reported on 2026-12-30 that everything is working, and released v0.4. The table is what the catch-up set out to check. That report didn't go row by row and no figures were recorded, so nothing here counts as measured: where a row names a figure, take it when a later milestone needs it (CPU with a glitch and the 30-minute session at the latest in M8, the outs' volts in M7 part 2).
 
 **Goal:** every feature built since v0.1 confirmed on the module in one or two sessions, so CV, MIDI and hardening build on proven ground. Each area's detailed list is in its notes.
 
@@ -54,16 +56,16 @@ MATCH is a plain list of built-in targets (one per reference track; named by the
 | F3 | The gate and paced frames: noise only with nothing patched, as before | Fix list |
 | EQ fit, CV (PR 16) | A new target moves LOW / MID / HIGH FREQ within about 5 s and the hand overrides it; SAT before the EQ sounds as before. CV page: each out follows its SOURCE, CLOCK R's modes. Volts with a multimeter wait for M7 part 2's hardware session | [notes/M7.md](notes/M7.md) |
 
-**Done when:** every row passes, or what fails has a fix-list entry and is fixed. Then **v0.4** is tagged (Q1, decided; the user pushes tags, this environment can't).
+What had to be fixed on the way is in [notes/M7.md](notes/M7.md). Q1 (tag v0.4 after the catch-up) is closed.
 
-### M7 part 2: CV, MIDI and the last UX pieces → v0.5 beta (M)
+### Next: M7 part 2, MIDI and the last UX pieces → v0.5 beta (M)
 
 Plan and decisions: [plans/M7.md](plans/M7.md) (U1-U12).
 
 - **One hardware session first:** a diagnostics build finds the MIDI pins (needs a MIDI controller with a TRS cable or adapter) and holds each CV out at -5, 0 and +5 V (needs a multimeter). If MIDI can't be reached, v1.0 ships without it and says so (U5).
 - **CV page:** OUT (1-6, CL, CR), then SOURCE, POLARITY, OFFSET. Sources: gain reduction per band and the limiter's, the difference from the target in three bands, the glitch envelope and random, input and output level, beat and bar ramps. Defaults: 1-4 gain reduction, 5 envelope, 6 random, CL clock, CR glitch gate. Built 2026-12-13 as OUT 1-6 plus a CLOCK R setting (OFF / GLITCH / BEAT / BAR / CLOCK); Clock L stays on CLOCK's CLK OUT.
 - **MIDI:** CC control of every parameter (a CC sets a knob's BASE), learn, program change for F1-F8 and U1-U16, MIDI clock as a clock source (CLOCK → SOURCE: AUTO / SYNC / MIDI). The learnt map belongs to the rig, never to a preset.
-- **The last UX pieces:** screen saver and pixel shift (SAVER is a setting but does nothing yet), encoder acceleration tuned on the module, the overload response's first step (the analyser slowed), every page drawn by `make screens` and compared in CI (the mock-ups retired).
+- **The last UX pieces:** HOME's pixel shift (the screen saver is built: `ui/saver.h`), encoder acceleration tuned on the module, the overload response's first step (the analyser slowed), every page drawn by `make screens` and compared in CI (the mock-ups retired).
 
 **Done when:**
 
@@ -107,13 +109,13 @@ Small things that make it feel finished, gathered from the notes. Each lands in 
 
 | Item | Why | When |
 |---|---|---|
-| Screen saver and pixel shift | SAVER does nothing yet; OLEDs burn in over long sets | M7 part 2 |
+| HOME's pixel shift | The screen saver is in v0.4; HOME's labels still sit still while you play | M7 part 2 |
 | Encoder acceleration tuned | Long ranges (frequencies, BPM) should cross in a flick, one slow detent always one step | M7 part 2 |
 | Retired settings out of sight | Their ids stay as storage keys, but no page, manual table or MIDI map should show them | M7 part 2 |
-| Analyser under 1% CPU | The emulator says 1.4%. If the module agrees: 20 frames a second, or the two FFTs on alternate frames | Catch-up |
-| CPU margin | About 71% expected of the 75% budget with a heavy glitch; if over, optimise the compressor first (G13) | Catch-up, M8 |
+| Analyser under 1% CPU | The emulator says 1.4%. If the module agrees: 20 frames a second, or the two FFTs on alternate frames | M7 part 2 |
+| CPU margin | About 71% expected of the 75% budget with a heavy glitch; if over, optimise the compressor first (G13) | M8 |
 | Memory headroom | DTCM holds 108 of its 112 KB: new buffers go to SDRAM or D2; measure the stacks | M8 |
-| Built-in target names | Allude to the songs, not their titles (Q2) | Now, with the MATCH list |
+| Built-in target names | Allude to the songs, not their titles (Q2) | Done (v0.4) |
 | One pass over every screen word | Spelling, units, notices; the same names as the manual and stickers | M9 |
 | Release notes on every tag | What changed and what's known not to work yet | From v0.4 |
 
@@ -130,7 +132,6 @@ Small things that make it feel finished, gathered from the notes. Each lands in 
 
 | Session | Equipment |
 |---|---|
-| Catch-up | A clock source (sequencer or DAW), material to play, the reference tracks |
 | M7 part 2 hardware check | A MIDI controller with TRS (or a DIN-to-TRS adapter, type A or B), a multimeter |
 | M8 | A multimeter, an audio interface with two inputs (latency), a smart plug on a timer helps with the power cycles (H2) |
 
@@ -141,7 +142,7 @@ Bugs found on the module, and features found missing that the user expected. Eac
 | ID | Found | Symptom | Status |
 |---|---|---|---|
 | F1 | 2026-12-07 | SYSTEM → UPDATE froze the module | **Closed:** UPDATE removed (the bootloader waited for USB with no screen). The bootloader is reached with the Patch SM's RESET and BOOT buttons only (FLASHING.md) |
-| F2 | 2026-12-07 | No spectrum | **Built** (M4): the analyser feeds TONE and the targets. The SCOPE / MATCH plot page is being retired (the user, 2026-12-12). Check in the catch-up |
+| F2 | 2026-12-07 | No spectrum | **Built** (M4): the analyser feeds TONE and the targets. The SCOPE / MATCH plot page is being retired (the user, 2026-12-12). In v0.4 |
 | F3 | 2026-12-10 | High-pitched noise at the output with nothing patched | The engine adds none: it is gain on the input's floor, where the screen's I2C traffic is picked up. A gate after IN and paced screen frames fixed it with a cable in and in BYPASS; it remains only with nothing patched. **Deferred to after v0.9** (the user, 2026-12-10): M9. Details in [notes/M3.md](notes/M3.md) |
 
 ## Decisions
@@ -163,7 +164,7 @@ Earlier decisions are in [plans/DECISIONS.md](plans/DECISIONS.md) (C, G, U, H, R
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| Targets don't settle on real material on the module | Medium | The core idea of v1.0 weakened | The match drill first thing in the catch-up; the host twin (`make match`) to reproduce what the module shows |
+| Targets don't settle on real material on the module | Medium | The core idea of v1.0 weakened | Seen and fixed before v0.4 (PRs 15 to 17); the host twins (`make match`, `make match-sim`) to reproduce what the module shows |
 | MIDI pins can't be found | Medium | No MIDI | The diagnostics build first; v1.0 ships without it and says so (U5) |
 | CPU over budget with a glitch and everything on | Low-medium | Features slowed or shed | Overload steps; compressor optimised first (G13) |
 | Out of fast memory | Certain if ignored | Firmware won't link | New buffers in SDRAM or D2 (`POLLEN_D2_BSS`); `make firmware` stops past 112 KB of DTCM |
@@ -188,7 +189,7 @@ Considered and left for later, to keep v1.0 focused:
 
 ## Versions and releases
 
-- Tags: v0.1 (done), **v0.4** after the catch-up (Q1, decided), **v0.5** beta, **v0.9** release candidate, **v1.0**. CI builds and publishes each one; the user pushes the tags. Each release lists what changed and what's known not to work yet.
+- Tags: v0.1 (2026-12-10), v0.4 (2026-12-30), **v0.5** beta, **v0.9** release candidate, **v1.0**. CI builds and publishes each one, with the notes in [releases/](releases) (`docs/releases/<tag>.md`: what changed and what's known not to work yet; write it before tagging) and the manual and quick reference as PDFs.
 - `main` always builds; work happens on branches and lands through pull requests.
 - The settings format version goes up whenever a parameter's *meaning* changes (not when one is added: tagged storage handles that). Old settings then migrate or reset cleanly.
 
@@ -236,7 +237,7 @@ Plus renders of a listening corpus through each compressor character, and host C
 
 ### M4: Analyser (was: spectrum scope and references)
 
-**Status:** built, to check in the catch-up ([notes/M4.md](notes/M4.md)). The SCOPE page, its views and the reference slots were built, then retired by the target-first work: targets come with presets and built in, and TONE shows the spectrum against them.
+**Status:** done, in v0.4 ([notes/M4.md](notes/M4.md)). The SCOPE page, its views and the reference slots were built, then retired by the target-first work: targets come with presets and built in, and TONE shows the spectrum against them.
 
 | Check | Pass |
 |---|---|
@@ -244,12 +245,12 @@ Plus renders of a listening corpus through each compressor character, and host C
 | Pink noise | Flat ±1.5 dB with 3 dB/oct tilt (host: passed) |
 | Capturing a signal and replaying it | DIFF within ±0.5 dB (host: passed; capture since retired) |
 | Join between the two FFTs | No step at the hand-over column (host: passed) |
-| Scope cost | Under 1% CPU, measured on the module (catch-up) |
-| Frame rate | ≥ 20 frames a second on the module (catch-up) |
+| Scope cost | Under 1% CPU, measured on the module (not recorded yet) |
+| Frame rate | ≥ 20 frames a second on the module (not recorded yet) |
 
 ### M5: Clock tracker
 
-**Status:** built and host-tested, follow-ups C1-C6 merged; the module checklist is in the catch-up ([notes/M5.md](notes/M5.md)).
+**Status:** built and host-tested, follow-ups C1-C6 merged, in v0.4; the module checklist's figures not recorded ([notes/M5.md](notes/M5.md)).
 
 | Check | Pass |
 |---|---|
@@ -260,7 +261,7 @@ Plus renders of a listening corpus through each compressor character, and host C
 
 ### M6: Glitch engine
 
-**Status:** built, listening sign-off of the renders 2026-12-12, then reworked for held play in M7 part 1 (one VARIATION per type, no GLITCH page, no CHANCE); the module checks are in the catch-up ([notes/M6.md](notes/M6.md)).
+**Status:** built, listening sign-off of the renders 2026-12-12, then reworked for held play in M7 part 1 (one VARIATION per type, no GLITCH page, no CHANCE), in v0.4; the module checklist's figures not recorded ([notes/M6.md](notes/M6.md)).
 
 Host tests: every type finite and bounded; repeat lengths sample-accurate against a synthetic clock; splices click-free above SMOOTH 1 ms; the glitch → mastering chain under the ceiling. (CHANCE's statistics passed too, before CHANCE was retired.)
 

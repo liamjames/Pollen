@@ -406,9 +406,9 @@ Inside M3's budget (75% peak). The compressor is the largest stage: with the gli
 See [ROADMAP.md](ROADMAP.md) (re-planned 2026-12-13): milestones M0-M9, each with "done when" checks. In short:
 
 1. Hardware gate, foundations, the mastering DSP offline and on the module (**v0.1**, done).
-2. Analyser, clock, glitch engine and the target-first controls (M4-M7 part 1, built).
-3. A catch-up on the module for everything since v0.1 (**v0.4**).
-4. CV outs, MIDI and the last UX pieces (**v0.5** beta).
+2. Analyser, clock, glitch engine and the target-first controls (M4-M7 part 1, done).
+3. A catch-up on the module for everything since v0.1 (**v0.4**, released 2026-12-30).
+4. MIDI and the last UX pieces (the CV page came early, in v0.4) (**v0.5** beta).
 5. Hardening (**v0.9**).
 6. Factory presets with targets, polish and release (**v1.0**).
 

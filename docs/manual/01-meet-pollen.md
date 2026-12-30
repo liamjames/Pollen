@@ -5,7 +5,7 @@ Pollen goes at the end of your case, between your mix and the mixer or recorder.
 - **Glitch.** It keeps the last 43 seconds of audio and, for as long as you hold **FREEZE** (or a gate is high), cuts it into beat-synced repeats: rolls, stutters, reverses, tape stops, pitch drops and more. A clock on **SYNC** keeps every repeat on the grid.
 - **Master.** The result goes through saturation, an EQ, a three-band compressor, a width control and a lookahead limiter, so what leaves the case is loud, glued and safe.
 
-Pollen also listens. Each preset carries a **target**: the spectrum, balance, crest and width of a reference mix. While you play, Pollen works out where each mastering knob would have to sit for your mix to meet it, and shows you as you turn the knob. You decide whether to go there. [Targets](04-playing.md#targets) explains how.
+Pollen also listens. You pick a **target**: the spectrum, balance, crest and width of a reference mix. While you play, Pollen works out where each mastering knob would have to sit for your mix to meet it, and shows you as you turn the knob. You decide whether to go there. [Targets](04-playing.md#targets) explains how.
 
 ## The signal path
 
@@ -36,9 +36,9 @@ Pollen is still being built, milestone by milestone ([ROADMAP.md](../ROADMAP.md)
 | Version | What it adds |
 |---|---|
 | v0.1 | The mastering chain on the module, presets, the saved state |
-| v0.2 | The spectrum scope and reference slots |
-| v0.3 | The clock tracker and the glitch engine |
-| v0.5 | The target-first controls (targets, MATCH, SHIFT, the held glitch, DETAIL), then CV routing, MIDI, the screen saver, encoder acceleration |
-| v1.0 | Tuned factory presets, the finished manual |
+| v0.4 | The clock tracker, the glitch engine played by holding **FREEZE**, the target-first controls (targets, MATCH, SHIFT, DETAIL), the CV page, the splash and the screen saver |
+| v0.5 | MIDI, encoder acceleration |
+| v0.9 | Hardening: long soaks, power cycles, calibrated levels |
+| v1.0 | Tuned factory presets that carry targets, the finished manual |
 
-This manual describes the firmware as built: everything up to v0.3, and v0.5's target-first controls and CV page. Where something arrives later, it says so.
+There were no v0.2 and v0.3 releases: their work is in v0.4. This manual describes v0.4. Where something arrives later, it says so.

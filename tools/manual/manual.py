@@ -34,7 +34,7 @@ DOCS = ROOT / "docs" / "manual"
 IMG = DOCS / "img"
 BUILD = ROOT / "build" / "manual"
 SCREENS = ROOT / "build" / "screens"
-PLAN = ROOT / "docs" / "ux" / "plan"  # mock-ups of pages not built yet (CV, MIDI)
+PLAN = ROOT / "docs" / "ux" / "plan"  # mock-ups of pages not built yet (MIDI)
 HERE = Path(__file__).resolve().parent
 e = html.escape
 
@@ -256,7 +256,7 @@ def item_rows(its):
         k = f'<b class="kn">{x["knob"]}</b>' if x["knob"] else ""
         cls = " class=m7" if x.get("m7") else (" class=dt" if x.get("detail") else "")
         r.append(f'<tr{cls}><td class="s">{e(x["name"])}{k}</td>'
-                 f'<td>{e(x["rng"])}</td><td class="d">{e(str(x["dflt"]))}</td></tr>')
+                 f'<td>{e(x["rng"])}</td><td class="{"d w" if len(str(x["dflt"])) > 14 else "d"}">{e(str(x["dflt"]))}</td></tr>')
     return "".join(r)
 
 
@@ -285,7 +285,7 @@ def quick_reference(version):
 <h5>Small knobs</h5><table class="io">{io_rows(KNOBS[8:])}</table></section>
 <section><h5>Encoders</h5><div class="encs">
 {enc_box("L", "PAGE", "left encoder · where you are", [("turn", "next / previous page"), ("hold", "SHIFT (⇧) while down: the knobs' second settings"), ("hold", "⇧ + a PAGE turn: back to HOME")])}
-{enc_box("R", "VALUE", "right encoder · what you change", [("turn", "change the value · HOME: view · MATCH: edit line"), ("click", "next item on the page (wraps)"), ("hold", "back to default · MATCH: freeze")])}
+{enc_box("R", "VALUE", "right encoder · what you change", [("turn", "change the value · HOME: view"), ("click", "next item on the page (wraps)"), ("hold", "back to default · DEBUG: clear peaks")])}
 </div>
 <p class="nb">Choices wrap, numbers stop at their ends. One detent is always the finest step.</p>
 <h5>Buttons and their gate jacks</h5>

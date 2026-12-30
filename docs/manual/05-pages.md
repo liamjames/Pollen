@@ -37,7 +37,7 @@ The MATCH view is the one to leave up in a set: a glance shows which knob to rea
 Pick the target, and the one-shot MATCH. Tag `MAT`. [Targets](04-playing.md#targets) explains what a target is.
 
 ![MATCH, TARGET](img/match-target.png)
-*TARGET: FROTH's target is in use; the panel lists the ones either side.*
+*TARGET: GAVISCON's target is in use; the panel lists the ones either side.*
 
 **Picking a target.** `TARGET` is a list: `NONE`, then a target for each of the reference tracks Pollen was tuned on, named mostly by artist or genre and listed alphabetically (`CHASE`, `DRUQZ`, `FOLKTRONIC1` ... `SNARES 2`). Turn **VALUE** and the knobs' targets change at once, with no confirm. The list wraps round.
 
@@ -90,7 +90,7 @@ Tone shaping, drawn over the music it shapes and the target it aims at. Tag `TON
 *LOW GAIN selected: the response curve over the output spectrum, its handle filled. The dashed curve is the target's spectrum, the dotted curve what LOW, MID, HIGH and TILT would have to be to match it. The dashed lines are the compressor's band splits.*
 
 - **The response** is the solid line, 0 dB across the middle, ±12 dB top to bottom. Each band has a handle; the one you're editing is filled.
-- **The spectrum** behind it is the output, as on MATCH, so you see the EQ's effect in it. The **target** (dashed) is the target's spectrum.
+- **The spectrum** behind it is the output, so you see the EQ's effect in it. The **target** (dashed) is the target's spectrum.
 - **The targets' curve** (dotted) is the response LOW, MID, HIGH and TILT are asking for. The gap between it and the solid curve is how far the knobs are from their targets.
 - **The band splits** are the compressor's crossovers, so you can place a shelf or a bell within or across a compressor band.
 - The value sits in the header (`+3.5`), and the item's position (`4/11`) in the plot's top right.
@@ -274,7 +274,7 @@ Settings for the whole module. Tag `SYS`.
 | `OUTPUT` (DETAIL) | -60 … 0 dB | 0 | The output level, for a rig that wants less than 0 dBFS. Saved with the rig, not in presets |
 | `GATE` | OFF … -40 dB | -70 | Input gate: below this level the input is silenced, so the knobs' gain doesn't lift the noise floor with nothing playing |
 | `BRIGHTNESS` | 1 … 16 | 8 | Screen brightness |
-| `SAVER` | OFF … 60 min | 10 | *(From v0.5.)* Minutes without a touch before the screen dims to a third |
+| `SAVER` | OFF … 60 min | 10 | Minutes without a touch before the screen saver: petals drifting over a field of grass and daisies, at a third of the brightness, so nothing burns into the screen. Any encoder or knob wakes it; the turn or press that wakes it does nothing else |
 | `BOOT` | LAST … U16 | LAST | What power-up starts from: LAST (as you left it), INIT (defaults) or a preset. See [Power-up](08-presets.md#power-up) |
 | `DEBUG PAGE` (DETAIL) | OFF / ON | OFF | Adds the DEBUG page to the ring |
 | `INIT ALL` | three turns | | Resets every setting to its default. Presets are kept |
